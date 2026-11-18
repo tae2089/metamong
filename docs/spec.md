@@ -72,7 +72,7 @@
 - **MCP server**: `go-sdk`의 `mcp.NewStreamableHTTPHandler`로 `render_ui`와 `request_input` 도구를 제공한다. 토큰 검증 middleware로 감싸고, 요청마다 토큰을 상수 시간 비교로 검증한다. 서버 이름은 `metamong`이다. 그래서 도구 이름은 `mcp__metamong__render_ui`, `mcp__metamong__request_input`이 된다.
 - **Hook endpoint**: 같은 서버의 `/hooks/<event>` 경로로 Claude Code hook 요청을 받아 agent 상태를 정한다(§4.4). MCP와 같은 토큰 검증을 거친다.
 - **SurfaceStore**: `surface_id`별 최신 payload와 생성 순서를 메모리에 보관한다. 앱을 재시작하면 비워진다.
-- **Canvas**: Lit Web Component로 만든다. Surface를 카드로 표시한다. A2UI는 `@a2ui/lit`와 `@a2ui/web_core`의 `MessageProcessor`로 그린다. `MessageProcessor`는 `STRICT_VALIDATION`으로 만든다. 기본 검증은 모르는 컴포넌트도 통과시키기 때문이다. Vega-Lite는 `@a2ui/catalog-vegachart`로 그린다. 이 패키지는 npm에 없어서(2026-11-18 기준) `github.com/a2ui-project/a2ui@0d3ebdcd` 소스를 `frontend/src/vendor/vegachart/`에 복사하고 legacy 데코레이터를 `static properties`로 바꿔 쓴다. 출처 커밋과 라이선스는 그 디렉터리에 기록한다. npm에 배포되면 그 패키지로 바꾸는 것을 검토한다.
+- **Canvas**: Lit Web Component로 만든다. Surface를 카드로 표시한다. A2UI는 `@a2ui/lit`와 `@a2ui/web_core`의 `MessageProcessor`로 그린다. `MessageProcessor`는 `STRICT_VALIDATION`으로 만든다. 기본 검증은 모르는 컴포넌트도 통과시키기 때문이다. `kind: "vega-lite"` 카드는 `vega-embed`로 직접 그린다. A2UI 화면 안의 차트는 `@a2ui/catalog-vegachart`로 그린다. 이 패키지는 npm에 없어서(2026-11-18 기준) `github.com/a2ui-project/a2ui@0d3ebdcd` 소스를 `frontend/src/vendor/vegachart/`에 복사하고 legacy 데코레이터를 `static properties`로 바꿔 쓴다. 출처 커밋과 라이선스는 그 디렉터리에 기록한다. npm에 배포되면 그 패키지로 바꾸는 것을 검토한다.
 
 ### 4.2 세션 시작 흐름
 

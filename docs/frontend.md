@@ -1,6 +1,6 @@
 # 프론트엔드
 
-스택: Lit + TypeScript + Vite. 렌더러는 `@a2ui/lit`, `@a2ui/web_core`, `vega-embed`이고, 터미널은 `xterm.js`다. `metamong-vega-chart`, A2UI 렌더링은 예정이다. 나머지는 코드에 있다. 코드가 바뀌면 이 문서를 맞춘다.
+스택: Lit + TypeScript + Vite. 렌더러는 `@a2ui/lit`, `@a2ui/web_core`, `vega-embed`이고, 터미널은 `xterm.js`다. A2UI 렌더링은 예정이다. 나머지는 코드에 있다. 코드가 바뀌면 이 문서를 맞춘다.
 
 ## 1. 컴포넌트 구조
 
@@ -12,8 +12,9 @@ frontend/src/
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   metamong-chat.ts            # conversation view of one session (spec §4.6)
   metamong-canvas.ts          # card list of one session, Wails event subscription
-  metamong-surface-card.ts    # one card, dispatches by kind (renderers planned)
-  metamong-vega-chart.ts      # vega-embed wrapper (planned)
+  metamong-surface-card.ts    # one card, dispatches by kind (A2UI planned)
+  metamong-vega-chart.ts      # vega-embed wrapper for one Vega-Lite spec
+  vega.ts                     # spec checks before vega-embed
   wails.ts                    # the only module that imports @wailsio/runtime
 ```
 
@@ -48,15 +49,20 @@ frontend/src/
 - 폼 제출은 A2UI `action` 메시지로 받는다. 값은 `action.context`에서 꺼내 정해진 이벤트로 백엔드에 보낸다.
 - 제출 · 취소 · 시간 초과 뒤에는 폼을 읽기 전용으로 바꾼다.
 
-## 4. Vega-Lite (예정)
+## 4. Vega-Lite
 
-- `@a2ui/catalog-vegachart`는 npm에 없다. `frontend/src/vendor/vegachart/`에 복사한 소스를 쓴다(spec §4.1). 외부 URL · 표현식 차단은 그 컴포넌트의 embed 함수에서 건다.
+- `kind: "vega-lite"` 카드는 `metamong-vega-chart`가 `vega-embed`로 그린다. A2UI 화면 안의 차트는 `@a2ui/catalog-vegachart`를 쓴다(spec §3, 예정). 이 컴포넌트는 npm에 없어서 `frontend/src/vendor/vegachart/`에 복사한 소스를 쓴다.
+- `vega` · `vega-embed`는 크기가 커서 앱과 함께 싣지 않고 첫 차트를 그릴 때 불러온다.
+- 그리기 전에 spec을 검사한다(`vega.ts`). 객체가 아니거나 어디든 `url` 키가 있으면 그리지 않고 카드에 오류를 보인다. `values` 안의 행에 있는 `url` 필드도 거절한다. Vega가 `url`을 읽는 자리가 여러 곳이라 위치로 가려내지 않는다. 데이터는 spec 안의 `values`만 쓴다.
+- `usermeta`는 지우고 그린다. `vega-embed`는 `usermeta.embedOptions`를 옵션에 합치기 때문이다.
 - `vega-embed` 옵션:
-  - `actions: false`
-  - 외부 URL을 막는 loader
+  - `mode: "vega-lite"`, `actions: false`, `renderer: "svg"`
+  - 모든 `load` · `sanitize`를 거절하는 loader. 검사를 지나친 외부 URL(링크 `href` 등)도 열지 않는다.
 - 막는 범위는 [`security.md`](security.md) §4를 따른다.
-- 차트 하나의 렌더링 실패는 그 카드에 에러를 표시하고 끝난다. 다른 카드에 영향을 주지 않는다.
-- 같은 카드를 갱신할 때는 이전 view를 `finalize()`해 리스너를 정리한다.
+- 차트 하나의 렌더링 실패는 그 카드에 `role="alert"` 오류를 표시하고 끝난다. 다른 카드에 영향을 주지 않는다.
+- 같은 카드를 갱신할 때와 DOM에서 빠질 때 이전 view를 `finalize()`해 리스너를 정리한다. DOM에 다시 붙으면 다시 그린다.
+- 그리기마다 새 컨테이너를 쓴다. 늦게 끝난 이전 그리기 결과는 그 컨테이너째 버린다. 그래서 새 차트를 덮지 않는다.
+- `kind: "a2ui"` 카드는 A2UI 렌더링 전까지 "A2UI 화면은 아직 그리지 않습니다"를 보인다.
 
 ## 5. 터미널
 

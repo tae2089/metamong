@@ -35,9 +35,9 @@ agent payload는 **신뢰하지 않는 입력**이다.
   - `innerHTML`, `unsafeHTML`, `unsafeSVG`, `eval`, `new Function`을 쓰지 않는다.
   - payload 안의 스크립트, 임의 HTML, 외부 URL을 렌더링하지 않는다.
 - Vega-Lite 위험 요소:
-  - `data.url`을 막는다. 데이터는 spec 안의 `values`만 허용한다. 막는 위치는 vega-embed loader 설정과 사전 검사 중 구현 때 정한다 (예정).
+  - `data.url`을 막는다. 데이터는 spec 안의 `values`만 허용한다. 두 곳에서 막는다: 그리기 전 검사가 `url` 키가 있는 spec을 거절하고, vega-embed loader가 모든 `load` · `sanitize`를 거절한다 ([`frontend.md`](frontend.md) §4).
   - Vega expression(`signal`, `expr`, `calculate`, `filter`)은 Vega 인터프리터 안에서 평가된다. `vega-interpreter` 기반 CSP 호환 모드를 검토한다 (예정).
-  - `href` 채널과 `usermeta`로 링크 · 설정을 주입하지 못하게 한다.
+  - `href` 채널과 `usermeta`로 링크 · 설정을 주입하지 못하게 한다. `usermeta`는 그리기 전에 지우고, `href` 링크는 loader의 `sanitize`가 거절한다.
 - 잘못된 payload 하나가 캔버스 전체를 깨면 안 된다. 카드 단위로 에러를 격리한다 (spec §8-7).
 
 ## 5. Wails 바인딩
