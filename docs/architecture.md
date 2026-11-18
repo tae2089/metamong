@@ -34,17 +34,18 @@ claude (PTY child)
 ### 입력 요청 (spec §5.2)
 
 ```
-claude -> mcpserver.request_input -> Renderer로 폼 surface 표시 (저장된 revision을 받음)
+claude -> mcpserver.request_input -> Renderer로 폼 surface 표시 (input: waiting, 저장된 revision을 받음)
        -> Inputs에 (surface_id, revision)으로 등록. 같은 surface의 이전 요청은 cancelled
        -> 대기 (Submit | Cancel | timeout | 클라이언트 취소 | CancelAll)
-       -> InputNotifier.InputClosed  # 프론트엔드가 폼을 읽기 전용으로 바꿈
+       -> InputNotifier.InputClosed -> Store.CloseInput (같은 revision의 input을 끝난 상태로)
+                                    -> input:closed  # 프론트엔드가 폼을 읽기 전용으로 바꿈
 frontend form action -> form:submit | form:cancel -> desktop.Controller -> Inputs.Submit | Inputs.Cancel
        <- tool result {status, values}
 ```
 
 - 요청 ID는 폼 surface의 `revision`이다. 교체된 폼에서 늦게 온 제출은 revision이 달라 `ErrNoPendingInput`으로 거절된다.
 - 세션이 끝나면 `Inputs.CancelAll()`을 부른다. 그 뒤에 들어온 요청은 기다리지 않고 바로 `cancelled`로 끝난다. 종료 중에 도착한 호출이 시간 초과까지 남지 않게 한다. `Inputs`는 다시 열리지 않으므로 세션마다 `NewInputs`로 새로 만든다.
-- `InputNotifier`는 `internal/desktop`의 어댑터가 `input:closed` 이벤트로 바꾼다. 맞지 않는 제출 · 취소는 `main`이 로그만 남기고 무시한다.
+- `InputNotifier`는 `internal/desktop`의 어댑터가 받는다. 어댑터는 세션 SurfaceStore의 `CloseInput`을 먼저 부르고 `input:closed` 이벤트를 보낸다. 그래서 다시 불러온 화면도 끝난 폼을 읽기 전용으로 그린다. 맞지 않는 제출 · 취소는 `main`이 로그만 남기고 무시한다.
 
 ### 터미널
 

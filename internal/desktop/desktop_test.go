@@ -22,6 +22,7 @@ import (
 	"github.com/doodlincorp/metamong/internal/desktop"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
+	"github.com/doodlincorp/metamong/internal/surface"
 	"github.com/doodlincorp/metamong/internal/transcript"
 	"github.com/doodlincorp/metamong/internal/workdir"
 )
@@ -39,6 +40,8 @@ type emitter struct {
 	mu   sync.Mutex
 	seen []event
 	more chan struct{}
+	// onEmit, when set, sees each event before it is recorded.
+	onEmit func(event)
 }
 
 func newEmitter() *emitter {
@@ -49,6 +52,12 @@ func (e *emitter) Emit(name string, data ...any) bool {
 	var d any
 	if len(data) == 1 {
 		d = data[0]
+	}
+	e.mu.Lock()
+	hook := e.onEmit
+	e.mu.Unlock()
+	if hook != nil {
+		hook(event{name: name, data: d})
 	}
 	e.mu.Lock()
 	e.seen = append(e.seen, event{name: name, data: d})
@@ -987,6 +996,7 @@ func TestController_Form_EndsRequestInput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t, "exec cat")
 			id := e.newSession(t)
+			atClose := surfacesAtInputClosed(e, id)
 			done := requestInput(t, connect(t, e.launcher.last(t)))
 			form := e.emit.waitFor(t, "surface:changed", func(ev event) bool {
 				return ev.name == canvas.EventSurfaceChanged
@@ -1007,7 +1017,34 @@ func TestController_Form_EndsRequestInput(t *testing.T) {
 				c, ok := ev.data.(desktop.InputClosed)
 				return ev.name == desktop.EventInputClosed && ok && c == want
 			})
+			// The store ends the form before input:closed, so a reload shows it ended.
+			assertEndedForm(t, <-atClose, surface.InputState(tt.wantStatus), form.Revision)
 		})
+	}
+}
+
+// surfacesAtInputClosed returns what a reload of session id would show at the
+// moment input:closed is emitted.
+func surfacesAtInputClosed(e *env, id string) <-chan []surface.Surface {
+	atClose := make(chan []surface.Surface, 1)
+	e.emit.mu.Lock()
+	defer e.emit.mu.Unlock()
+	e.emit.onEmit = func(ev event) {
+		if ev.name == desktop.EventInputClosed {
+			got, _ := canvas.NewService(e.ctrl).Surfaces(id)
+			atClose <- got
+		}
+	}
+	return atClose
+}
+
+func assertEndedForm(t *testing.T, got []surface.Surface, want surface.InputState, rev uint64) {
+	t.Helper()
+	if len(got) != 1 {
+		t.Fatalf("Surfaces() at input:closed = %+v, want the form", got)
+	}
+	if got[0].Input != want || got[0].Revision != rev {
+		t.Errorf("stored form = {Input:%q Revision:%d}, want {%s %d}", got[0].Input, got[0].Revision, want, rev)
 	}
 }
 

@@ -33,6 +33,21 @@ const (
 	StatusUpdated Status = "updated"
 )
 
+// InputState is the form state of a surface drawn by request_input
+// (docs/spec.md §5.2). The zero value means the surface is not a form.
+type InputState string
+
+const (
+	// InputWaiting means the form takes input.
+	InputWaiting InputState = "waiting"
+	// InputSubmitted means the user submitted the form.
+	InputSubmitted InputState = "submitted"
+	// InputCancelled means the request ended without values.
+	InputCancelled InputState = "cancelled"
+	// InputTimeout means the wait limit passed.
+	InputTimeout InputState = "timeout"
+)
+
 // ErrInvalidSurface is returned when a surface fails validation.
 var ErrInvalidSurface = errors.New("invalid surface")
 
@@ -46,6 +61,9 @@ type Surface struct {
 	// Readers keep the surface with the highest Revision, so events that
 	// arrive out of order or after a snapshot never roll a card back.
 	Revision uint64 `json:"revision"`
+	// Input is the form state. A new surface is either not a form or
+	// InputWaiting; only Store.CloseInput ends a form.
+	Input InputState `json:"input,omitempty"`
 }
 
 // Validate checks that the surface can be stored and rendered.
@@ -55,6 +73,8 @@ func (s Surface) Validate() error {
 		return fmt.Errorf("%w: id is required", ErrInvalidSurface)
 	case s.Kind != KindA2UI && s.Kind != KindVegaLite:
 		return fmt.Errorf("%w: unknown kind %q", ErrInvalidSurface, s.Kind)
+	case s.Input != "" && s.Input != InputWaiting:
+		return fmt.Errorf("%w: input must be empty or %q, got %q", ErrInvalidSurface, InputWaiting, s.Input)
 	case len(s.Payload) == 0:
 		return fmt.Errorf("%w: payload is required", ErrInvalidSurface)
 	case !json.Valid(s.Payload):
@@ -144,6 +164,26 @@ func (st *Store) Upsert(s Surface) (Surface, Status, error) {
 	}
 	s.Payload = slices.Clone(s.Payload)
 	return s, status, nil
+}
+
+// CloseInput ends the waiting form id at revision with state and reports
+// whether it did. It keeps the revision, so the result still matches the form
+// on screen. It does nothing when the surface was drawn again since, is not a
+// waiting form, or state is not an ended state.
+func (st *Store) CloseInput(id string, revision uint64, state InputState) bool {
+	if state != InputSubmitted && state != InputCancelled && state != InputTimeout {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	s, ok := st.byID[id]
+	if !ok || s.Revision != revision || s.Input != InputWaiting {
+		return false
+	}
+	s.Input = state
+	st.byID[id] = s
+	return true
 }
 
 // List returns a copy of all surfaces in creation order.

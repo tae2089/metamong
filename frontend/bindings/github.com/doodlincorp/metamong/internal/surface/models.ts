@@ -6,6 +6,37 @@
 import * as json$0 from "../../../../../encoding/json/models.js";
 
 /**
+ * InputState is the form state of a surface drawn by request_input
+ * (docs/spec.md §5.2). The zero value means the surface is not a form.
+ */
+export enum InputState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * InputWaiting means the form takes input.
+     */
+    InputWaiting = "waiting",
+
+    /**
+     * InputSubmitted means the user submitted the form.
+     */
+    InputSubmitted = "submitted",
+
+    /**
+     * InputCancelled means the request ended without values.
+     */
+    InputCancelled = "cancelled",
+
+    /**
+     * InputTimeout means the wait limit passed.
+     */
+    InputTimeout = "timeout",
+};
+
+/**
  * Kind is the payload format of a surface.
  */
 export enum Kind {
@@ -40,4 +71,10 @@ export interface Surface {
      * arrive out of order or after a snapshot never roll a card back.
      */
     "revision": number;
+
+    /**
+     * Input is the form state. A new surface is either not a form or
+     * InputWaiting; only Store.CloseInput ends a form.
+     */
+    "input"?: InputState;
 }

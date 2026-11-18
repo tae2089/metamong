@@ -184,7 +184,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `surface:changed` | `{"session_id", "surface"}`. `surface`는 §5.1 저장값 | surface가 추가 · 갱신될 때 |
 | `terminal:output` | `{"session_id", "data"}`. `data`는 PTY 출력 묶음의 base64 | 출력 묶음마다(§4.1) |
 | `agent:status` | `{"session_id", "status"}`. `status`는 §4.4의 값 | 상태가 바뀔 때 |
-| `input:closed` | `{"session_id", "surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
+| `input:closed` | `{"session_id", "surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). SurfaceStore의 `input`을 바꾼 뒤 보낸다. 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
 | `chat:messages` | `{"session_id", "replace", "messages"}`. `messages`는 §4.6의 메시지 배열 | transcript에서 새 메시지를 읽었을 때. `replace`가 참이면 그 세션의 대화 화면을 통째로 바꾼다 |
 | `session:changed` | `{"session_id", "title", "status", "warnings"}`. `status`는 §4.4의 값이고, agent를 띄운 뒤 첫 상태가 오기 전에는 `idle`이다. `warnings`는 세션 시작이나 다시 열기 때 찾은 설정 파일의 `~/.metamong` 기준 상대 경로 배열이다. 없으면 빈 배열이다(§4.2) | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
 
@@ -296,6 +296,11 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
 - 성공: `{ "surface_id": "...", "status": "created" | "updated" }`
 - 실패: payload 검증 오류를 설명하는 오류 결과. Agent가 고쳐서 다시 호출할 수 있도록 원인을 구체적으로 적는다.
 
+저장값: 세션의 SurfaceStore는 surface마다 `{"id", "kind", "title", "payload", "revision", "input"}`를 저장한다. `surface:changed`와 `canvas.Service.Surfaces`가 이 값을 보낸다.
+
+- `revision`은 SurfaceStore가 쓰기마다 1씩 늘려 붙이는 수다. 세션 안의 모든 surface가 한 수열을 나눈다. 프론트엔드는 같은 `id`에서 `revision`이 가장 큰 값을 남긴다.
+- `input`은 폼 상태다. `request_input`이 그린 surface에만 있다(§5.2). `render_ui`가 그린 surface에는 없다.
+
 ### 5.2 `request_input`
 
 A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린다.
@@ -318,8 +323,11 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 규칙:
 
 - 제출, 취소, 시간 초과 뒤에는 폼을 읽기 전용으로 바꾼다. 같은 폼을 두 번 제출할 수 없다.
+- 폼 surface의 `input`은 그릴 때 `waiting`이다. 요청이 끝나면 SurfaceStore가 같은 `revision`의 `input`을 `submitted` · `cancelled` · `timeout`으로 바꾸고 `input:closed`를 보낸다. `revision`은 바꾸지 않는다. 그 사이 같은 `surface_id`가 다시 그려졌으면(`revision`이 다르면) 저장값을 바꾸지 않는다. 그래서 앱 화면을 다시 불러와도 끝난 폼은 읽기 전용이다.
+- 프론트엔드는 `input`이 `waiting`인 폼만 입력을 받는다. 카드에 취소 버튼을 두고 누르면 `form:cancel`을 보낸다. A2UI 버튼의 `action`(`event`)을 받으면 `form:submit`을 보낸다. 끝난 폼은 입력과 버튼을 막고 결과(제출됨 · 취소됨 · 시간 초과)를 보인다.
+- 같은 `revision`의 `input:closed`와 `waiting` 저장값이 순서 없이 오면 끝난 상태를 남긴다.
 - 같은 `surface_id`로 대기 중인 요청이 있으면 이전 요청은 `cancelled`로 끝낸다. 이전 · 나중은 폼 surface의 revision으로 정한다. 두 요청이 동시에 와도 화면에 남은 폼(revision이 큰 쪽)이 대기한다.
-- 폼 제출은 A2UI `action` 메시지로 받는다. 입력값은 `action.context`에서 꺼내 `values`로 돌려준다.
+- 폼 제출은 A2UI 버튼의 `event` action으로 받는다. 입력값은 바인딩(`{"@path": ...}`)이 풀린 `action.context`를 `values`로 돌려준다. `functionCall` action은 제출하지 않는다.
 - MCP elicitation은 쓰지 않는다. Claude Code가 elicitation 입력 창을 터미널에 띄우기 때문에 캔버스 폼으로 대신할 수 없다.
 
 ### 5.3 공통 규칙

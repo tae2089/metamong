@@ -233,3 +233,95 @@ func TestSurface_Validate_NamesTheSameURLEveryTime(t *testing.T) {
 		}
 	}
 }
+
+func form() surface.Surface {
+	return surface.Surface{ID: "deploy", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`), Input: surface.InputWaiting}
+}
+
+func TestStore_CloseInput_EndsFormAtSameRevision(t *testing.T) {
+	store := surface.NewStore()
+	stored := mustUpsert(t, store, form())
+
+	if !store.CloseInput("deploy", stored.Revision, surface.InputSubmitted) {
+		t.Fatal("CloseInput() = false, want true for the waiting form")
+	}
+
+	got := store.List()[0]
+	if got.Input != surface.InputSubmitted || got.Revision != stored.Revision {
+		t.Errorf("stored = {Input:%q Revision:%d}, want {submitted %d}", got.Input, got.Revision, stored.Revision)
+	}
+}
+
+func TestStore_CloseInput_LeavesOtherSurfacesAlone(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(store *surface.Store) uint64 // returns the revision to close
+	}{
+		{"unknown id", func(*surface.Store) uint64 { return 1 }},
+		{"replaced form", func(store *surface.Store) uint64 {
+			old := mustUpsert(t, store, form())
+			mustUpsert(t, store, form())
+			return old.Revision
+		}},
+		{"render_ui card", func(store *surface.Store) uint64 {
+			s := form()
+			s.Input = ""
+			return mustUpsert(t, store, s).Revision
+		}},
+		{"already ended", func(store *surface.Store) uint64 {
+			rev := mustUpsert(t, store, form()).Revision
+			store.CloseInput("deploy", rev, surface.InputTimeout)
+			return rev
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+			rev := tt.setup(store)
+			before := store.List()
+
+			if store.CloseInput("deploy", rev, surface.InputCancelled) {
+				t.Error("CloseInput() = true, want false")
+			}
+			if after := store.List(); fmt.Sprint(after) != fmt.Sprint(before) {
+				t.Errorf("List() changed: before %+v, after %+v", before, after)
+			}
+		})
+	}
+}
+
+func TestStore_CloseInput_RejectsNonEndState(t *testing.T) {
+	for _, state := range []surface.InputState{surface.InputWaiting, "bogus", ""} {
+		store := surface.NewStore()
+		rev := mustUpsert(t, store, form()).Revision
+
+		if store.CloseInput("deploy", rev, state) {
+			t.Errorf("CloseInput(%q) = true, want false", state)
+		}
+		if got := store.List()[0].Input; got != surface.InputWaiting {
+			t.Errorf("CloseInput(%q) left input %q, want waiting", state, got)
+		}
+	}
+}
+
+func TestStore_Upsert_RejectsEndedInput(t *testing.T) {
+	store := surface.NewStore()
+	for _, in := range []surface.InputState{surface.InputSubmitted, "bogus"} {
+		s := form()
+		s.Input = in
+		if _, _, err := store.Upsert(s); !errors.Is(err, surface.ErrInvalidSurface) {
+			t.Errorf("Upsert(input %q) error = %v, want ErrInvalidSurface", in, err)
+		}
+	}
+}
+
+func TestSurface_JSON_InputOnlyForForms(t *testing.T) {
+	plain, _ := json.Marshal(vegaLite(t, "x"))
+	if strings.Contains(string(plain), `"input"`) {
+		t.Errorf("render_ui surface JSON = %s, want no input", plain)
+	}
+	f, _ := json.Marshal(form())
+	if !strings.Contains(string(f), `"input":"waiting"`) {
+		t.Errorf("form surface JSON = %s, want input waiting", f)
+	}
+}

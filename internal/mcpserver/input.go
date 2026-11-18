@@ -22,17 +22,18 @@ const DefaultInputTimeout = 3300 * time.Second
 // accepts. A longer wait would outlive Claude Code's per-server timeout.
 const MaxInputTimeoutSeconds = int(DefaultInputTimeout / time.Second)
 
-// InputStatus is how a request_input call ended.
+// InputStatus is how a request_input call ended. Its values are the ended
+// surface.InputState values, so a status converts to the stored form state.
 type InputStatus string
 
 const (
 	// InputSubmitted means the user submitted the form.
-	InputSubmitted InputStatus = "submitted"
+	InputSubmitted = InputStatus(surface.InputSubmitted)
 	// InputCancelled means the user cancelled, a newer request replaced the
 	// form, the agent stopped waiting, or the session ended.
-	InputCancelled InputStatus = "cancelled"
+	InputCancelled = InputStatus(surface.InputCancelled)
 	// InputTimeout means the wait limit passed.
-	InputTimeout InputStatus = "timeout"
+	InputTimeout = InputStatus(surface.InputTimeout)
 )
 
 // ErrNoPendingInput is returned by Submit and Cancel when no request waits on
@@ -162,7 +163,7 @@ func (in *Inputs) notify(c InputClosed) {
 
 const requestInputDescription = `Show a form card on the Metamong canvas and wait until the user submits it, cancels it, or the time limit passes.
 
-payload is the full A2UI v1.0 message list, with the same rules as render_ui kind "a2ui". Use an action on the submit button; its context holds the values returned to you.
+payload is the full A2UI v1.0 message list, with the same rules as render_ui kind "a2ui". Give the submit button an event action whose context binds the inputs, for example {"event": {"name": "submit", "context": {"name": {"@path": "/name"}}}} with a TextField value {"@path": "/name"}. The resolved context is the values returned to you. A functionCall action does not submit. The card has its own cancel button.
 
 Result status:
 - "submitted": values holds the form values.
@@ -222,6 +223,7 @@ func requestInput(r Renderer, in *Inputs) mcp.ToolHandlerFor[requestInputInput, 
 			Kind:    surface.KindA2UI,
 			Title:   args.Title,
 			Payload: payload,
+			Input:   surface.InputWaiting,
 		})
 		if err != nil {
 			return nil, requestInputOutput{}, toolError("request_input", err)

@@ -869,6 +869,9 @@ func (s sinks) TranscriptPath(_, path string) {
 }
 
 func (s sinks) InputClosed(ic mcpserver.InputClosed) {
+	// End the stored form first, so a reload after input:closed shows it
+	// ended. A replaced form keeps its new state (spec §5.2).
+	s.t.store.CloseInput(ic.SurfaceID, ic.Revision, surface.InputState(ic.Status))
 	s.c.emit.Emit(EventInputClosed, InputClosed{
 		SessionID: s.t.id,
 		SurfaceID: ic.SurfaceID,

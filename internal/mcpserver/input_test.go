@@ -145,8 +145,8 @@ func TestHandler_RequestInput_RendersA2UIForm(t *testing.T) {
 	done, rev := env.startRequest(t, context.Background(), formArgs("deploy"))
 
 	s := env.renderer.rendered()[0]
-	if s.ID != "deploy" || s.Kind != surface.KindA2UI || s.Title != "Deploy" {
-		t.Errorf("rendered surface = %+v, want a2ui form deploy", s)
+	if s.ID != "deploy" || s.Kind != surface.KindA2UI || s.Title != "Deploy" || s.Input != surface.InputWaiting {
+		t.Errorf("rendered surface = %+v, want waiting a2ui form deploy", s)
 	}
 	if !jsonEqual(t, s.Payload, `[{"version":"1.0"}]`) {
 		t.Errorf("rendered payload = %s", s.Payload)
