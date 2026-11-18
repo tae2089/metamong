@@ -8,6 +8,7 @@ import {
   listSessions,
   newSession,
   onSessionChanged,
+  reopenSession,
   showError,
   startWindowDrag,
   toggleWindowZoom,
@@ -181,14 +182,16 @@ export class MetamongApp extends LitElement {
         outline: 2px solid var(--mm-accent);
         outline-offset: -2px;
       }
-      /* The close button shows only on hover or focus (docs/frontend.md). */
+      /* The close button shows only on hover or focus; the reopen button of an
+         exited session always shows (docs/frontend.md). */
       [role="tab"] button {
         padding: 0 4px;
         color: var(--mm-muted);
         opacity: 0;
       }
       [role="tab"]:hover button,
-      [role="tab"]:focus-within button {
+      [role="tab"]:focus-within button,
+      [role="tab"] button.reopen {
         opacity: 1;
       }
       .dot {
@@ -354,6 +357,16 @@ export class MetamongApp extends LitElement {
     }
   }
 
+  private async reopen(e: Event, sessionId: string) {
+    e.stopPropagation();
+    try {
+      await reopenSession(sessionId);
+    } catch (err) {
+      if (isAppClosing(err)) return;
+      await showError("세션을 다시 열 수 없습니다", message(err));
+    }
+  }
+
   /** Set by a first press on the title bar; the next move starts a drag. */
   private dragArmed = false;
 
@@ -498,6 +511,28 @@ export class MetamongApp extends LitElement {
       <span class="dot ${s.status}"></span>
       <span class="title">${s.title}</span>
       <span class="status ${s.status}">${status}</span>
+      ${
+        s.status === "exited"
+          ? html`<button
+              type="button"
+              class="reopen"
+              aria-label="세션 다시 열기"
+              title="다시 열기"
+              @click=${(e: Event) => this.reopen(e, s.session_id)}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="12"
+                height="12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+              >
+                <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
+              </svg>
+            </button>`
+          : null
+      }
       <button
         type="button"
         aria-label="세션 닫기"

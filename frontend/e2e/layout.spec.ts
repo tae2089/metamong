@@ -156,3 +156,21 @@ test("a session row shows its close button only on hover", async ({ page }) => {
   await row.hover();
   await expect.poll(opacity).toBe("1");
 });
+
+test("an exited session's row shows its reopen button without hover", async ({ page }) => {
+  await open(page, []);
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "exited",
+      warnings: [],
+    }),
+  );
+  const reopen = page.getByRole("tab").first().getByRole("button", { name: "세션 다시 열기" });
+
+  await page.mouse.move(640, 400);
+  await expect.poll(() => reopen.evaluate((b) => getComputedStyle(b).opacity)).toBe("1");
+  await reopen.click();
+  await expect.poll(() => page.evaluate(() => window.__metamong.calls.reopened)).toEqual(["s1"]);
+});

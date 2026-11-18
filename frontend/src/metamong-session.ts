@@ -1,10 +1,9 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, type PropertyValues } from "lit";
 import "./metamong-canvas";
 import "./metamong-chat";
 import "./metamong-terminal";
-import { isAppClosing } from "./errors";
 import { controls } from "./styles";
-import { reopenSession, showError, type SessionInfo } from "./wails";
+import type { SessionInfo } from "./wails";
 
 type View = "terminal" | "chat";
 
@@ -12,7 +11,7 @@ type View = "terminal" | "chat";
  * One session tab's content: the canvas as the main area and the agent panel
  * (conversation or terminal) on the right. The panel can be closed; its views
  * stay mounted so they keep receiving output. New and reopened sessions start
- * in the terminal view (spec §4.7).
+ * in the terminal view (docs/frontend.md).
  */
 export class MetamongSession extends LitElement {
   static override properties = {
@@ -48,17 +47,6 @@ export class MetamongSession extends LitElement {
       }
       [hidden] {
         display: none !important;
-      }
-      .notice {
-        display: flex;
-        gap: 12px;
-        align-items: center;
-        margin: 0 8px 8px;
-        padding: 6px 12px;
-        border: 1px solid var(--mm-border);
-        border-radius: var(--mm-radius);
-        background: var(--mm-pane);
-        color: var(--mm-muted);
       }
       .warning {
         padding: 8px 16px;
@@ -166,29 +154,16 @@ export class MetamongSession extends LitElement {
     this.view = "terminal";
   }
 
-  private async reopen() {
-    try {
-      await reopenSession(this.info.session_id);
-      this.view = "terminal";
-    } catch (err) {
-      if (isAppClosing(err)) return;
-      const message = err instanceof Error ? err.message : String(err);
-      await showError("세션을 다시 열 수 없습니다", message);
-    }
+  /** A reopened session starts in the terminal view (docs/frontend.md). */
+  override willUpdate(changed: PropertyValues<this>) {
+    const before = changed.get("info");
+    if (before?.status === "exited" && this.info.status !== "exited") this.view = "terminal";
   }
 
   override render() {
     const id = this.info.session_id;
     return html`
       ${this.renderWarnings()}
-      ${
-        this.info.status === "exited"
-          ? html`<div class="notice" role="status">
-              <span>세션이 종료되었습니다.</span>
-              <button type="button" class="outline" @click=${this.reopen}>다시 열기</button>
-            </div>`
-          : null
-      }
       <div class="body">
         <metamong-canvas .sessionId=${id}></metamong-canvas>
         <div

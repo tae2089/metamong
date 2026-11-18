@@ -8,6 +8,8 @@ const fake = vi.hoisted(() => ({
   create: (() => Promise.resolve("")) as () => Promise<string>,
   close: (() => Promise.resolve()) as (id: string) => Promise<void>,
   closed: [] as string[],
+  reopen: (() => Promise.resolve()) as (id: string) => Promise<void>,
+  reopened: [] as string[],
   errors: [] as { title: string; message: string }[],
   /** Window calls in order: "drag" or "zoom". */
   window: [] as string[],
@@ -23,6 +25,10 @@ vi.mock("./wails", () => ({
   closeSession: (id: string) => {
     fake.closed.push(id);
     return fake.close(id);
+  },
+  reopenSession: (id: string) => {
+    fake.reopened.push(id);
+    return fake.reopen(id);
   },
   showError: (title: string, message: string) => {
     fake.errors.push({ title, message });
@@ -83,6 +89,8 @@ describe("metamong-app", () => {
     fake.create = () => Promise.resolve("");
     fake.close = () => Promise.resolve();
     fake.closed = [];
+    fake.reopen = () => Promise.resolve();
+    fake.reopened = [];
     fake.errors = [];
     fake.window = [];
   });
@@ -187,6 +195,47 @@ describe("metamong-app", () => {
 
     await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
     expect(fake.errors[0].message).toContain("close timed out");
+  });
+
+  it("reopens an exited session from its row without selecting it", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b", "새 세션", "exited")]);
+    const el = await mount();
+
+    button(tabs(el)[1], "세션 다시 열기").click();
+
+    expect(fake.reopened).toEqual(["b"]);
+    expect(await selected(el)).toBe("a");
+  });
+
+  it("offers no reopen on a row whose agent runs", async () => {
+    fake.list = () => Promise.resolve([info("a", "새 세션", "working")]);
+    const el = await mount();
+
+    expect(() => button(tabs(el)[0], "세션 다시 열기")).toThrow();
+  });
+
+  it("shows an error dialog when reopening fails", async () => {
+    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    fake.reopen = () => Promise.reject(new Error("too many running sessions"));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
+    expect(fake.errors[0].message).toContain("too many running sessions");
+  });
+
+  it("shows no dialog when reopening fails because the app is closing", async () => {
+    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    fake.reopen = () =>
+      Promise.reject(new Error("desktop controller closed", { cause: { code: "closed" } }));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(() => expect(fake.reopened).toEqual(["a"]));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.errors).toEqual([]);
   });
 
   it("moves to the right tab when the active tab closes", async () => {

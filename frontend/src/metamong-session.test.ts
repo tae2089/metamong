@@ -1,23 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "./wails";
-
-const fake = vi.hoisted(() => ({
-  reopened: [] as string[],
-  reopen: (() => Promise.resolve()) as () => Promise<void>,
-  errors: [] as { title: string; message: string }[],
-}));
 
 vi.mock("./wails", () => ({
   onChatMessages: () => () => undefined,
   sendMessage: () => Promise.resolve(),
-  reopenSession: (id: string) => {
-    fake.reopened.push(id);
-    return fake.reopen();
-  },
-  showError: (title: string, message: string) => {
-    fake.errors.push({ title, message });
-    return Promise.resolve();
-  },
 }));
 // The terminal and canvas have their own tests; here they are empty elements.
 vi.mock("./metamong-terminal", () => ({}));
@@ -58,11 +44,6 @@ function text(el: MetamongSession): string {
 }
 
 describe("metamong-session", () => {
-  beforeEach(() => {
-    fake.reopened = [];
-    fake.reopen = () => Promise.resolve();
-    fake.errors = [];
-  });
   afterEach(() => {
     document.body.replaceChildren();
   });
@@ -133,14 +114,6 @@ describe("metamong-session", () => {
     expect(terminal?.active).toBe(true);
   });
 
-  it("keeps the reopen button outside the closed panel", async () => {
-    const el = await mount(info({ status: "exited" }));
-    el.panelOpen = false;
-    await el.updateComplete;
-
-    expect(button(el, "다시 열기").closest("[hidden]")).toBeNull();
-  });
-
   it("shows the agent panel by default", async () => {
     const el = await mount();
 
@@ -193,43 +166,32 @@ describe("metamong-session", () => {
     expect(el.shadowRoot?.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("reopens an exited session", async () => {
+  it("shows no exit bar for an exited session", async () => {
     const el = await mount(info({ status: "exited" }));
 
-    button(el, "다시 열기").click();
-
-    expect(fake.reopened).toEqual(["s1"]);
-  });
-
-  it("offers no reopen while the agent runs", async () => {
-    const el = await mount(info({ status: "working" }));
-
+    expect(text(el)).not.toContain("세션이 종료되었습니다");
     expect(() => button(el, "다시 열기")).toThrow();
   });
 
-  it("shows no dialog when reopening fails because the app is closing", async () => {
-    let rejected!: () => void;
-    const done = new Promise<void>((r) => (rejected = r));
-    fake.reopen = () => {
-      rejected();
-      return Promise.reject(new Error("desktop controller closed", { cause: { code: "closed" } }));
-    };
+  it("returns to the terminal view when an exited session is reopened", async () => {
     const el = await mount(info({ status: "exited" }));
+    button(el, "대화").click();
+    await el.updateComplete;
 
-    button(el, "다시 열기").click();
+    el.info = info({ status: "idle" });
+    await el.updateComplete;
 
-    await done;
-    await new Promise((r) => setTimeout(r, 0));
-    expect(fake.errors).toEqual([]);
+    expect(view(el)).toBe("터미널");
   });
 
-  it("shows an error dialog when reopening fails", async () => {
-    fake.reopen = () => Promise.reject(new Error("too many running sessions"));
-    const el = await mount(info({ status: "exited" }));
+  it("keeps the chosen view while a running session changes status", async () => {
+    const el = await mount(info({ status: "idle" }));
+    button(el, "대화").click();
+    await el.updateComplete;
 
-    button(el, "다시 열기").click();
+    el.info = info({ status: "working" });
+    await el.updateComplete;
 
-    await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
-    expect(fake.errors[0].message).toContain("too many running sessions");
+    expect(view(el)).toBe("대화");
   });
 });
