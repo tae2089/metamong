@@ -71,13 +71,23 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func newServer(t *testing.T, r mcpserver.Renderer) *httptest.Server {
 	t.Helper()
-	h, err := mcpserver.NewHandler(testToken, r)
+	h, err := mcpserver.NewHandler(testToken, r, mcpserver.NewInputs(&fakeNotifier{}))
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
+	return serve(t, h)
+}
+
+func serve(t *testing.T, h http.Handler) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func connectHandler(t *testing.T, h http.Handler) *mcp.ClientSession {
+	t.Helper()
+	return connect(t, serve(t, h))
 }
 
 func connect(t *testing.T, srv *httptest.Server) *mcp.ClientSession {
@@ -97,10 +107,11 @@ func connect(t *testing.T, srv *httptest.Server) *mcp.ClientSession {
 }
 
 func TestNewHandler_RejectsMissingDependencies(t *testing.T) {
-	if _, err := mcpserver.NewHandler("", &fakeRenderer{}); !errors.Is(err, mcpserver.ErrEmptyToken) {
+	inputs := mcpserver.NewInputs(&fakeNotifier{})
+	if _, err := mcpserver.NewHandler("", &fakeRenderer{}, inputs); !errors.Is(err, mcpserver.ErrEmptyToken) {
 		t.Errorf("NewHandler(empty token) error = %v, want ErrEmptyToken", err)
 	}
-	if _, err := mcpserver.NewHandler(testToken, nil); !errors.Is(err, mcpserver.ErrNilRenderer) {
+	if _, err := mcpserver.NewHandler(testToken, nil, inputs); !errors.Is(err, mcpserver.ErrNilRenderer) {
 		t.Errorf("NewHandler(nil renderer) error = %v, want ErrNilRenderer", err)
 	}
 }

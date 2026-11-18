@@ -37,17 +37,26 @@ type Renderer interface {
 	Render(s surface.Surface) (surface.Surface, surface.Status, error)
 }
 
+// errInvalidInput marks a tool argument the agent can fix. Its message is
+// returned to the agent.
+var errInvalidInput = errors.New("invalid input")
+
 // NewHandler returns an HTTP handler that serves the MCP tools to clients
-// that present token.
-func NewHandler(token string, r Renderer) (http.Handler, error) {
+// that present token. Form submissions reach waiting request_input calls
+// through inputs.
+func NewHandler(token string, r Renderer, inputs *Inputs) (http.Handler, error) {
 	if token == "" {
 		return nil, ErrEmptyToken
 	}
 	if r == nil {
 		return nil, ErrNilRenderer
 	}
+	if inputs == nil {
+		return nil, ErrNilInputs
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: "0.1.0"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "render_ui", Description: renderUIDescription}, renderUI(r))
+	mcp.AddTool(srv, &mcp.Tool{Name: "request_input", Description: requestInputDescription}, requestInput(r, inputs))
 
 	h := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
@@ -112,7 +121,7 @@ func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
 			Payload: payload,
 		})
 		if err != nil {
-			return nil, renderUIOutput{}, toolError(err)
+			return nil, renderUIOutput{}, toolError("render_ui", err)
 		}
 		return nil, renderUIOutput{SurfaceID: in.SurfaceID, Status: status}, nil
 	}
@@ -120,10 +129,10 @@ func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
 
 // toolError keeps the cause of a validation error so the agent can fix the
 // call, and hides details of any other error.
-func toolError(err error) error {
-	if errors.Is(err, surface.ErrInvalidSurface) {
+func toolError(tool string, err error) error {
+	if errors.Is(err, surface.ErrInvalidSurface) || errors.Is(err, errInvalidInput) {
 		return err
 	}
-	slog.Error("render_ui failed", "err", err)
+	slog.Error("tool failed", "tool", tool, "err", err)
 	return errors.New("render failed: internal error")
 }

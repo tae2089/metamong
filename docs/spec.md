@@ -160,18 +160,18 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 | `surface_id` | string | 예 | 폼을 띄울 surface 식별자 |
 | `title` | string | 아니요 | 카드 제목 |
 | `payload` | array | 예 | 입력 컴포넌트를 포함한 A2UI v1.0 메시지 목록(§5.1과 같은 규칙) |
-| `timeout_seconds` | integer | 아니요 | 대기 제한 시간. 기본값은 3300초(55분)다. Claude Code 서버별 `timeout`(1시간)보다 짧게 잡아서 메타몽이 먼저 `timeout` 결과를 돌려준다 |
+| `timeout_seconds` | integer | 아니요 | 대기 제한 시간. 기본값은 3300초(55분)다. Claude Code 서버별 `timeout`(1시간)보다 짧게 잡아서 메타몽이 먼저 `timeout` 결과를 돌려준다. 1~3300만 받는다. 범위 밖이면 오류 결과 |
 
 결과:
 
-- 제출: `{ "status": "submitted", "values": { ... } }`
+- 제출: `{ "status": "submitted", "values": { ... } }`. 입력 필드가 없어도 `values`는 `{}`로 항상 있다
 - 취소: `{ "status": "cancelled" }` (사용자 취소 또는 세션 종료)
 - 시간 초과: `{ "status": "timeout" }`
 
 규칙:
 
 - 제출, 취소, 시간 초과 뒤에는 폼을 읽기 전용으로 바꾼다. 같은 폼을 두 번 제출할 수 없다.
-- 같은 `surface_id`로 대기 중인 요청이 있으면 이전 요청은 `cancelled`로 끝낸다.
+- 같은 `surface_id`로 대기 중인 요청이 있으면 이전 요청은 `cancelled`로 끝낸다. 이전 · 나중은 폼 surface의 revision으로 정한다. 두 요청이 동시에 와도 화면에 남은 폼(revision이 큰 쪽)이 대기한다.
 - 폼 제출은 A2UI `action` 메시지로 받는다. 입력값은 `action.context`에서 꺼내 `values`로 돌려준다.
 - MCP elicitation은 쓰지 않는다. Claude Code가 elicitation 입력 창을 터미널에 띄우기 때문에 캔버스 폼으로 대신할 수 없다.
 

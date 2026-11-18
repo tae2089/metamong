@@ -9,7 +9,7 @@
 | `main.go` | Wails 앱 조립. 서비스 생성, 바인딩, 창 생성. 로직을 두지 않는다 | 있음 |
 | `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
-| `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` 도구. `request_input`은 예정 | 일부 있음 |
+| `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |
 | `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스, 토큰, 임시 MCP 설정 파일 | 예정 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
 
@@ -28,14 +28,20 @@ claude (PTY child)
   <- tool result {surface_id, status}
 ```
 
-### 입력 요청 (spec §5.2, 예정)
+### 입력 요청 (spec §5.2)
 
 ```
-claude -> mcpserver.request_input -> Renderer로 폼 surface 표시
-       -> 대기 (submit | cancel | timeout | session end)
-frontend form submit -> 정해진 이벤트 -> session/mcpserver가 대기 중 요청에 값 전달
+claude -> mcpserver.request_input -> Renderer로 폼 surface 표시 (저장된 revision을 받음)
+       -> Inputs에 (surface_id, revision)으로 등록. 같은 surface의 이전 요청은 cancelled
+       -> 대기 (Submit | Cancel | timeout | 클라이언트 취소 | CancelAll)
+       -> InputNotifier.InputClosed  # 프론트엔드가 폼을 읽기 전용으로 바꿈
+frontend form action -> 정해진 이벤트 -> Inputs.Submit(surface_id, revision, values)
        <- tool result {status, values}
 ```
+
+- 요청 ID는 폼 surface의 `revision`이다. 교체된 폼에서 늦게 온 제출은 revision이 달라 `ErrNoPendingInput`으로 거절된다.
+- 세션이 끝나면 `Inputs.CancelAll()`을 부른다.
+- 프론트엔드 이벤트와 `InputNotifier`의 Wails 연결은 세션 단계에서 한다 (예정).
 
 ### 터미널 (예정)
 
@@ -52,7 +58,7 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 | --- | --- | --- |
 | `canvas.Service` | 프론트엔드에 바인딩 | 읽기 전용. 상태를 바꾸는 메서드를 추가하지 않는다 |
 | `canvas.Renderer` | 백엔드(MCP 서버) | 바인딩하지 않는다. surface를 바꾸는 유일한 경로 |
-| 폼 제출 | 프론트엔드 -> 백엔드 | 정해진 이벤트 하나로만 받는다. 백엔드가 대기 중 요청 ID와 대조한다 (예정) |
+| 폼 제출 | 프론트엔드 -> 백엔드 | 정해진 이벤트 하나로만 받는다. `Inputs.Submit`이 surface_id와 revision으로 대기 중 요청과 대조한다. 이벤트 연결은 예정 |
 | 터미널 입력 · 크기 변경 | 프론트엔드 -> 백엔드 | 전용 서비스 메서드. 현재 세션 PTY에만 쓴다 (예정) |
 
 검사 방법: `main.go`의 `application.NewService(...)` 목록에 `Renderer`나 세션 제어 타입이 들어가면 안 된다.
