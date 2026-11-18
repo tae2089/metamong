@@ -49,3 +49,49 @@ for (const [name, warnings] of [
     await expect.poll(() => bottom(box)).toBeGreaterThan(height - slack - 20);
   });
 }
+
+async function box(target: Locator) {
+  const b = await target.boundingBox();
+  if (!b) throw new Error("not laid out");
+  return b;
+}
+
+test("the agent panel sits to the right of the canvas", async ({ page }) => {
+  await open(page, []);
+  const canvas = await box(page.locator("metamong-canvas"));
+  const panel = await box(page.getByRole("complementary", { name: "에이전트 패널" }));
+
+  expect(panel.x).toBeGreaterThanOrEqual(canvas.x + canvas.width);
+});
+
+test("the panel button collapses the agent panel and the canvas takes its room", async ({
+  page,
+}) => {
+  await open(page, []);
+  const toggle = page.getByRole("button", { name: "에이전트 패널" });
+  const panel = page.getByRole("complementary", { name: "에이전트 패널" });
+  const before = await box(page.locator("metamong-canvas"));
+
+  await toggle.click();
+  await expect(panel).toBeHidden();
+  await expect
+    .poll(async () => (await box(page.locator("metamong-canvas"))).width)
+    .toBeGreaterThan(before.width + 200);
+
+  await toggle.click();
+  await expect(panel).toBeVisible();
+});
+
+test("dragging the panel edge resizes the agent panel", async ({ page }) => {
+  await open(page, []);
+  const panel = page.getByRole("complementary", { name: "에이전트 패널" });
+  const edge = await box(page.getByRole("separator", { name: "패널 크기" }));
+  const before = await box(panel);
+
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(edge.x - 150, edge.y + edge.height / 2, { steps: 5 });
+  await page.mouse.up();
+
+  await expect.poll(async () => (await box(panel)).width).toBeGreaterThan(before.width + 100);
+});

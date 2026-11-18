@@ -1,7 +1,8 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, svg } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { isAppClosing } from "./errors";
 import "./metamong-session";
+import { controls } from "./styles";
 import {
   closeSession,
   listSessions,
@@ -20,6 +21,40 @@ const statusLabel: Record<Exclude<SessionStatus, "closed">, string> = {
   exited: "종료됨",
 };
 
+/** localStorage key for the agent panel state (docs/frontend.md). */
+const panelKey = "metamong.agentPanel";
+
+/** Storage can be blocked; the panel then starts expanded. */
+function readPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(panelKey) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
+/** localStorage key for the agent panel width in px. */
+const widthKey = "metamong.agentPanelWidth";
+const minPanelWidth = 280;
+
+/** A missing, blocked or broken value starts with the default width (0). */
+function readPanelWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(widthKey));
+    return Number.isFinite(n) && n >= minPanelWidth ? Math.round(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The state only lasts for this run when storage is blocked.
+  }
+}
+
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -34,82 +69,114 @@ export class MetamongApp extends LitElement {
     activeId: { state: true },
     loading: { state: true },
     loadError: { state: true },
+    panelOpen: { state: true },
+    panelWidth: { state: true },
   };
 
   declare sessions: SessionInfo[];
   declare activeId: string;
   declare loading: boolean;
   declare loadError: string;
+  /** False while the user has collapsed the agent panel of every session. */
+  declare panelOpen: boolean;
+  /** The agent panel width in px for every session; 0 uses the default. */
+  declare panelWidth: number;
   private unsubscribe?: () => void;
   /** Sessions that closed while the initial list was loading. */
   private closedDuringLoad = new Set<string>();
 
-  static override styles = css`
-    :host {
-      display: grid;
-      grid-template-rows: 50px auto 1fr;
-      height: 100vh;
-    }
-    /* The top 50px is the native window drag area (InvisibleTitleBarHeight). */
-    .titlebar {
-      display: flex;
-      align-items: center;
-      padding-left: 80px;
-      font-size: 13px;
-      opacity: 0.6;
-      user-select: none;
-    }
-    .tabs {
-      display: flex;
-      gap: 2px;
-      align-items: stretch;
-      padding: 0 8px;
-      border-bottom: 1px solid #2a2d3a;
-      overflow-x: auto;
-    }
-    [role="tablist"] {
-      display: flex;
-      gap: 2px;
-    }
-    [role="tab"] {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      padding: 6px 10px;
-      max-width: 240px;
-      cursor: pointer;
-      border-radius: 6px 6px 0 0;
-    }
-    [role="tab"][aria-selected="true"] {
-      background: #1a1d29;
-    }
-    .title {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .status {
-      font-size: 11px;
-      opacity: 0.6;
-      white-space: nowrap;
-    }
-    .status.blocked {
-      color: #ffd98a;
-      opacity: 1;
-    }
-    .main {
-      min-height: 0;
-    }
-    .empty,
-    .error {
-      padding: 16px;
-      opacity: 0.6;
-    }
-    .error {
-      color: #ff8a8a;
-      opacity: 1;
-    }
-  `;
+  static override styles = [
+    controls,
+    css`
+      :host {
+        display: grid;
+        grid-template-rows: 50px auto 1fr;
+        height: 100vh;
+        background: var(--mm-bg);
+      }
+      /* The top 50px is the native window drag area (InvisibleTitleBarHeight).
+         A click there starts a window drag, so it holds no buttons. */
+      .titlebar {
+        display: flex;
+        align-items: center;
+        padding-left: 80px;
+        color: var(--mm-muted);
+        background: var(--mm-chrome);
+        user-select: none;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        height: 36px;
+        padding: 0 8px;
+        margin-bottom: 8px;
+        background: var(--mm-chrome);
+      }
+      [role="tablist"] {
+        display: flex;
+        gap: 2px;
+        align-self: stretch;
+        min-width: 0;
+        overflow-x: auto;
+      }
+      [role="tab"] {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 0 6px 0 12px;
+        max-width: 240px;
+        cursor: pointer;
+        color: var(--mm-muted);
+        border-bottom: 2px solid transparent;
+      }
+      [role="tab"]:hover {
+        color: var(--mm-text);
+      }
+      [role="tab"][aria-selected="true"] {
+        color: var(--mm-text);
+        border-bottom-color: var(--mm-accent);
+      }
+      [role="tab"]:focus-visible {
+        outline: 2px solid var(--mm-accent);
+        outline-offset: -2px;
+      }
+      [role="tab"] button {
+        padding: 0 4px;
+        color: var(--mm-muted);
+      }
+      .title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .status {
+        font-size: 11px;
+        color: var(--mm-muted);
+        white-space: nowrap;
+      }
+      .status.blocked {
+        color: var(--mm-warn);
+      }
+      .spacer {
+        flex: 1;
+      }
+      button.icon[aria-expanded="true"] {
+        color: var(--mm-text);
+      }
+      .main {
+        min-height: 0;
+      }
+      .empty,
+      .error {
+        padding: 16px;
+        color: var(--mm-muted);
+      }
+      .error {
+        color: var(--mm-danger);
+      }
+    `,
+  ];
 
   constructor() {
     super();
@@ -117,6 +184,8 @@ export class MetamongApp extends LitElement {
     this.activeId = "";
     this.loading = true;
     this.loadError = "";
+    this.panelOpen = readPanelOpen();
+    this.panelWidth = readPanelWidth();
   }
 
   override connectedCallback() {
@@ -185,6 +254,16 @@ export class MetamongApp extends LitElement {
     }
   }
 
+  private togglePanel() {
+    this.panelOpen = !this.panelOpen;
+    writeStored(panelKey, this.panelOpen ? "open" : "closed");
+  }
+
+  private resizePanel(e: CustomEvent<number>) {
+    this.panelWidth = Math.max(minPanelWidth, Math.round(e.detail));
+    writeStored(widthKey, String(this.panelWidth));
+  }
+
   private async close(e: Event, sessionId: string) {
     e.stopPropagation();
     try {
@@ -214,7 +293,32 @@ export class MetamongApp extends LitElement {
             (s) => this.renderTab(s),
           )}
         </div>
-        <button type="button" @click=${this.create}>새 세션</button>
+        <button
+          type="button"
+          class="icon"
+          aria-label="새 세션"
+          title="새 세션"
+          @click=${this.create}
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M8 3v10M3 8h10" />
+          </svg>
+        </button>
+        <span class="spacer"></span>
+        <button
+          type="button"
+          class="icon"
+          aria-label="에이전트 패널"
+          title="에이전트 패널"
+          aria-expanded=${this.panelOpen ? "true" : "false"}
+          @click=${this.togglePanel}
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+            <path d="M10 2.5v11" />
+            ${this.panelOpen ? svg`<path d="M10 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-3z" fill="currentColor" />` : null}
+          </svg>
+        </button>
       </div>
       <div class="main">
         ${this.renderStatus()}
@@ -226,6 +330,9 @@ export class MetamongApp extends LitElement {
               role="tabpanel"
               .info=${s}
               ?active=${s.session_id === this.activeId}
+              .panelOpen=${this.panelOpen}
+              .panelWidth=${this.panelWidth}
+              @panel-resize=${this.resizePanel}
               ?hidden=${s.session_id !== this.activeId}
             ></metamong-session>`,
         )}
@@ -251,7 +358,16 @@ export class MetamongApp extends LitElement {
         aria-label="세션 닫기"
         @click=${(e: Event) => this.close(e, s.session_id)}
       >
-        ×
+        <svg
+          viewBox="0 0 16 16"
+          width="12"
+          height="12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
       </button>
     </div>`;
   }
@@ -264,7 +380,7 @@ export class MetamongApp extends LitElement {
       return html`<p class="empty">Loading…</p>`;
     }
     if (this.sessions.length === 0) {
-      return html`<p class="empty">열린 세션이 없습니다. "새 세션"을 눌러 시작하세요.</p>`;
+      return html`<p class="empty">열린 세션이 없습니다. + 버튼으로 새 세션을 시작하세요.</p>`;
     }
     return null;
   }

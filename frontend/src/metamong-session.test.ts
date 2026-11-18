@@ -98,6 +98,88 @@ describe("metamong-session", () => {
     expect(view(el)).toBe("터미널");
   });
 
+  it("hides the agent panel but keeps its views mounted when the panel is closed", async () => {
+    const el = await mount();
+    el.panelOpen = false;
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector<HTMLElement>('[aria-label="에이전트 패널"]');
+    expect(panel?.hidden).toBe(true);
+    // Hidden views still receive terminal output and chat messages.
+    expect(panel?.querySelector("metamong-terminal")).not.toBeNull();
+    expect(panel?.querySelector("metamong-chat")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector<HTMLElement>("metamong-canvas")?.hidden).toBe(false);
+  });
+
+  it("does not activate the terminal while the panel is closed", async () => {
+    const el = await mount();
+    el.panelOpen = false;
+    await el.updateComplete;
+
+    const terminal = el.shadowRoot?.querySelector("metamong-terminal") as
+      (HTMLElement & { active?: boolean }) | null;
+    expect(terminal?.active).toBe(false);
+  });
+
+  it("activates the terminal again when the panel opens", async () => {
+    const el = await mount();
+    el.panelOpen = false;
+    await el.updateComplete;
+    el.panelOpen = true;
+    await el.updateComplete;
+
+    const terminal = el.shadowRoot?.querySelector("metamong-terminal") as
+      (HTMLElement & { active?: boolean }) | null;
+    expect(terminal?.active).toBe(true);
+  });
+
+  it("keeps the reopen button outside the closed panel", async () => {
+    const el = await mount(info({ status: "exited" }));
+    el.panelOpen = false;
+    await el.updateComplete;
+
+    expect(button(el, "다시 열기").closest("[hidden]")).toBeNull();
+  });
+
+  it("shows the agent panel by default", async () => {
+    const el = await mount();
+
+    const panel = el.shadowRoot?.querySelector<HTMLElement>('[aria-label="에이전트 패널"]');
+    expect(panel?.hidden).toBe(false);
+  });
+
+  it("sizes the agent panel to the given width", async () => {
+    const el = await mount();
+    el.panelWidth = 600;
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector<HTMLElement>('[aria-label="에이전트 패널"]');
+    expect(panel?.getAttribute("style")).toContain("600px");
+  });
+
+  it("asks to resize the panel with the arrow keys on its edge", async () => {
+    const el = await mount();
+    el.panelWidth = 400;
+    await el.updateComplete;
+    const widths: number[] = [];
+    el.addEventListener("panel-resize", (e) => widths.push((e as CustomEvent<number>).detail));
+    const edge = el.shadowRoot?.querySelector<HTMLElement>('[role="separator"]');
+
+    edge?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    edge?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+
+    expect(edge?.getAttribute("aria-label")).toBe("패널 크기");
+    expect(widths).toEqual([416, 384]);
+  });
+
+  it("hides the panel edge while the panel is closed", async () => {
+    const el = await mount();
+    el.panelOpen = false;
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector<HTMLElement>('[role="separator"]')?.hidden).toBe(true);
+  });
+
   it("warns about settings files found in the working directory", async () => {
     const el = await mount(info({ warnings: [".mcp.json", ".claude/settings.json"] }));
 

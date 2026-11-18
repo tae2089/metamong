@@ -83,6 +83,7 @@ describe("metamong-app", () => {
   });
   afterEach(() => {
     document.body.replaceChildren();
+    localStorage.clear();
   });
 
   it("shows a new session button and no tabs when no session is open", async () => {
@@ -216,6 +217,97 @@ describe("metamong-app", () => {
 
     await vi.waitFor(async () => expect(await tabLabels(el)).toHaveLength(1));
     expect((await tabLabels(el))[0]).toContain("updated");
+  });
+
+  it("collapses and expands the agent panel for every session", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    const el = await mount();
+    const toggle = button(el.shadowRoot, "에이전트 패널");
+    const panelOpen = () =>
+      [...(el.shadowRoot?.querySelectorAll("metamong-session") ?? [])].map(
+        (s) => (s as HTMLElement & { panelOpen?: boolean }).panelOpen,
+      );
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(panelOpen()).toEqual([true, true]);
+
+    toggle.click();
+    await el.updateComplete;
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(panelOpen()).toEqual([false, false]);
+
+    toggle.click();
+    await el.updateComplete;
+
+    expect(panelOpen()).toEqual([true, true]);
+  });
+
+  it("remembers a collapsed agent panel the next time it opens", async () => {
+    const first = await mount();
+    button(first.shadowRoot, "에이전트 패널").click();
+    await first.updateComplete;
+    first.remove();
+
+    const el = await mount();
+
+    expect(button(el.shadowRoot, "에이전트 패널").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("starts with the agent panel expanded when storage cannot be read", async () => {
+    localStorage.setItem("metamong.agentPanel", "closed");
+    const spy = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      const el = await mount();
+
+      expect(button(el.shadowRoot, "에이전트 패널").getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("applies a resized panel width to every session and remembers it", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    const first = await mount();
+    const sessions = (el: HTMLElement) =>
+      [...(el.shadowRoot?.querySelectorAll("metamong-session") ?? [])] as (HTMLElement & {
+        panelWidth?: number;
+      })[];
+
+    sessions(first)[0].dispatchEvent(new CustomEvent("panel-resize", { detail: 500 }));
+    await first.updateComplete;
+
+    expect(sessions(first).map((s) => s.panelWidth)).toEqual([500, 500]);
+    first.remove();
+
+    const el = await mount();
+    expect(sessions(el).map((s) => s.panelWidth)).toEqual([500, 500]);
+  });
+
+  it("keeps the agent panel at least 280px wide", async () => {
+    fake.list = () => Promise.resolve([info("a")]);
+    const el = await mount();
+    const session = el.shadowRoot?.querySelector("metamong-session") as HTMLElement & {
+      panelWidth?: number;
+    };
+
+    session.dispatchEvent(new CustomEvent("panel-resize", { detail: 100 }));
+    await el.updateComplete;
+
+    expect(session.panelWidth).toBe(280);
+  });
+
+  it("starts with the default panel width when the stored width is not usable", async () => {
+    fake.list = () => Promise.resolve([info("a")]);
+    localStorage.setItem("metamong.agentPanelWidth", "abc");
+    const el = await mount();
+    const session = el.shadowRoot?.querySelector("metamong-session") as HTMLElement & {
+      panelWidth?: number;
+    };
+
+    expect(session.panelWidth).toBe(0);
   });
 
   it("stops listening after it is removed", async () => {
