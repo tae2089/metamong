@@ -21,11 +21,11 @@
 | # | 주제 | 결정 | 근거 |
 | --- | --- | --- | --- |
 | D1 | Agent 연결 | 기존 CLI agent를 하위 프로세스로 실행하고, MCP로 렌더링 요청을 받는다 | 기존 agent의 인증, 도구, 품질을 재사용한다. Agent loop를 직접 만들지 않는다 |
-| D2 | 화면 구성 | 앱 안의 PTY 터미널과 캔버스를 한 창에 표시한다 | 터미널과 캔버스가 함께 있어야 실시간 경험이 성립한다 |
+| D2 | 화면 구성 | 한 창에 세션 탭, 대화 화면, 캔버스를 둔다. 탭마다 대화 화면과 PTY 터미널을 전환할 수 있다 | 대화 화면이 기본 작업 공간이다. 터미널은 권한 확인 창 · 슬래시 명령처럼 대화 화면이 다루지 못하는 입력에 쓴다 |
 | D3 | 지원 agent | Claude Code만 지원한다. Agent 연결 계층은 인터페이스로 분리한다 | `--mcp-config` 플래그로 MCP를 주입하므로 사용자 설정 파일을 수정하지 않는다 |
 | D4 | 렌더링 형식 | A2UI JSON(UI)과 Vega-Lite spec(차트)만 받는다 | 둘 다 코드 실행이 없는 선언형 데이터라 안전하다. LLM이 Vega-Lite 문법을 잘 안다 |
 | D5 | 상호작용 | `render_ui`는 즉시 반환하고, `request_input`은 사용자 제출까지 기다린다 | 표준 MCP 요청과 응답 흐름 안에서 처리한다. 터미널 입력 주입이 필요 없다 |
-| D6 | 세션 수 | 단일 세션만 지원한다. 내부 구조에는 세션 ID를 처음부터 넣는다 | 핵심 가치는 단일 세션으로 검증할 수 있다. 다중 세션 확장 비용을 낮춘다 |
+| D6 | 세션 수 | 앱 하나에서 세션을 여러 개 연다. 세션마다 agent 프로세스, PTY, MCP 서버, 토큰, 캔버스를 따로 둔다. 동시에 실행 중인 세션은 8개까지다 | 새 세션을 쉽게 열고 오가며 관리할 수 있어야 한다. 세션끼리 자원을 나누지 않으면 한 세션의 실패가 다른 세션에 번지지 않는다 |
 | D7 | 대상 OS | macOS만 지원한다. PTY는 인터페이스 뒤에 둔다 | Windows ConPTY 대응 비용을 MVP에서 제외한다 |
 | D8 | MCP 연결 | 앱 안에서 `127.0.0.1` 임의 포트로 HTTP MCP 서버를 연다. 세션 토큰으로 인증한다 | 프로세스 하나로 구현이 끝난다. 같은 PC의 다른 프로세스가 끼어드는 것을 막는다 |
 | D9 | 캔버스 동작 | `surface_id`가 같으면 그 카드를 갱신하고, 새 ID면 카드를 추가한다 | 차트가 제자리에서 변하고 이력도 남는다. A2UI의 surface 개념과 맞는다 |
@@ -36,6 +36,8 @@
 | D14 | 토큰 전달 | 설정 파일에는 `${METAMONG_MCP_TOKEN}`만 적고, 실제 값은 하위 프로세스 환경변수로 넘긴다 | 토큰이 디스크에 남지 않는다 |
 | D15 | 실행 모드 | Claude Code는 항상 PTY 안에서 대화형으로 실행한다. `-p` · `--print` 같은 헤드리스(비대화형) 모드는 코드 · 테스트 · `verify:live` 어디에서도 쓰지 않는다 | 헤드리스 모드는 사용할 수 없다. 사용자가 터미널에서 agent와 직접 대화하는 것이 제품의 전제다 |
 | D16 | Agent 상태 | Claude Code `http` hook으로 상태(`working` · `blocked` · `done`)를 받고, 프로세스 종료는 `exited`로 직접 알린다. hook 설정은 `--settings` 임시 파일로 넘긴다. 상태는 참고용이다 | 화면 출력 추측(herdr의 기본 방식)보다 정확하고 Claude Code UI가 바뀌어도 깨지지 않는다. 이미 있는 loopback 서버와 토큰을 그대로 쓴다 |
+| D17 | 대화 화면의 원본 | Claude Code가 쓰는 transcript JSONL 파일을 읽어 대화 화면을 만든다. 파일 경로는 hook 요청의 `transcript_path`로 받는다. 입력은 PTY에 bracketed paste로 넣는다 | D15 때문에 stream-json(헤드리스)을 쓸 수 없다. transcript는 대화형 모드에서도 쓰이고, 화면 출력을 해석하는 것보다 정확하다 |
+| D18 | 세션 제어 바인딩 | `SessionService`(새 세션, 다시 열기, 닫기, 메시지 보내기)를 바인딩한다. 작업 폴더는 Go가 띄운 폴더 선택 창으로만 정한다 | 탭 UI에서 세션을 열고 닫아야 한다. WebView가 경로나 명령줄을 넘기지 못하게 해서 바인딩이 넓어지는 위험을 줄인다 |
 
 ## 4. 아키텍처
 
@@ -73,7 +75,7 @@
 
 ### 4.2 세션 시작 흐름
 
-앱이 뜨면 먼저 폴더 선택 창을 띄운다. 사용자가 고른 폴더가 agent의 작업 디렉터리다. Finder에서 연 앱의 현재 디렉터리는 `/`라서 그대로 쓰지 않는다. 사용자가 창을 취소하면 세션 없이 앱을 끝낸다. 앱 하나에 세션은 하나다(§7). 세션 시작에 실패하면 원인을 오류 창으로 보여 주고 앱을 끝낸다. 세션이 뜬 뒤 시작 중에 받은 터미널 크기만 적용하지 못하면 시작 실패로 보지 않는다. 로그만 남기고 세션을 계속 쓴다. 다음 크기 변경이 다시 적용한다.
+앱이 뜨면 세션 없이 빈 화면과 "새 세션" 버튼을 보여 준다. 사용자가 새 세션을 열면(`SessionService.New`, §4.7) Go가 폴더 선택 창을 띄운다. 사용자가 고른 폴더가 agent의 작업 디렉터리다. Finder에서 연 앱의 현재 디렉터리는 `/`라서 그대로 쓰지 않는다. 사용자가 창을 취소하면 세션을 만들지 않는다. 세션 시작에 실패하면 원인을 오류 창으로 보여 준다. 앱과 다른 세션은 계속 동작한다. 세션이 뜬 뒤 시작 중에 받은 터미널 크기만 적용하지 못하면 시작 실패로 보지 않는다. 로그만 남기고 세션을 계속 쓴다. 다음 크기 변경이 다시 적용한다.
 
 1. 세션 ID와 무작위 토큰을 만든다.
 2. MCP 서버를 `127.0.0.1:0`에 바인딩해서 임의 포트를 받는다.
@@ -131,7 +133,7 @@
    | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | `0` | 2분 넘은 호출이 백그라운드 작업으로 넘어가지 않게 한다 |
    | `TERM` | `xterm-256color` | 앱 터미널(xterm.js)이 해석하는 터미널 종류를 알린다. 부모의 값을 덮어쓴다 |
 
-   나머지 환경변수는 앱 프로세스에서 그대로 물려받는다. 같은 이름이 이미 있으면 위 값으로 바꾼다.
+   나머지 환경변수는 앱 프로세스에서 그대로 물려받는다. 같은 이름이 이미 있으면 위 값으로 바꾼다. 단, 위 표에 없는 `CLAUDECODE`와 `CLAUDE_CODE_`로 시작하는 변수는 넘기지 않는다. 앱을 Claude Code 세션 안에서 띄우면(예: 개발 중 `wails3 task dev`) 이 변수들이 물려 들어오고, 그러면 자식 Claude Code가 transcript를 쓰지 않는다(§10).
 
 5. PTY 출력을 프론트엔드 터미널로 전달한다.
 
@@ -143,7 +145,7 @@
 4. 임시 설정 파일(MCP 설정, hook 설정)을 삭제한다.
 
 - 앱을 끝낼 때는 이 흐름을 먼저 끝낸 뒤 Wails 앱을 끝낸다.
-- Agent가 스스로 끝나면(`/exit` 등) 상태를 `exited`로 표시하고 새 세션을 띄우지 않는다. 다시 쓰려면 앱을 다시 실행한다. 이때도 위 정리 단계는 앱을 끝낼 때 실행한다.
+- Agent가 스스로 끝나면(`/exit` 등) 위 정리 단계를 바로 실행하고 상태를 `exited`로 표시한다. 탭과 대화 화면, 캔버스는 남긴다. 사용자는 그 탭을 다시 열거나(§4.7) 닫을 수 있다.
 
 ### 4.4 Agent 상태
 
@@ -160,7 +162,8 @@ Claude Code가 보낸 hook 이벤트로 상태를 정한다.
 
 - 상태가 바뀔 때만 알린다. 같은 상태를 연달아 알리지 않는다.
 - `exited` 뒤에 온 hook은 무시한다.
-- Hook 요청 본문은 읽지 않는다. 이벤트는 URL 경로로만 구분한다. 본문에는 프롬프트와 도구 입력 · 출력이 들어 있기 때문이다.
+- 이벤트는 URL 경로로만 구분한다. Hook 요청 본문에서는 최상위 `transcript_path` 문자열 하나만 꺼낸다(§4.6). 다른 필드는 쓰지 않고, 본문은 로그에 남기지 않는다. 본문에는 프롬프트와 도구 입력 · 출력이 들어 있기 때문이다. 본문이 1MiB를 넘거나 JSON이 아니면 경로를 건너뛰고 상태만 처리한다.
+- 모든 hook 요청에서 transcript 경로를 받는다. `/clear`로 대화가 새 파일로 바뀌면 다음 `UserPromptSubmit`이 새 경로를 가져온다. `SessionStart` `http` hook은 오지 않으므로 등록하지 않는다(§10).
 - 모르는 이벤트 이름은 404로 거부한다.
 - Hook 응답은 빈 본문의 204다. Claude Code는 이것을 "결정 없음"으로 처리하므로 권한 판단과 도구 실행에 끼어들지 않는다.
 - 상태는 참고용이다. 관리 설정(`allowManagedHooksOnly`, `allowedHttpHookUrls`)이 hook을 막거나, 사용자가 응답 중에 중단하면 상태가 늦거나 틀릴 수 있다. 이때도 터미널, 캔버스, MCP 도구는 그대로 동작한다.
@@ -173,10 +176,12 @@ Go에서 프론트엔드로 보내는 이벤트:
 
 | 이벤트 | payload | 언제 |
 | --- | --- | --- |
-| `surface:changed` | `Surface` (§5.1 저장값) | surface가 추가 · 갱신될 때 |
+| `surface:changed` | `{"session_id", "surface"}`. `surface`는 §5.1 저장값 | surface가 추가 · 갱신될 때 |
 | `terminal:output` | `{"session_id", "data"}`. `data`는 PTY 출력 묶음의 base64 | 출력 묶음마다(§4.1) |
 | `agent:status` | `{"session_id", "status"}`. `status`는 §4.4의 값 | 상태가 바뀔 때 |
 | `input:closed` | `{"surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
+| `chat:messages` | `{"session_id", "replace", "messages"}`. `messages`는 §4.6의 메시지 배열 | transcript에서 새 메시지를 읽었을 때. `replace`가 참이면 그 세션의 대화 화면을 통째로 바꾼다 |
+| `session:changed` | `{"session_id", "dir", "title", "status"}` | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
 
 프론트엔드에서 Go로 보내는 것:
 
@@ -184,12 +189,68 @@ Go에서 프론트엔드로 보내는 이벤트:
 | --- | --- | --- |
 | `form:submit` 이벤트 | `{"surface_id", "revision", "values"}` | 대기 중 요청을 `submitted`로 끝낸다 |
 | `form:cancel` 이벤트 | `{"surface_id", "revision"}` | 대기 중 요청을 `cancelled`로 끝낸다 |
-| `TerminalService.Write(data string)` | 키 입력(UTF-8 문자열) | 현재 세션 PTY에 쓴다 |
-| `TerminalService.Resize(cols, rows int)` | 터미널 칸 수 | 현재 세션 PTY 크기를 바꾼다. 1–65535 밖이면 오류 |
+| `TerminalService.Write(session_id, data string)` | 키 입력(UTF-8 문자열) | 그 세션 PTY에 쓴다 |
+| `TerminalService.Resize(session_id string, cols, rows int)` | 터미널 칸 수 | 그 세션 PTY 크기를 바꾼다. 1–65535 밖이면 오류 |
+| `SessionService.New()` | 없음 | 폴더 선택 창을 띄우고 새 세션을 시작한다. 새 `session_id`를 돌려준다. 취소하면 빈 문자열이다 |
+| `SessionService.Reopen(session_id)` | 끝난 세션 ID | §4.7 |
+| `SessionService.Close(session_id)` | 세션 ID | 세션을 끝내고(§4.3) 탭을 없앤다 |
+| `SessionService.Send(session_id, text)` | 입력창의 글(UTF-8, 64KiB 이하) | §4.6의 입력 규칙으로 그 세션 PTY에 쓴다 |
+| `SessionService.List()` | 없음 | 열린 세션 목록(`session:changed` payload 배열) |
 
 - `form:submit` · `form:cancel`의 `surface_id`와 `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼) 무시하고 로그만 남긴다. 프론트엔드는 결과를 `input:closed`로 안다.
-- 세션이 아직 없으면 `Write`는 오류를 돌려주고 아무것도 하지 않는다. `Resize`는 크기를 기억했다가 세션을 시작할 때 첫 크기로 쓴다. 터미널은 폴더 선택보다 먼저 뜨기 때문이다.
-- 바인딩 서비스는 `canvas.Service`(읽기 전용)와 `TerminalService` 둘뿐이다. 세션 제어(시작 · 종료)는 바인딩하지 않는다(§6).
+- 모르는 `session_id`나 이미 끝난 세션에 쓰면 `Write`와 `Send`는 오류를 돌려주고 아무것도 하지 않는다. `Resize`는 시작 중인 세션이면 크기를 기억했다가 첫 크기로 쓴다.
+- 바인딩 서비스는 `canvas.Service`(읽기 전용, 세션별 조회), `TerminalService`, `SessionService` 셋이다. 어떤 메서드도 경로 · 명령줄 인자 · 환경변수를 WebView에서 받지 않는다(§6).
+
+### 4.6 대화 화면
+
+탭마다 대화 화면을 둔다. 대화 화면은 transcript를 읽어 그리고, 입력은 PTY로 보낸다. 대화 화면이 없어도 터미널만으로 모든 작업을 할 수 있어야 한다.
+
+**transcript 경로 받기**
+
+- Hook 요청의 `transcript_path`(§4.4)를 아래 조건을 모두 만족할 때만 받는다. 하나라도 어기면 버리고 경고 로그를 남긴다. 로그에 경로 값은 남기지 않는다.
+  - 절대 경로이고 `filepath.Clean`한 값과 같다.
+  - 확장자가 `.jsonl`이다.
+  - 심볼릭 링크를 푼 실제 경로가 `<Claude 설정 폴더>/projects/` 아래다. Claude 설정 폴더는 앱 환경에 `CLAUDE_CONFIG_DIR`가 있으면 그 값, 없으면 `~/.claude`다.
+  - 파일이 아직 없을 수 있다. 있으면 일반 파일이어야 한다.
+- 받은 경로가 지금 읽는 경로와 다르면 새 경로로 바꾸고 처음부터 다시 읽는다(`replace: true`).
+
+**transcript 읽기**
+
+- 처음에는 파일 끝 2MiB만 읽는다. 잘린 첫 줄은 버린다.
+- 그 뒤에는 250ms마다 파일 크기를 확인하고 늘어난 부분만 읽는다. 파일이 줄어들거나 바뀌면 다시 읽는다(`replace: true`).
+- 줄 끝(`\n`)이 없는 마지막 줄은 다음 확인 때 다시 읽는다. 1MiB를 넘는 한 줄과 JSON이 아닌 줄은 건너뛴다.
+- 읽기 오류는 대화 화면에만 영향을 준다. 세션, 터미널, 캔버스, MCP 도구는 계속 동작한다.
+
+**메시지로 바꾸기**
+
+transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `type`이 `user`나 `assistant`인 줄만 쓴다. `api-request-blob`처럼 `message`가 있어도 `type`이 다른 줄, 모르는 `type`, 나머지 필드는 무시한다. `isMeta`가 참인 줄과, 글이 `<command-`나 `<local-command-`로 시작하는 사용자 줄(슬래시 명령 기록)도 건너뛴다.
+
+| transcript | 메시지 |
+| --- | --- |
+| `type: "user"`, `message.content`가 문자열이거나 `text` 블록 | `role: "user"`, `kind: "text"` |
+| `type: "assistant"`, `text` 블록 | `role: "assistant"`, `kind: "text"` |
+| `type: "assistant"`, `tool_use` 블록 | `role: "assistant"`, `kind: "tool"`, `tool_name`은 블록의 `name` |
+| `type: "user"`, `tool_result` 블록 | 새 메시지를 만들지 않는다. `is_error`가 참이면 `tool_use_id`가 같은 도구 메시지의 `is_error`를 참으로 바꾼다 |
+
+- 메시지 모양: `{"id", "role", "kind", "text", "tool_name", "is_error"}`. `id`는 transcript 줄의 `uuid`와 블록 순서로 만든다.
+- 도구 입력과 도구 결과 본문, `thinking` 블록은 프론트엔드로 보내지 않는다.
+- 프론트엔드는 `text`를 글자로만 그린다. HTML로 해석하지 않는다(§6).
+
+**입력 보내기**
+
+- `SessionService.Send`는 글에서 ESC(`\x1b`)를 지우고 줄바꿈을 `\r`로 바꾼 뒤 `\x1b[200~` … `\x1b[201~`로 감싸 PTY에 쓴다. 이어서 `\r`을 따로 써서 제출한다.
+- 빈 글(공백만 있는 글 포함)은 보내지 않는다.
+- 상태가 `blocked`면 대화 화면에 "터미널에서 확인이 필요합니다" 안내와 터미널 전환 버튼을 보여 준다. 메타몽은 권한 결정을 대신하지 않는다(§4.4).
+- 새 세션과 다시 연 세션은 터미널 화면으로 시작한다. 신뢰 폴더 창과 `.mcp.json` 승인 창은 시작을 막고, 신뢰 폴더 창의 기본 선택은 "No, exit"라서 입력창의 Enter가 세션을 끝낼 수 있다. 사용자가 대화 화면으로 바꾼다.
+- transcript 줄은 응답 중에 계속 붙고, `Stop` hook 뒤에도 몇 줄 더 붙는다. 그래서 `Stop`에서 읽기를 멈추지 않는다.
+
+### 4.7 여러 세션
+
+- 세션마다 §4.2–4.6을 따로 실행한다. 토큰, 포트, 임시 파일, SurfaceStore, transcript 읽기를 나누지 않는다.
+- 실행 중인 세션이 8개면 `New`와 `Reopen`은 오류를 돌려준다.
+- 탭 제목은 첫 사용자 메시지의 앞 40자다. 메시지가 없으면 작업 폴더 이름이다.
+- `Reopen`은 이번 앱 실행에서 `exited`가 된 세션에만 쓸 수 있다. 같은 탭과 `session_id`, 캔버스를 유지하고 같은 폴더에서 agent를 새로 띄운다. 새 토큰과 새 MCP 서버를 쓴다. 마지막으로 받은 transcript 파일 이름(확장자 뺀 부분)이 UUID 꼴이면 `--resume <그 값>`을 §4.2 명령에 붙인다. 아니면 새 대화로 시작한다.
+- 앱을 끝내면 모든 세션을 §4.3대로 끝낸다. 세션 목록은 앱 재시작 뒤에 남지 않는다. transcript 파일은 Claude Code의 것이라 메타몽이 지우지 않는다.
 
 ## 5. MCP 도구 계약
 
@@ -263,7 +324,9 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 - MCP 서버는 `127.0.0.1`에만 바인딩한다.
 - 세션 토큰은 세션마다 새로 만든다. 세션 종료 후에는 무효다.
 - 임시 MCP 설정 파일은 권한 `0600`으로 만들고, 세션 종료 때 삭제한다. 이 파일에는 토큰 값 없이 `${METAMONG_MCP_TOKEN}` 참조만 들어간다. 임시 hook 설정 파일도 같다. 이 파일은 `$METAMONG_MCP_TOKEN` 참조만 담는다.
-- Hook 경로(`/hooks/<event>`)도 MCP와 같은 토큰 검증을 거친다. 요청 본문은 읽지 않고 로그에 남기지 않는다.
+- Hook 경로(`/hooks/<event>`)도 MCP와 같은 토큰 검증을 거친다. 요청 본문에서는 `transcript_path`만 꺼내고 로그에 남기지 않는다(§4.4).
+- transcript 경로는 §4.6의 조건을 통과한 것만 연다. 대화 화면에는 글과 도구 이름만 보낸다.
+- `SessionService`는 agent를 띄울 수 있다. 작업 폴더는 네이티브 폴더 선택 창으로만 정하고, 다시 열기는 이번 실행에서 끝난 세션 ID만 받는다. 명령줄과 환경변수는 Go만 만든다.
 - 토큰 환경변수 이름에 Claude Code가 자격 증명으로 취급하는 이름을 쓰지 않는다. 예: `ANTHROPIC_AUTH_TOKEN`. 이런 이름은 원격 `headers`에서 빈 값으로 처리된다.
 - 메타몽 MCP 서버가 사용자의 다른 MCP 서버와 함께 로드되므로, 서버 이름 `metamong`이 기존 설정과 겹치지 않는지 실행 전에 확인한다.
 
@@ -271,7 +334,8 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 
 ### 포함
 
-- Claude Code 단일 세션 실행과 터미널 표시
+- Claude Code 여러 세션 실행, 세션 탭, 터미널 표시
+- transcript 기반 대화 화면과 입력창(§4.6)
 - MCP 도구 `render_ui`, `request_input`
 - A2UI와 Vega-Lite 렌더링
 - `surface_id` 기반 갱신과 누적
@@ -281,8 +345,10 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 ### 제외
 
 - HTML/JS 등 코드 실행 렌더링
-- 다중 세션
-- 세션 재시작. Agent가 끝나면 앱을 다시 실행한다(§4.3)
+- 앱 재시작 뒤 세션 목록 복원, 지난 대화 기록(history) 화면
+- 대화 화면에서 모델 · 권한 모드 고르기. 필요하면 터미널의 `/model` 등을 쓴다
+- 대화 화면의 실시간 글자 스트리밍. transcript에 쓰인 단위로만 보인다
+- 대화 화면에서 권한 확인에 답하기. 터미널에서 답한다
 - Claude Code 외 agent
 - Linux, Windows
 - 앱 재시작 후 캔버스 이력 보존
@@ -292,7 +358,6 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 
 - `AgentLauncher` 구현체 추가로 다른 agent를 지원한다.
 - `PTY` 구현체 추가로 다른 OS를 지원한다.
-- `session_id` 기반 라우팅으로 다중 세션을 지원한다.
 
 ### 데이터 소스 (MVP)
 
@@ -319,7 +384,7 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 
 ## 8. 완료 기준
 
-1. 앱을 실행하면 Claude Code 터미널이 뜨고, 메타몽 MCP 도구 2개가 자동으로 연결된다. 사용자가 설정 파일을 직접 수정하지 않는다.
+1. 새 세션을 열면 Claude Code가 뜨고, 메타몽 MCP 도구 2개가 자동으로 연결된다. 사용자가 설정 파일을 직접 수정하지 않는다.
 2. Agent가 `render_ui`로 Vega-Lite 차트를 그리면 캔버스에 카드가 뜬다.
 3. 같은 `surface_id`로 다시 호출하면 새 카드가 생기지 않고 기존 카드가 갱신된다. 새 `surface_id`는 새 카드를 추가한다.
 4. Agent가 `request_input`으로 A2UI 폼을 띄우고 사용자가 제출하면, 제출값이 도구 결과로 agent에게 전달된다.
@@ -329,6 +394,9 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 8. 세션을 끝내면 Claude Code 프로세스, MCP 서버, 임시 설정 파일이 모두 정리된다.
 9. 터미널 창 크기를 바꾸면 PTY 크기도 함께 바뀐다.
 10. Agent가 일하는 중, 권한 확인이나 폼 입력을 기다리는 중, 응답을 끝낸 상태, 종료된 상태가 앱에 표시된다(§4.4).
+11. 새 세션 버튼으로 세션을 여러 개 열고 탭으로 오갈 수 있다. 한 세션을 닫거나 agent가 끝나도 다른 세션은 그대로 동작한다.
+12. 입력창에 쓴 여러 줄 글이 한 번에 agent에게 전달되고, 사용자 메시지와 agent 답, 도구 호출이 대화 화면에 나타난다.
+13. 끝난 세션을 다시 열면 같은 탭에서 이전 대화를 이어 간다.
 
 ## 9. 조사 결과 (2026-11-18)
 
@@ -352,4 +420,9 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 - [x] `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`이면 135초 대기도 포그라운드에 남는다. 설정하지 않으면 약 2분에 백그라운드로 넘어가고 결과 없이 턴이 끝난다. 5분을 넘는 대기에서 `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`이 동작하는지는 아직 확인하지 않았다
 - [x] `.mcp.json` 승인 창과 신뢰 폴더 창은 사용자가 답할 때까지 시작을 막는다. 사용자가 터미널에서 답하게 둔다(§4.2)
 - [x] Wails v3 문서. v3.0.0은 Stable이고 macOS 데스크톱이 호환 보장 범위다. `wails3 task darwin:package:dmg`로 `.app`(ad-hoc 서명)과 `.dmg`가 만들어진다. `darwin:sign`과 `darwin:package:dmg`는 모두 번들을 다시 만드는 `package`에 의존하므로, 배포용 서명은 `darwin:sign:notarize` 다음 `darwin:create:dmg` 순서로 돌리는 별도 task가 필요하다. Developer ID 서명은 확인하지 않았다
-- [ ] 대화형 모드에서 `--settings`로 넘긴 `http` hook이 `127.0.0.1` 서버에 닿고 `$METAMONG_MCP_TOKEN` 헤더 확장이 동작한다. 실제 `claude`가 필요하므로 사람이 확인한다. 그 전까지 §4.4는 문서 근거로만 구현한다
+- [x] 대화형 모드에서 `--settings`로 넘긴 `http` hook이 `127.0.0.1` 서버에 닿고 `$METAMONG_MCP_TOKEN` 헤더 확장이 동작한다. `UserPromptSubmit`과 `Stop`이 맞는 토큰과 함께 왔다. `SessionStart` `http` hook은 시작 때도 `/clear` 뒤에도 오지 않았다
+- [x] 대화형 모드의 hook 본문에 `transcript_path`가 온다. 절대 경로이고 `~/.claude/projects/<인코딩된 작업 폴더>/<session_id>.jsonl` 꼴이다. `/clear` 뒤에는 새 `session_id`와 새 파일로 바뀐다. 앱을 Claude Code 세션 안에서 띄워 `CLAUDECODE` · `CLAUDE_CODE_*`가 물려 들어가면 hook은 경로를 주지만 파일은 생기지 않았다(§4.2)
+- [x] transcript JSONL의 현재 모양. `user` · `assistant` 줄은 `uuid`와 `message.content`(문자열 또는 블록 배열)를 가진다. 그 밖에 `api-request-blob`(`message`가 있음), `attachment`, `system`, `ai-title`, `mode` 같은 줄이 섞인다. 슬래시 명령은 `isMeta` 줄과 `<command-name>`으로 시작하는 사용자 줄로 남는다. 짧은 응답에서 줄 수는 0.4초 안에 늘었고 `Stop` 뒤 1.5초 사이에도 5줄이 더 붙었다. 도구를 쓰는 응답은 확인하지 않았다
+- [x] 대화형 Claude Code가 bracketed paste로 받은 두 줄을 한 메시지로 넣고, 뒤의 `\r`로 제출한다. `UserPromptSubmit`이 한 번만 왔다
+- [x] `--resume <id>`가 대화형 모드에서 대화를 잇는다. `session_id`와 transcript 파일이 처음 세션과 같다
+- [ ] 도구를 쓰는 응답에서 `tool_use` · `tool_result` 블록 모양과 쓰이는 시점. 대화 화면 구현 중에 확인한다
