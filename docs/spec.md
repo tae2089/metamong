@@ -63,10 +63,10 @@
 
 - **Session**: 세션 하나의 수명을 관리한다. Agent 프로세스, PTY, MCP 서버, 토큰, 임시 설정 파일, surface 목록을 소유한다. 모든 내부 메시지에 `session_id`를 붙인다.
 - **AgentLauncher**: Agent 실행 명령과 MCP 연결 설정을 만든다. MVP 구현체는 Claude Code 하나다.
-- **PTY**: 터미널 입출력, 화면 크기 변경, 프로세스 종료를 처리한다. MVP 구현체는 `creack/pty`다. PTY 출력은 8–16ms 단위로 묶어서 프론트엔드로 보낸다. 이벤트마다 JS를 실행하는 비용을 줄이기 위해서다(wailsapp/wails#6170 참고). 정확한 주기는 처리량을 측정한 뒤 정한다.
+- **PTY**: 터미널 입출력, 화면 크기 변경, 프로세스 종료를 처리한다. MVP 구현체는 `creack/pty`다. PTY 출력은 16ms `time.Ticker`마다 묶어서 프론트엔드로 보내고, 묶음이 256KiB를 넘으면 주기를 기다리지 않고 바로 보낸다. 이벤트 payload는 base64다. 묶음 경계에서 잘린 UTF-8 문자가 JSON 인코딩 중 U+FFFD로 바뀌지 않게 하기 위해서다. 묶지 않으면 대량 출력에서 UI가 수백 ms 멈추고, Wails 창 이벤트 큐(64개)가 차서 Emit이 막힌다(§10 spike 결과, wailsapp/wails#6170 참고).
 - **MCP server**: `go-sdk`의 `mcp.NewStreamableHTTPHandler`로 `render_ui`와 `request_input` 도구를 제공한다. 토큰 검증 middleware로 감싸고, 요청마다 토큰을 상수 시간 비교로 검증한다. 서버 이름은 `metamong`이다. 그래서 도구 이름은 `mcp__metamong__render_ui`, `mcp__metamong__request_input`이 된다.
 - **SurfaceStore**: `surface_id`별 최신 payload와 생성 순서를 메모리에 보관한다. 앱을 재시작하면 비워진다.
-- **Canvas**: Lit Web Component로 만든다. Surface를 카드로 표시한다. A2UI는 `@a2ui/lit`와 `@a2ui/web_core`의 `MessageProcessor`로 그린다. Vega-Lite는 `vega-embed`로 직접 그린다. 공식 `@a2ui/catalog-vegachart`가 npm에 배포되면 그 패키지로 바꾸는 것을 검토한다. 2026-11-18 기준 아직 배포되지 않았다.
+- **Canvas**: Lit Web Component로 만든다. Surface를 카드로 표시한다. A2UI는 `@a2ui/lit`와 `@a2ui/web_core`의 `MessageProcessor`로 그린다. `MessageProcessor`는 `STRICT_VALIDATION`으로 만든다. 기본 검증은 모르는 컴포넌트도 통과시키기 때문이다. Vega-Lite는 `@a2ui/catalog-vegachart`로 그린다. 이 패키지는 npm에 없어서(2026-11-18 기준) `github.com/a2ui-project/a2ui@0d3ebdcd` 소스를 `frontend/src/vendor/vegachart/`에 복사하고 legacy 데코레이터를 `static properties`로 바꿔 쓴다. 출처 커밋과 라이선스는 그 디렉터리에 기록한다. npm에 배포되면 그 패키지로 바꾸는 것을 검토한다.
 
 ### 4.2 세션 시작 흐름
 
@@ -93,6 +93,15 @@
    claude --mcp-config <temp file> \
      --allowedTools mcp__metamong__render_ui mcp__metamong__request_input
    ```
+
+   `--allowedTools`는 뒤따르는 위치 인자를 모두 도구 이름으로 받는다. 초기 프롬프트 같은 위치 인자를 넘기려면 `--allowedTools`보다 앞에 둔다.
+
+   Claude Code는 시작할 때 아래 확인 창을 터미널에 띄울 수 있다. 메타몽은 이 창을 건너뛰지 않는다. 사용자가 터미널에서 답하기 전까지 메타몽 도구는 연결되지 않는다.
+
+   - 처음 여는 폴더의 "이 폴더를 신뢰하는가" 창. 기본 선택은 종료다.
+   - 작업 디렉터리에 `.mcp.json`이 있을 때의 "New MCP server found in this project" 승인 창.
+
+   `--strict-mcp-config`로 승인 창을 없앨 수 있지만 사용자의 기존 MCP 서버도 모두 빠지므로 쓰지 않는다(D13).
 
    하위 프로세스 환경변수:
 
@@ -126,7 +135,14 @@
 | `title` | string | 아니요 | 카드 제목 |
 | `payload` | object | 예 | A2UI JSON 또는 Vega-Lite spec |
 
-`kind`가 `"a2ui"`이면 `payload`는 A2UI v1.0 메시지 형식을 따른다. 새 surface에는 `createSurface`를, 기존 surface에는 `updateComponents`나 `updateDataModel`을 쓴다. 메타몽은 `surface_id`를 A2UI의 `surfaceId`로 그대로 쓴다.
+`kind`가 `"a2ui"`이면 `payload`는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다. 첫 메시지는 `createSurface`이고, 이어서 `updateComponents`와 `updateDataModel`을 쓴다. 메타몽은 `surface_id`를 A2UI의 `surfaceId`로 그대로 쓴다.
+
+- 같은 `surface_id`로 다시 호출하면 캔버스는 기존 surface를 지우고(`deleteSurface`) 새 payload로 다시 만든다. A2UI는 같은 `surfaceId`의 `createSurface`를 오류로 처리하기 때문이다. 입력 중이던 폼 값은 남지 않는다.
+- 각 메시지의 `version`은 `"1.0"`이다(`"v1.0"` 아님). `version`이 없으면 거부된다.
+- 컴포넌트 id는 식별자 문자만 쓴다(UAX #31). `submit-label`처럼 하이픈이 든 id는 거부된다.
+- 메시지 목록 중 하나라도 검증에 실패하면 목록 전체가 적용되지 않는다.
+
+도구 설명에 위 규칙을 적는다.
 
 결과:
 
@@ -226,12 +242,12 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 
 ## 10. 남은 확인 항목 (spike)
 
-아래는 문서로 확인하지 못한 항목이다. 구현 초기에 작은 프로토타입으로 확인한다.
+2026-11-18에 작은 프로토타입으로 확인했다. Claude Code 2.1.327, Wails v3.1.0, `@a2ui/web_core` 0.15.0 기준이다.
 
-- [ ] PTY 출력을 Wails v3로 xterm.js에 보낼 때의 처리량과 묶음 주기. 예: 대용량 `cat` 출력에서 화면 지연이 없는지
-- [ ] `@a2ui/web_core` `MessageProcessor`에 agent 없이 로컬 JSON만 넣어 렌더링되는지. `action` 콜백을 받을 수 있는지
-- [ ] Claude Code 대화형 모드(`-p` 아님)에서 `--mcp-config`가 동작하는지
-- [ ] `--allowedTools`로 메타몽 도구의 권한 확인 창이 실제로 생략되는지
-- [ ] `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` 설정 시 대화형 모드에서 `request_input`이 백그라운드로 넘어가지 않는지
-- [ ] 사용자 프로젝트에 `.mcp.json`이 있을 때 승인 창이 메타몽 시작 흐름을 막지 않는지
-- [ ] wails.io 문서 확인. 조사 시점에 HTTP 403으로 읽지 못했다. macOS 패키징 방법과 v3 권장 여부를 확인한다
+- [x] PTY 출력 처리량과 묶음 주기. 실제 Wails 창에서 20MB `cat`을 묶지 않고 보내면 UI가 최대 840ms 멈췄다. 4·8·16ms로 묶으면 모두 frame max 28ms 이하였다. 16ms에 256KiB 조기 flush를 붙인 설정이 frame p95 20ms로 가장 좋았다(§4.1). 사람이 느끼는 타이핑 에코 지연은 측정하지 않았다
+- [x] `MessageProcessor`에 로컬 JSON만 넣어 렌더링된다. `action` 콜백의 `context`에 `{"@path": ...}`가 누른 시점의 값으로 채워져 온다
+- [x] 대화형 모드에서 `--mcp-config`가 동작한다. `${METAMONG_MCP_TOKEN}` 헤더 확장도 동작한다
+- [x] `--allowedTools`로 권한 확인 창이 생략된다. 사용자 권한 모드가 `auto`면 이 플래그가 없어도 창이 뜨지 않으므로 확인할 때는 `--permission-mode default`를 붙인다
+- [x] `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`이면 135초 대기도 포그라운드에 남는다. 설정하지 않으면 약 2분에 백그라운드로 넘어가고 결과 없이 턴이 끝난다. 5분을 넘는 대기에서 `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`이 동작하는지는 아직 확인하지 않았다
+- [x] `.mcp.json` 승인 창과 신뢰 폴더 창은 사용자가 답할 때까지 시작을 막는다. 사용자가 터미널에서 답하게 둔다(§4.2)
+- [x] Wails v3 문서. v3.0.0은 Stable이고 macOS 데스크톱이 호환 보장 범위다. `wails3 task darwin:package:dmg`로 `.app`(ad-hoc 서명)과 `.dmg`가 만들어진다. `darwin:sign`과 `darwin:package:dmg`는 모두 번들을 다시 만드는 `package`에 의존하므로, 배포용 서명은 `darwin:sign:notarize` 다음 `darwin:create:dmg` 순서로 돌리는 별도 task가 필요하다. Developer ID 서명은 확인하지 않았다

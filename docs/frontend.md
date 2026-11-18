@@ -29,17 +29,17 @@ frontend/src/
 - 이벤트 이름 문자열은 Go 상수 `canvas.EventSurfaceChanged`와 같아야 한다.
 - 초기 로드와 이벤트가 겹쳐도 결과가 같아야 한다. 같은 surface를 두 번 적용해도 카드가 하나다.
 
-## 3. A2UI (예정, spec §10 spike)
+## 3. A2UI (예정)
 
-- `kind: "a2ui"` payload는 A2UI v1.0 메시지다(`createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`).
+- `kind: "a2ui"` payload는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다(spec §5.1). 같은 `surface_id`가 다시 오면 `deleteSurface` 뒤 새로 만든다.
+- `MessageProcessor`는 `@a2ui/web_core/v1_0`에서 가져와 `STRICT_VALIDATION`으로 만든다. 검증 오류는 `processMessagesWithErrors`로 받아 카드에 표시한다.
 - `@a2ui/web_core`의 `MessageProcessor`에 메시지를 넣고, `@a2ui/lit` 컴포넌트로 그린다. 메타몽의 `surface_id`를 A2UI `surfaceId`로 그대로 쓴다.
 - 폼 제출은 A2UI `action` 메시지로 받는다. 값은 `action.context`에서 꺼내 정해진 이벤트로 백엔드에 보낸다.
 - 제출 · 취소 · 시간 초과 뒤에는 폼을 읽기 전용으로 바꾼다.
-- `MessageProcessor`에 로컬 JSON만 넣어 렌더링되는지는 spike로 먼저 확인한다.
 
 ## 4. Vega-Lite (예정)
 
-- `@a2ui/catalog-vegachart`는 npm에 배포되지 않았다. 그래서 `vega-embed`를 직접 쓴다.
+- `@a2ui/catalog-vegachart`는 npm에 없다. `frontend/src/vendor/vegachart/`에 복사한 소스를 쓴다(spec §4.1). 외부 URL · 표현식 차단은 그 컴포넌트의 embed 함수에서 건다.
 - `vega-embed` 옵션:
   - `actions: false`
   - 외부 URL을 막는 loader
@@ -49,7 +49,7 @@ frontend/src/
 
 ## 5. 터미널 (예정)
 
-- xterm.js에 PTY 출력 묶음(8–16ms)을 `write`로 넣는다.
+- xterm.js에 PTY 출력 묶음(16ms, base64)을 디코드해 `write`로 넣는다.
 - 입력(`onData`)은 바인딩 메서드로 PTY에 쓴다.
 - 크기 변경(`fit` 후 cols/rows)은 바인딩 메서드로 PTY 크기를 바꾼다 (spec §8-9).
 - 컴포넌트가 DOM에서 빠지면(`disconnectedCallback`) 터미널을 `dispose()`하고 이벤트 구독을 해제한다.

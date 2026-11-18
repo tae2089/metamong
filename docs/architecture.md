@@ -40,7 +40,7 @@ frontend form submit -> 정해진 이벤트 -> session/mcpserver가 대기 중 �
 ### 터미널 (예정)
 
 ```
-PTY read goroutine -> 8–16ms 묶음 -> Wails event -> xterm.js write
+PTY read goroutine -> 16ms 묶음(256KiB 넘으면 바로) -> Wails event(base64) -> xterm.js write
 xterm.js input/resize -> 바인딩 메서드 -> PTY write/resize
 ```
 

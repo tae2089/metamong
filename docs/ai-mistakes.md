@@ -30,7 +30,8 @@ AI 에이전트가 이 레포에서 저지르기 쉬운 실수 목록이다. 실
 ## Lit / 프론트엔드
 
 - agent payload를 `unsafeHTML`로 넣는다.
-- `@a2ui/catalog-vegachart`를 설치하려 한다. npm에 없다. `vega-embed`를 직접 쓴다.
+- `@a2ui/catalog-vegachart`를 npm으로 설치하려 한다. npm에 없다. `frontend/src/vendor/vegachart/`를 쓴다.
+- A2UI `MessageProcessor`를 `STRICT_VALIDATION` 없이 만든다. 모르는 컴포넌트가 통과한다.
 - `@wailsio/runtime`를 여러 컴포넌트에서 import한다. `wails.ts` 한 곳에서만 import한다 ([`frontend.md`](frontend.md) §1).
 - vega view를 `finalize()`하지 않고 갈아끼워 리스너를 누수한다.
 - shadow DOM 내부 구조를 테스트에서 검사한다.
