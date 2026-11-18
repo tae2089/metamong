@@ -1063,10 +1063,36 @@ func TestMarshalError_MarksShutdownErrors(t *testing.T) {
 	if got := string(desktop.MarshalError(err)); got != `{"code":"closed"}` {
 		t.Errorf("MarshalError(New after Close) = %s, want {\"code\":\"closed\"}", got)
 	}
+}
 
-	other := e.ctrl.Sessions().Close("nope")
-	if got := desktop.MarshalError(other); got != nil {
-		t.Errorf("MarshalError(%v) = %s, want nil (default marshaling)", other, got)
+func TestMarshalError_LeavesOtherErrorsToDefault(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	err := e.ctrl.Sessions().Close("nope")
+	if got := desktop.MarshalError(err); got != nil {
+		t.Errorf("MarshalError(%v) = %s, want nil (default marshaling)", err, got)
+	}
+}
+
+func TestSessions_AfterClose_RefuseWithErrClosed(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	s, term := e.ctrl.Sessions(), e.ctrl.Terminal()
+	_, msgErr := s.Messages(id)
+	for name, err := range map[string]error{
+		"Close":    s.Close(id),
+		"Reopen":   s.Reopen(id),
+		"Send":     s.Send(id, "hi"),
+		"Messages": msgErr,
+		"Write":    term.Write(id, "x"),
+		"Resize":   term.Resize(id, 80, 24),
+	} {
+		if !errors.Is(err, desktop.ErrClosed) {
+			t.Errorf("%s after Close error = %v, want ErrClosed", name, err)
+		}
 	}
 }
 

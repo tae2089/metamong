@@ -299,11 +299,20 @@ func (c *Controller) inputs(sessionID string) (*mcpserver.Inputs, error) {
 	t, ok := c.tabs[sessionID]
 	switch {
 	case !ok:
-		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+		return nil, c.missing(sessionID)
 	case t.inputs == nil:
 		return nil, fmt.Errorf("%w: %q", ErrNotRunning, sessionID)
 	}
 	return t.inputs, nil
+}
+
+// missing is the error for a session_id with no tab. Close removes every tab,
+// so after Close it is ErrClosed (spec §4.7). c.mu held.
+func (c *Controller) missing(sessionID string) error {
+	if c.closed {
+		return ErrClosed
+	}
+	return fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
 }
 
 func (c *Controller) lookup(sessionID string) (*tab, error) {
@@ -311,7 +320,7 @@ func (c *Controller) lookup(sessionID string) (*tab, error) {
 	defer c.mu.Unlock()
 	t, ok := c.tabs[sessionID]
 	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+		return nil, c.missing(sessionID)
 	}
 	return t, nil
 }
@@ -617,8 +626,9 @@ func (c *Controller) closeSession(sessionID string) error {
 	c.mu.Lock()
 	t, ok := c.tabs[sessionID]
 	if !ok {
+		err := c.missing(sessionID)
 		c.mu.Unlock()
-		return fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+		return err
 	}
 	t.closed = true
 	delete(c.tabs, sessionID)
@@ -654,7 +664,7 @@ func (c *Controller) running(sessionID string) (*session.Session, error) {
 	t, ok := c.tabs[sessionID]
 	switch {
 	case !ok:
-		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+		return nil, c.missing(sessionID)
 	case !t.live || t.sess == nil:
 		return nil, fmt.Errorf("%w: %q", ErrNotRunning, sessionID)
 	}
@@ -766,7 +776,7 @@ func (c *Controller) messages(id string) ([]transcript.Message, error) {
 	defer c.mu.Unlock()
 	t, ok := c.tabs[id]
 	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, id)
+		return nil, c.missing(id)
 	}
 	out := make([]transcript.Message, len(t.messages))
 	copy(out, t.messages)
