@@ -108,22 +108,31 @@ test("the session sidebar sits left of the canvas, below the window drag area", 
   expect(add.y).toBeGreaterThanOrEqual(50);
 });
 
-test("the sidebar button collapses the session list and the canvas takes its room", async ({
-  page,
-}) => {
+test("Cmd+B collapses the session list and the canvas takes its room", async ({ page }) => {
   await open(page, []);
-  const toggle = page.getByRole("button", { name: "세션 목록" });
   const sidebar = page.getByRole("navigation", { name: "세션 목록" });
   const before = await box(page.locator("metamong-canvas"));
 
-  await toggle.click();
+  await page.keyboard.press("Meta+KeyB");
   await expect(sidebar).toBeHidden();
   await expect
     .poll(async () => (await box(page.locator("metamong-canvas"))).width)
     .toBeGreaterThan(before.width + 100);
 
-  await toggle.click();
+  await page.keyboard.press("Meta+KeyB");
   await expect(sidebar).toBeVisible();
+});
+
+test("the panel button sits in the title bar and the canvas starts right below it", async ({
+  page,
+}) => {
+  await open(page, []);
+  const toggle = await box(page.getByRole("button", { name: "에이전트 패널" }));
+  const canvas = await box(page.locator("metamong-canvas"));
+
+  expect(toggle.y + toggle.height).toBeLessThanOrEqual(50);
+  expect(canvas.y).toBeLessThan(80);
+  await expect(page.getByRole("button", { name: "세션 목록" })).toHaveCount(0);
 });
 
 test("a session row shows its close button only on hover", async ({ page }) => {

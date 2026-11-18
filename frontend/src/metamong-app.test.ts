@@ -9,6 +9,8 @@ const fake = vi.hoisted(() => ({
   close: (() => Promise.resolve()) as (id: string) => Promise<void>,
   closed: [] as string[],
   errors: [] as { title: string; message: string }[],
+  /** Window calls in order: "drag" or "zoom". */
+  window: [] as string[],
 }));
 
 vi.mock("./wails", () => ({
@@ -26,6 +28,8 @@ vi.mock("./wails", () => ({
     fake.errors.push({ title, message });
     return Promise.resolve();
   },
+  startWindowDrag: () => fake.window.push("drag"),
+  toggleWindowZoom: () => fake.window.push("zoom"),
 }));
 // Each session view has its own tests; here it is an empty element.
 vi.mock("./metamong-session", () => ({}));
@@ -80,6 +84,7 @@ describe("metamong-app", () => {
     fake.close = () => Promise.resolve();
     fake.closed = [];
     fake.errors = [];
+    fake.window = [];
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -344,21 +349,168 @@ describe("metamong-app", () => {
     expect(await selected(el)).toBe("a");
   });
 
-  it("collapses the session sidebar and remembers it", async () => {
+  const sidebarShown = (el: Element) =>
+    !el.shadowRoot?.querySelector<HTMLElement>('nav[aria-label="세션 목록"]')?.hidden;
+
+  /** Presses a key with Cmd held, from wherever focus is in the page. */
+  async function cmd(el: MetamongApp, code: string, key: string, from: Element = document.body) {
+    from.dispatchEvent(
+      new KeyboardEvent("keydown", { code, key, metaKey: true, bubbles: true, composed: true }),
+    );
+    await el.updateComplete;
+  }
+
+  it("collapses the session sidebar with Cmd+B and remembers it", async () => {
     fake.list = () => Promise.resolve([info("a")]);
     const first = await mount();
-    const toggle = button(first.shadowRoot, "세션 목록");
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(sidebarShown(first)).toBe(true);
 
-    toggle.click();
-    await first.updateComplete;
-
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(first.shadowRoot?.querySelector('[role="tablist"]')?.closest("[hidden]")).not.toBeNull();
+    await cmd(first, "KeyB", "b");
+    expect(sidebarShown(first)).toBe(false);
+    expect(first.shadowRoot?.querySelector("metamong-session")).not.toBeNull();
     first.remove();
 
     const el = await mount();
-    expect(button(el.shadowRoot, "세션 목록").getAttribute("aria-expanded")).toBe("false");
+    expect(sidebarShown(el)).toBe(false);
+    await cmd(el, "KeyB", "b");
+    expect(sidebarShown(el)).toBe(true);
+  });
+
+  it("toggles the sidebar with Cmd+B while typing Korean in a text box", async () => {
+    const el = await mount();
+    const input = document.createElement("textarea");
+    document.body.append(input);
+    try {
+      await cmd(el, "KeyB", "ㅠ", input);
+      expect(sidebarShown(el)).toBe(false);
+    } finally {
+      input.remove();
+    }
+  });
+
+  it("ignores B without Cmd", async () => {
+    const el = await mount();
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyB", key: "b", bubbles: true }),
+    );
+    await el.updateComplete;
+    expect(sidebarShown(el)).toBe(true);
+  });
+
+  it("ignores B with Ctrl, Shift or Alt", async () => {
+    const el = await mount();
+    for (const mods of [
+      { ctrlKey: true },
+      { metaKey: true, shiftKey: true },
+      { metaKey: true, altKey: true },
+    ]) {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyB", key: "b", bubbles: true, ...mods }),
+      );
+    }
+    await el.updateComplete;
+    expect(sidebarShown(el)).toBe(true);
+  });
+
+  it("keeps Cmd+B from reaching the focused element", async () => {
+    await mount();
+    const input = document.createElement("textarea");
+    document.body.append(input);
+    const reached = vi.fn();
+    input.addEventListener("keydown", reached);
+    try {
+      const ev = new KeyboardEvent("keydown", {
+        code: "KeyB",
+        key: "b",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      input.dispatchEvent(ev);
+      expect(reached).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(true);
+    } finally {
+      input.remove();
+    }
+  });
+
+  it("stops toggling the sidebar after it is removed", async () => {
+    const el = await mount();
+    el.remove();
+    await cmd(el, "KeyB", "b");
+    expect(sidebarShown(el)).toBe(true);
+  });
+
+  function titlebar(el: MetamongApp): Element {
+    const bar = el.shadowRoot?.querySelector(".titlebar");
+    if (!bar) throw new Error("no title bar");
+    return bar;
+  }
+
+  function mouse(target: Element, type: string, detail = 1) {
+    target.dispatchEvent(
+      new MouseEvent(type, { button: 0, buttons: 1, detail, bubbles: true, composed: true }),
+    );
+  }
+
+  it("drags the window when the title bar is pressed and moved", async () => {
+    const el = await mount();
+    const bar = titlebar(el);
+
+    mouse(bar, "mousedown");
+    expect(fake.window).toEqual([]);
+    mouse(bar, "mousemove");
+    mouse(bar, "mousemove");
+    mouse(bar, "mouseup");
+    mouse(bar, "mousemove");
+
+    expect(fake.window).toEqual(["drag"]);
+  });
+
+  it("does not drag the window from the title bar's panel button", async () => {
+    const el = await mount();
+    const toggle = button(el.shadowRoot, "에이전트 패널");
+
+    mouse(toggle, "mousedown");
+    mouse(toggle, "mousemove");
+    toggle.click();
+    await el.updateComplete;
+
+    expect(fake.window).toEqual([]);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("does not drag on a move without the button held or after a double press", async () => {
+    const el = await mount();
+    const bar = titlebar(el);
+
+    mouse(bar, "mousedown");
+    bar.dispatchEvent(new MouseEvent("mousemove", { buttons: 0, bubbles: true, composed: true }));
+    mouse(bar, "mousedown", 2);
+    mouse(bar, "mousemove");
+
+    expect(fake.window).toEqual([]);
+  });
+
+  it("does not drag from the icon inside the panel button", async () => {
+    const el = await mount();
+    const icon = button(el.shadowRoot, "에이전트 패널").querySelector("svg");
+    if (!icon) throw new Error("no icon");
+
+    mouse(icon, "mousedown");
+    mouse(icon, "mousemove");
+
+    expect(fake.window).toEqual([]);
+  });
+
+  it("zooms the window on a title bar double click", async () => {
+    const el = await mount();
+    const bar = titlebar(el);
+
+    mouse(bar, "dblclick", 2);
+
+    expect(fake.window).toEqual(["zoom"]);
   });
 
   it("starts with the session sidebar expanded when storage cannot be read", async () => {
@@ -369,7 +521,7 @@ describe("metamong-app", () => {
     try {
       const el = await mount();
 
-      expect(button(el.shadowRoot, "세션 목록").getAttribute("aria-expanded")).toBe("true");
+      expect(sidebarShown(el)).toBe(true);
     } finally {
       spy.mockRestore();
     }

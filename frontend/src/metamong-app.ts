@@ -9,6 +9,8 @@ import {
   newSession,
   onSessionChanged,
   showError,
+  startWindowDrag,
+  toggleWindowZoom,
   type SessionInfo,
   type SessionStatus,
 } from "./wails";
@@ -35,6 +37,11 @@ function readPanelOpen(): boolean {
 
 /** localStorage key for the session sidebar state (docs/frontend.md). */
 const sidebarKey = "metamong.sidebar";
+
+/** Whether the mouse event happened on a button. */
+function onButton(ev: MouseEvent): boolean {
+  return ev.composedPath().some((t) => t instanceof HTMLButtonElement);
+}
 
 /** Storage can be blocked; the sidebar then starts expanded. */
 function readSidebarOpen(): boolean {
@@ -111,15 +118,16 @@ export class MetamongApp extends LitElement {
         height: 100vh;
         background: var(--mm-bg);
       }
-      /* The top 50px is the native window drag area (InvisibleTitleBarHeight).
-         A click there starts a window drag, so it holds no buttons. */
+      /* The title bar drags the window (onBarDown). Its buttons stay
+         clickable because a press on them never starts a drag. */
       .titlebar {
         grid-column: 1 / -1;
         display: flex;
         align-items: center;
-        padding-left: 80px;
+        padding: 0 10px 0 80px;
         color: var(--mm-muted);
-        background: var(--mm-chrome);
+        background: var(--mm-titlebar);
+        border-bottom: 1px solid var(--mm-border);
         user-select: none;
       }
       .sidebar {
@@ -208,17 +216,8 @@ export class MetamongApp extends LitElement {
       .content {
         grid-column: 2;
         display: grid;
-        grid-template-rows: auto 1fr;
         min-width: 0;
         min-height: 0;
-      }
-      .toolbar {
-        display: flex;
-        align-items: center;
-        height: 36px;
-        padding: 0 8px;
-        margin-bottom: 8px;
-        background: var(--mm-chrome);
       }
       .title {
         flex: 1;
@@ -270,10 +269,13 @@ export class MetamongApp extends LitElement {
     super.connectedCallback();
     // Subscribe before loading so a change during the load is not lost.
     this.unsubscribe = onSessionChanged((s) => this.apply(s));
+    // Capture phase, so Cmd+B works while the terminal or a text box has focus.
+    window.addEventListener("keydown", this.onShortcut, true);
     void this.load();
   }
 
   override disconnectedCallback() {
+    window.removeEventListener("keydown", this.onShortcut, true);
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     super.disconnectedCallback();
@@ -352,6 +354,36 @@ export class MetamongApp extends LitElement {
     }
   }
 
+  /** Set by a first press on the title bar; the next move starts a drag. */
+  private dragArmed = false;
+
+  private onBarDown(ev: MouseEvent) {
+    this.dragArmed = ev.button === 0 && ev.detail === 1 && !onButton(ev);
+  }
+
+  private onBarMove(ev: MouseEvent) {
+    if (!this.dragArmed || (ev.buttons & 1) === 0) return;
+    this.dragArmed = false;
+    startWindowDrag();
+  }
+
+  private onBarUp() {
+    this.dragArmed = false;
+  }
+
+  private onBarDoubleClick(ev: MouseEvent) {
+    if (!onButton(ev)) toggleWindowZoom();
+  }
+
+  /** Cmd+B toggles the sidebar. The key position (code) is checked, not the
+   *  character, so it also works with a Korean input source. */
+  private onShortcut = (ev: KeyboardEvent) => {
+    if (ev.code !== "KeyB" || !ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    this.toggleSidebar();
+  };
+
   private toggleSidebar() {
     this.sidebarOpen = !this.sidebarOpen;
     writeStored(sidebarKey, this.sidebarOpen ? "open" : "closed");
@@ -379,7 +411,30 @@ export class MetamongApp extends LitElement {
 
   override render() {
     return html`
-      <div class="titlebar">Metamong</div>
+      <div
+        class="titlebar"
+        @mousedown=${this.onBarDown}
+        @mousemove=${this.onBarMove}
+        @mouseup=${this.onBarUp}
+        @dblclick=${this.onBarDoubleClick}
+      >
+        <span>Metamong</span>
+        <span class="spacer"></span>
+        <button
+          type="button"
+          class="icon"
+          aria-label="에이전트 패널"
+          title="에이전트 패널"
+          aria-expanded=${this.panelOpen ? "true" : "false"}
+          @click=${this.togglePanel}
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+            <path d="M10 2.5v11" />
+            ${this.panelOpen ? svg`<path d="M10 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-3z" fill="currentColor" />` : null}
+          </svg>
+        </button>
+      </div>
       <nav class="sidebar" aria-label="세션 목록" ?hidden=${!this.sidebarOpen}>
         <div class="sidebar-head">
           <span>세션</span>
@@ -405,37 +460,6 @@ export class MetamongApp extends LitElement {
         </div>
       </nav>
       <div class="content">
-        <div class="toolbar">
-          <button
-            type="button"
-            class="icon"
-            aria-label="세션 목록"
-            title="세션 목록"
-            aria-expanded=${this.sidebarOpen ? "true" : "false"}
-            @click=${this.toggleSidebar}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-              <path d="M6 2.5v11" />
-              ${this.sidebarOpen ? svg`<path d="M6 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h3z" fill="currentColor" />` : null}
-            </svg>
-          </button>
-          <span class="spacer"></span>
-          <button
-            type="button"
-            class="icon"
-            aria-label="에이전트 패널"
-            title="에이전트 패널"
-            aria-expanded=${this.panelOpen ? "true" : "false"}
-            @click=${this.togglePanel}
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-              <path d="M10 2.5v11" />
-              ${this.panelOpen ? svg`<path d="M10 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-3z" fill="currentColor" />` : null}
-            </svg>
-          </button>
-        </div>
         <div class="main">
           ${this.renderStatus()}
           ${repeat(

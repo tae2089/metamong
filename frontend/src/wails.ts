@@ -2,7 +2,7 @@
 // Tests and the e2e fake runtime replace this module alone, so it holds no
 // logic beyond normalizing binding results (nil slices, status strings): each
 // function is one binding call or one event subscription.
-import { Dialogs, Events } from "@wailsio/runtime";
+import { Dialogs, Events, System } from "@wailsio/runtime";
 import { Service as CanvasService } from "../bindings/github.com/doodlincorp/metamong/internal/canvas";
 import {
   SessionService,
@@ -200,4 +200,17 @@ export async function resizeTerminal(sessionId: string, cols: number, rows: numb
 /** Shows a native error dialog. */
 export async function showError(title: string, message: string): Promise<void> {
   await Dialogs.Error({ Title: title, Message: message });
+}
+
+// The title bar lives in a shadow root, where the runtime's --wails-draggable
+// check cannot see it, so the app sends the runtime's own window messages.
+
+/** Starts a native window drag from the current mouse press. */
+export function startWindowDrag(): void {
+  System.invoke("wails:drag");
+}
+
+/** Zooms or restores the window, as a title bar double click does. */
+export function toggleWindowZoom(): void {
+  System.invoke("wails:drag:doubleclick");
 }

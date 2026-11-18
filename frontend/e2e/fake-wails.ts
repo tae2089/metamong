@@ -254,3 +254,7 @@ export async function resizeTerminal(sessionId: string, cols: number, rows: numb
 export async function showError(title: string, message: string): Promise<void> {
   calls.errors.push({ title, message });
 }
+
+export function startWindowDrag(): void {}
+
+export function toggleWindowZoom(): void {}
