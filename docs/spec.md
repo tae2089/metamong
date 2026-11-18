@@ -204,7 +204,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.List()` | 없음 | 열린 세션 목록(`session:changed` payload 배열) |
 | `SessionService.Messages(session_id)` | 세션 ID | 그 세션 대화 화면의 지금 메시지 배열(§4.6). 모르는 세션이면 오류 |
 
-- `form:submit` · `form:cancel`의 `session_id` · `surface_id` · `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼, 또는 폼을 그린 뒤 대기가 아직 등록되기 전) 요청을 끝내지 않고 로그를 남긴 뒤 같은 세 값으로 `form:rejected`를 보낸다. 받아들이면 프론트엔드는 결과를 `input:closed`로 안다. payload를 디코드하지 못하면 어느 폼인지 모르므로 로그만 남긴다.
+- `form:submit` · `form:cancel`의 `session_id` · `surface_id` · `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼, 또는 폼을 그린 뒤 대기가 아직 등록되기 전) 요청을 끝내지 않고 로그를 남긴 뒤 같은 세 값으로 `form:rejected`를 보낸다. 받아들이면 프론트엔드는 결과를 `input:closed`로 안다. payload를 등록된 타입으로 디코드하지 못하면 Wails가 이벤트를 전달하지 않고 프론트엔드의 `Events.Emit` 호출을 오류로 끝낸다. 어느 폼인지 모르므로 `form:rejected`는 보내지 않는다. 카드는 보내기 실패로 처리해 잠금을 풀고 오류를 보여 준다.
 - 모르는 `session_id`나 이미 끝난 세션에 쓰면 `Write`와 `Send`는 오류를 돌려주고 아무것도 하지 않는다. `Resize`는 시작 중인 세션이면 크기를 기억했다가 첫 크기로 쓴다.
 - 바인딩 서비스는 `canvas.Service`(읽기 전용, 세션별 조회), `TerminalService`, `SessionService` 셋이다. 어떤 메서드도 경로 · 명령줄 인자 · 환경변수를 WebView에서 받지 않는다(§6).
 
