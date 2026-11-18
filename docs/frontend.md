@@ -7,8 +7,10 @@
 ```
 frontend/src/
   main.ts                     # mounts <metamong-app>
-  metamong-app.ts             # session sidebar, "새 세션" button, reopen, sidebar and panel toggles, session:changed
-  metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), warnings, reopen button (asks the app with a `reopen` event)
+  metamong-app.ts             # session sidebar, "새 세션" button, reopen, notices, sidebar and panel toggles, session:changed
+  metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), reopen button (asks the app with a `reopen` event)
+  metamong-notices.ts         # title bar bell, notice list and top-right toasts
+  notices.ts                  # notice rules and their localStorage copy
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   metamong-chat.ts            # conversation view of one session (spec §4.6)
   metamong-canvas.ts          # card list of one session, Wails event subscription
@@ -32,10 +34,15 @@ frontend/src/
 - 사이드바 머리에는 "세션" 글자와 "새 세션" 버튼(+)을 둔다. 목록(`role="tablist"`, `aria-orientation="vertical"`)은 세션을 만든 순서로 한 줄씩(`role="tab"`) 보인다. 각 줄은 상태 점, 제목, 상태 글자다. 닫기 버튼(`aria-label="세션 닫기"`)은 그 줄에 마우스를 올리거나 줄 안에 포커스가 있을 때만 보인다.
 - 줄에 포커스를 두고 위 · 아래 화살표 키로 이전 · 다음 세션을 고른다. 고른 줄로 포커스도 옮긴다. 끝에서는 멈춘다.
 - Cmd+B로 사이드바를 접고 펼친다. 포커스가 터미널이나 입력창에 있어도 동작한다. 한글 입력 상태에서도 같은 키로 동작하도록 글자가 아니라 키 위치(`KeyB`)로 판별한다. 사이드바를 접고 펴는 버튼은 두지 않는다. 접기 상태는 그 viewer의 `localStorage`(`metamong.sidebar`)에 기억한다. 저장소를 못 쓰면 펼친 상태로 시작한다. 접어도 세션 화면은 그대로 동작한다.
-- 세션 화면은 창 높이를 끝까지 쓴다. 경고 줄을 뺀 나머지 높이에서 캔버스가 왼쪽 주 영역을, agent 패널(대화 · 터미널)이 오른쪽을 쓴다. 보기 전환 버튼은 패널 머리에 둔다. 대화 입력창은 패널 맨 아래에 붙는다.
+- 세션 화면은 창 높이를 끝까지 쓴다. 캔버스가 왼쪽 주 영역을, agent 패널(대화 · 터미널)이 오른쪽을 쓴다. 보기 전환 버튼은 패널 머리에 둔다. 대화 입력창은 패널 맨 아래에 붙는다.
 - 제목 줄 오른쪽 끝의 패널 버튼(`aria-label="에이전트 패널"`, `aria-expanded`)이나 Cmd+L로 agent 패널을 접고 펼친다. Cmd+L은 Cmd+B와 같이 키 위치(`KeyL`)로 판별하고, 포커스가 터미널이나 입력창에 있어도 동작한다. 접기 상태는 모든 세션에 같이 적용하고, 그 viewer의 `localStorage`에 기억한다. 저장소를 못 쓰면 펼친 상태로 시작한다. 접어도 패널은 DOM에서 빼지 않고 숨긴다. 그래서 터미널 출력과 대화 메시지를 계속 받는다.
 - 캔버스와 패널 사이 경계(`role="separator"`, `aria-label="패널 크기"`)를 끌어 패널 너비를 바꾼다. 경계에 포커스를 두고 왼쪽 · 오른쪽 화살표 키로도 바꾼다(왼쪽이 넓힘). 너비는 280px 이상이고, 캔버스에 최소 320px을 남긴다. 창이 좁아 둘을 함께 지킬 수 없으면 캔버스 320px을 먼저 지키고 패널이 줄어든다. 너비도 모든 세션에 같이 적용하고 `localStorage`에 기억한다. 저장값이 없거나 읽지 못하면 기본 너비(`--mm-panel-width`)로 시작한다.
 - 종료된(`exited`) 세션은 사이드바 줄에 "다시 열기" 버튼(`aria-label="세션 다시 열기"`)을 늘 보인다. agent 패널 머리(`대화 | 터미널` 줄)의 오른쪽 끝에도 같은 일을 하는 새로고침 버튼(`aria-label="세션 다시 열기"`)을 보인다. 사이드바를 접어도 다시 열 수 있게 하기 위해서다. 두 버튼 모두 `exited`가 아니면 보이지 않는다. 다시 열기는 앱 한 곳에서 처리하고, 요청이 끝나기 전 같은 세션을 다시 누르면 무시한다. 세션 화면 위에는 종료 줄을 두지 않는다. 다시 열면 그 세션은 터미널 보기로 돌아간다.
+- 알림(spec §4.7): 앱이 `session:changed`를 받을 때 이전 값과 새 값을 견주어 만든다(`notices.ts`). 이전 값이 실행 중(`exited`도 `closed`도 아님)이고 새 값이 `exited`면 종료 알림이다. 이전 값이 없거나 `exited`였고 새 값이 실행 중이며 `warnings`가 비어 있지 않으면 설정 파일 알림이다. 목록 로드(`List`)로 받은 세션은 알리지 않는다. 목록 로드 중에 받은 변화는 목록이 오면 목록의 값을 이전 값으로 삼아 견준다. 목록에 없는 세션이면 이전 값이 없다. 목록 로드가 실패하면 로드 중의 변화는 알리지 않는다.
+  - 알림 목록은 앱이 가진다. 확인하지 않은 알림만 `localStorage`(`metamong.notices`)에 JSON으로 둔다. 새것이 앞이고 100개를 넘으면 오래된 것을 버린다. 읽은 값이 모양에 맞지 않으면 그 항목을 버린다. 저장소를 못 쓰면 이번 실행 동안만 남는다.
+  - `metamong-notices`는 제목 줄 패널 버튼 왼쪽에 벨 버튼(`aria-label="알림"`, `aria-expanded`)을 둔다. 확인하지 않은 알림이 있으면 그 수를 벨에 붙인다. 벨을 누르면 목록(`role="dialog"`, `aria-label="알림 목록"`)을 열고 닫는다. Esc나 목록 밖을 누르면 닫는다. 항목마다 "확인"과, 그 세션이 목록에 있으면 "세션으로 이동"을 둔다. 목록 머리에 "모두 확인"을 둔다.
+  - 앱이 띄운 뒤 새로 생긴 알림은 창 오른쪽 위에 토스트로 6초 보인다. 토스트의 닫기(`aria-label="알림 숨기기"`)는 토스트만 숨기고 목록에는 남긴다. 저장소에서 읽은 알림은 토스트로 띄우지 않는다.
+  - 경로 같은 알림 내용은 텍스트로만 그린다.
 - 색은 `frontend/public/style.css`의 `:root` CSS 변수(`--mm-*`)로만 쓴다. 컴포넌트는 색 값을 직접 쓰지 않고 변수를 쓴다.
 - 대화 화면의 도구 메시지는 한 줄 표시다. 메타몽 도구는 이름 대신 뜻을 보인다: `mcp__metamong__render_ui`는 "화면 그리기", `mcp__metamong__request_input`은 "입력 요청". 다른 MCP 도구(`mcp__<서버>__<도구>`)는 `<도구>`만 보인다. 나머지는 이름 그대로다. 실패한 도구는 "(실패)"를 붙인다.
 

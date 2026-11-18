@@ -35,8 +35,6 @@ export class MetamongSession extends LitElement {
   static override styles = [
     controls,
     css`
-      /* Flex, not grid rows: the warning row is optional, so a fixed row list
-         would put the body in an auto row when it is missing. */
       :host {
         display: flex;
         flex-direction: column;
@@ -48,16 +46,6 @@ export class MetamongSession extends LitElement {
       }
       [hidden] {
         display: none !important;
-      }
-      .warning {
-        padding: 8px 16px;
-        background: var(--mm-warn-bg);
-        color: var(--mm-warn);
-        font-size: 12px;
-      }
-      .warning ul {
-        margin: 4px 0 0;
-        padding-left: 20px;
       }
       /* Canvas and panel are inset rounded panes, like an IDE tool window. */
       .body {
@@ -164,7 +152,6 @@ export class MetamongSession extends LitElement {
   override render() {
     const id = this.info.session_id;
     return html`
-      ${this.renderWarnings()}
       <div class="body">
         <metamong-canvas .sessionId=${id}></metamong-canvas>
         <div
@@ -270,16 +257,6 @@ export class MetamongSession extends LitElement {
     >
       ${label}
     </button>`;
-  }
-
-  private renderWarnings() {
-    if (this.info.warnings.length === 0) return null;
-    return html`<div class="warning" role="alert">
-      작업 폴더에 설정 파일이 있습니다. Agent 동작에 영향을 줄 수 있습니다.
-      <ul>
-        ${this.info.warnings.map((p) => html`<li>${p}</li>`)}
-      </ul>
-    </div>`;
   }
 }
 

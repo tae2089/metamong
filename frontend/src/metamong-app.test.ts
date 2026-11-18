@@ -42,6 +42,7 @@ vi.mock("./metamong-session", () => ({}));
 
 import "./metamong-app";
 import type { MetamongApp } from "./metamong-app";
+import type { MetamongNotices } from "./metamong-notices";
 
 function info(id: string, title = "새 세션", status: SessionStatus = "idle"): SessionInfo {
   return { session_id: id, title, status, warnings: [] };
@@ -80,6 +81,20 @@ function button(root: ParentNode | null | undefined, label: string): HTMLButtonE
   );
   if (!b) throw new Error(`no button "${label}"`);
   return b;
+}
+
+function notices(el: MetamongApp): MetamongNotices {
+  const n = el.shadowRoot?.querySelector("metamong-notices");
+  if (!n) throw new Error("no notices");
+  return n;
+}
+
+/** The unconfirmed notice count the bell shows. */
+async function bellCount(el: MetamongApp): Promise<string> {
+  await el.updateComplete;
+  const n = notices(el);
+  await n.updateComplete;
+  return n.shadowRoot?.querySelector('button[aria-label="알림"]')?.textContent?.trim() ?? "";
 }
 
 describe("metamong-app", () => {
@@ -260,6 +275,134 @@ describe("metamong-app", () => {
     await vi.waitFor(() => expect(fake.reopened).toEqual(["a"]));
     await new Promise((r) => setTimeout(r, 0));
     expect(fake.errors).toEqual([]);
+  });
+
+  it("tells with a notice when a running session exits", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "working")]);
+    const el = await mount();
+
+    emit(info("a", "first", "exited"));
+
+    expect(await bellCount(el)).toBe("1");
+    expect(notices(el).notices[0]).toMatchObject({ sessionId: "a", sessionTitle: "first" });
+  });
+
+  it("tells about settings files of a new session", async () => {
+    const el = await mount();
+
+    emit({ ...info("a"), warnings: [".mcp.json"] });
+
+    expect(await bellCount(el)).toBe("1");
+    expect(notices(el).notices[0]?.lines).toEqual([".mcp.json"]);
+  });
+
+  it("does not tell about sessions restored at startup", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    const el = await mount();
+
+    expect(await bellCount(el)).toBe("");
+  });
+
+  it("judges a change during the load against the listed session", async () => {
+    let resolve: (l: SessionInfo[]) => void = () => undefined;
+    fake.list = () => new Promise((r) => (resolve = r));
+    const el = document.createElement("metamong-app");
+    document.body.append(el);
+
+    // "a" was restored running with a settings file; "b" exits during the load.
+    emit({ ...info("a", "first", "working"), warnings: [".mcp.json"] });
+    emit(info("b", "second", "exited"));
+    resolve([
+      { ...info("a", "first", "idle"), warnings: [".mcp.json"] },
+      info("b", "second", "working"),
+    ]);
+
+    await vi.waitFor(async () => expect(await tabLabels(el)).toHaveLength(2));
+    expect(await bellCount(el)).toBe("1");
+    expect(notices(el).notices[0]).toMatchObject({ sessionId: "b", text: "세션이 종료되었습니다" });
+  });
+
+  it("tells about a session that a change during the load brings and the list lacks", async () => {
+    let resolve: (l: SessionInfo[]) => void = () => undefined;
+    fake.list = () => new Promise((r) => (resolve = r));
+    const el = document.createElement("metamong-app");
+    document.body.append(el);
+
+    emit({ ...info("a"), warnings: [".mcp.json"] });
+    resolve([]);
+
+    await vi.waitFor(async () => expect(await tabLabels(el)).toHaveLength(1));
+    expect(await bellCount(el)).toBe("1");
+  });
+
+  it("does not tell about changes during a load that fails", async () => {
+    let reject: (e: Error) => void = () => undefined;
+    fake.list = () => new Promise((_, r) => (reject = r));
+    const el = document.createElement("metamong-app");
+    document.body.append(el);
+
+    emit(info("a", "first", "exited"));
+    reject(new Error("list failed"));
+
+    await vi.waitFor(() => expect(el.shadowRoot?.textContent).toContain("list failed"));
+    expect(await bellCount(el)).toBe("");
+  });
+
+  it("remembers notices not yet confirmed the next time it opens", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "working")]);
+    const first = await mount();
+    emit(info("a", "first", "exited"));
+    await first.updateComplete;
+    first.remove();
+
+    const el = await mount();
+
+    expect(await bellCount(el)).toBe("1");
+  });
+
+  it("forgets a confirmed notice, also the next time it opens", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "working")]);
+    const first = await mount();
+    emit(info("a", "first", "exited"));
+    await first.updateComplete;
+    const id = notices(first).notices[0]?.id;
+
+    notices(first).dispatchEvent(new CustomEvent("notice-confirm", { detail: id }));
+    expect(await bellCount(first)).toBe("");
+    first.remove();
+
+    expect(await bellCount(await mount())).toBe("");
+  });
+
+  it("forgets every notice on confirm all", async () => {
+    fake.list = () =>
+      Promise.resolve([info("a", "first", "working"), info("b", "second", "working")]);
+    const el = await mount();
+    emit(info("a", "first", "exited"));
+    emit(info("b", "second", "exited"));
+
+    notices(el).dispatchEvent(new CustomEvent("notice-confirm-all"));
+
+    expect(await bellCount(el)).toBe("");
+  });
+
+  it("selects the session a notice asks to go to", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    const el = await mount();
+
+    notices(el).dispatchEvent(new CustomEvent("notice-open", { detail: "b" }));
+
+    expect(await selected(el)).toBe("b");
+  });
+
+  it("offers a notice's way only to sessions in the list", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    const el = await mount();
+
+    emit(info("b", "새 세션", "closed"));
+    await el.updateComplete;
+
+    expect(notices(el).sessionIds).toEqual(["a"]);
   });
 
   it("moves to the right tab when the active tab closes", async () => {

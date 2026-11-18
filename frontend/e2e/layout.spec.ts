@@ -194,3 +194,31 @@ test("an exited session reopens from the agent panel head with the sidebar colla
   await panel.getByRole("button", { name: "세션 다시 열기" }).click();
   await expect.poll(() => page.evaluate(() => window.__metamong.calls.reopened)).toEqual(["s1"]);
 });
+
+test("an exiting session pops a toast at the top right and stays under the bell", async ({
+  page,
+}) => {
+  await open(page, []);
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "exited",
+      warnings: [],
+    }),
+  );
+  const toast = page.getByRole("status").filter({ hasText: "세션이 종료되었습니다" });
+  await expect(toast).toBeVisible();
+  const at = await box(toast);
+  expect(at.x + at.width).toBeGreaterThan(1280 - 40);
+  expect(at.y).toBeLessThan(120);
+
+  await toast.getByRole("button", { name: "알림 숨기기" }).click();
+  await expect(toast).toBeHidden();
+
+  await page.getByRole("button", { name: "알림", exact: true }).click();
+  const list = page.getByRole("dialog", { name: "알림 목록" });
+  await expect(list).toContainText("세션이 종료되었습니다");
+  await list.getByRole("button", { name: "확인", exact: true }).click();
+  await expect(list).toContainText("알림이 없습니다");
+});

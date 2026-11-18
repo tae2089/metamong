@@ -162,16 +162,10 @@ describe("metamong-session", () => {
     expect(el.shadowRoot?.querySelector<HTMLElement>('[role="separator"]')?.hidden).toBe(true);
   });
 
-  it("warns about settings files found in the working directory", async () => {
-    const el = await mount(info({ warnings: [".mcp.json", ".claude/settings.json"] }));
+  it("leaves settings file warnings to the notices", async () => {
+    const el = await mount(info({ warnings: [".mcp.json"] }));
 
-    expect(text(el)).toContain(".mcp.json");
-    expect(text(el)).toContain(".claude/settings.json");
-  });
-
-  it("shows no warning when there are no settings files", async () => {
-    const el = await mount();
-
+    expect(text(el)).not.toContain(".mcp.json");
     expect(el.shadowRoot?.querySelector('[role="alert"]')).toBeNull();
   });
 

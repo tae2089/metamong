@@ -1,7 +1,9 @@
 import { LitElement, css, html, svg } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { isAppClosing } from "./errors";
+import "./metamong-notices";
 import "./metamong-session";
+import { addNotice, noticeFor, readNotices, writeNotices, type Notice } from "./notices";
 import { reopenIcon } from "./icons";
 import { controls } from "./styles";
 import {
@@ -94,9 +96,12 @@ export class MetamongApp extends LitElement {
     panelOpen: { state: true },
     panelWidth: { state: true },
     sidebarOpen: { state: true },
+    notices: { state: true },
   };
 
   declare sessions: SessionInfo[];
+  /** Notices not yet confirmed, newest first (docs/frontend.md). */
+  declare notices: Notice[];
   declare activeId: string;
   declare loading: boolean;
   declare loadError: string;
@@ -109,6 +114,8 @@ export class MetamongApp extends LitElement {
   private unsubscribe?: () => void;
   /** Sessions that closed while the initial list was loading. */
   private closedDuringLoad = new Set<string>();
+  /** Sessions that changed while the initial list was loading; their notices wait for the list. */
+  private changedDuringLoad = new Set<string>();
 
   static override styles = [
     controls,
@@ -267,6 +274,7 @@ export class MetamongApp extends LitElement {
     this.panelOpen = readPanelOpen();
     this.panelWidth = readPanelWidth();
     this.sidebarOpen = readSidebarOpen();
+    this.notices = readNotices();
   }
 
   override connectedCallback() {
@@ -288,6 +296,7 @@ export class MetamongApp extends LitElement {
   private async load() {
     this.loading = true;
     this.closedDuringLoad.clear();
+    this.changedDuringLoad.clear();
     try {
       const list = await listSessions();
       // Events during the load are newer than the list.
@@ -298,11 +307,13 @@ export class MetamongApp extends LitElement {
         ...listed.map((s) => seen.get(s.session_id) ?? s),
         ...this.sessions.filter((s) => !ids.has(s.session_id)),
       ];
+      this.noticeLoadChanges(list);
     } catch (err) {
       this.loadError = message(err);
     } finally {
       this.loading = false;
       this.closedDuringLoad.clear();
+      this.changedDuringLoad.clear();
     }
     if (!this.sessions.some((s) => s.session_id === this.activeId)) {
       this.activeId = this.sessions[0]?.session_id ?? "";
@@ -311,6 +322,12 @@ export class MetamongApp extends LitElement {
 
   private apply(s: SessionInfo) {
     const i = this.sessions.findIndex((x) => x.session_id === s.session_id);
+    if (this.loading) {
+      this.changedDuringLoad.add(s.session_id);
+    } else {
+      const draft = noticeFor(this.sessions[i], s);
+      if (draft) this.setNotices(addNotice(this.notices, draft));
+    }
     if (s.status === "closed") {
       if (this.loading) this.closedDuringLoad.add(s.session_id);
       if (i === -1) return;
@@ -327,6 +344,35 @@ export class MetamongApp extends LitElement {
     } else {
       this.sessions = this.sessions.with(i, s);
     }
+  }
+
+  /**
+   * A change during the load is told against the listed session, not as a
+   * new one: a restored session is not told (docs/spec.md §4.7).
+   */
+  private noticeLoadChanges(list: SessionInfo[]) {
+    for (const id of this.changedDuringLoad) {
+      const after = this.sessions.find((s) => s.session_id === id);
+      if (!after) continue;
+      const draft = noticeFor(
+        list.find((s) => s.session_id === id),
+        after,
+      );
+      if (draft) this.setNotices(addNotice(this.notices, draft));
+    }
+  }
+
+  private setNotices(list: Notice[]) {
+    this.notices = list;
+    writeNotices(list);
+  }
+
+  private confirmNotice(e: CustomEvent<string>) {
+    this.setNotices(this.notices.filter((n) => n.id !== e.detail));
+  }
+
+  private openNotice(e: CustomEvent<string>) {
+    if (this.sessions.some((s) => s.session_id === e.detail)) this.activeId = e.detail;
   }
 
   private async create() {
@@ -443,6 +489,13 @@ export class MetamongApp extends LitElement {
       >
         <span>Metamong</span>
         <span class="spacer"></span>
+        <metamong-notices
+          .notices=${this.notices}
+          .sessionIds=${this.sessions.map((s) => s.session_id)}
+          @notice-confirm=${this.confirmNotice}
+          @notice-confirm-all=${() => this.setNotices([])}
+          @notice-open=${this.openNotice}
+        ></metamong-notices>
         <button
           type="button"
           class="icon"
