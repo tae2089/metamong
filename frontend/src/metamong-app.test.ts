@@ -282,6 +282,128 @@ describe("metamong-app", () => {
     expect(fake.errors).toEqual([]);
   });
 
+  it("tells nothing when a reopen fails to start the agent", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () => {
+      emit({ ...info("a", "first", "idle"), warnings: [".mcp.json"] });
+      emit(info("a", "first", "exited"));
+      return Promise.reject(new Error("start agent: denied"));
+    };
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
+    expect(await bellCount(el)).toBe("");
+  });
+
+  it("tells about settings files of a reopened session once it starts", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    let finish = () => {};
+    fake.reopen = () => {
+      emit({ ...info("a", "first", "idle"), warnings: [".mcp.json"] });
+      return new Promise<void>((r) => (finish = r));
+    };
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+    expect(await bellCount(el)).toBe("");
+    finish();
+
+    await vi.waitFor(async () => expect(await bellCount(el)).toBe("1"));
+    expect(notices(el).notices[0]?.lines).toEqual([".mcp.json"]);
+  });
+
+  it("tells when a reopened agent exits before the reopen returns", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () => {
+      emit(info("a", "first", "idle"));
+      emit(info("a", "first", "exited"));
+      return Promise.resolve();
+    };
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(async () => expect(await bellCount(el)).toBe("1"));
+    expect(notices(el).notices[0]?.text).toBe("세션이 종료되었습니다");
+  });
+
+  it("tells both settings files and the exit when a reopened agent exits before the reopen returns", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () => {
+      emit({ ...info("a", "first", "idle"), warnings: [".mcp.json"] });
+      emit(info("a", "first", "exited"));
+      return Promise.resolve();
+    };
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(async () => expect(await bellCount(el)).toBe("2"));
+    expect(notices(el).notices.map((n) => n.lines)).toContainEqual([".mcp.json"]);
+    expect(notices(el).notices.map((n) => n.text)).toContain("세션이 종료되었습니다");
+  });
+
+  it("tells nothing when a reopened agent starts without settings files", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    const done = Promise.resolve();
+    fake.reopen = () => {
+      emit(info("a", "first", "idle"));
+      return done;
+    };
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+    await done;
+
+    expect(await bellCount(el)).toBe("");
+  });
+
+  it("tells only settings files when the reopen returns before its change arrives", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    const done = Promise.resolve();
+    fake.reopen = () => done;
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+    // The app sees the reply before this test resumes.
+    await done;
+    emit({ ...info("a", "first", "idle"), warnings: [".mcp.json"] });
+
+    expect(await bellCount(el)).toBe("1");
+    expect(notices(el).notices[0]?.lines).toEqual([".mcp.json"]);
+  });
+
+  it("tells nothing when a failed reopen returns before its changes arrive", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () => Promise.reject(new Error("start agent: denied"));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+    await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
+    emit({ ...info("a", "first", "idle"), warnings: [".mcp.json"] });
+    emit(info("a", "first", "exited"));
+
+    expect(await bellCount(el)).toBe("");
+  });
+
+  it("tells again once the agent of a failed reopen is exited", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () => Promise.reject(new Error("start agent: denied"));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+    await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
+    emit({ ...info("a", "first", "idle"), warnings: [".mcp.json"] });
+    emit(info("a", "first", "exited"));
+    emit(info("a", "first", "working"));
+    emit(info("a", "first", "exited"));
+
+    expect(await bellCount(el)).toBe("1");
+    expect(notices(el).notices[0]?.text).toBe("세션이 종료되었습니다");
+  });
+
   it("tells with a notice when a running session exits", async () => {
     fake.list = () => Promise.resolve([info("a", "first", "working")]);
     const el = await mount();

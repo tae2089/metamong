@@ -16,7 +16,8 @@ export type NoticeDraft = Omit<Notice, "id">;
 const noticesKey = "metamong.notices";
 const maxNotices = 100;
 
-function running(s: SessionInfo): boolean {
+/** True while the session has an agent that has not ended. */
+export function running(s: SessionInfo): boolean {
   return s.status !== "exited" && s.status !== "closed";
 }
 

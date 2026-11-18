@@ -3,7 +3,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { isAppClosing } from "./errors";
 import "./metamong-notices";
 import "./metamong-session";
-import { addNotice, noticeFor, readNotices, writeNotices, type Notice } from "./notices";
+import { addNotice, noticeFor, readNotices, running, writeNotices, type Notice } from "./notices";
 import { reopenIcon } from "./icons";
 import { controls } from "./styles";
 import {
@@ -26,6 +26,9 @@ const statusLabel: Record<Exclude<SessionStatus, "closed">, string> = {
   done: "완료",
   exited: "종료됨",
 };
+
+/** Session changes as (before, after) pairs, in the order they came. */
+type Changes = [SessionInfo | undefined, SessionInfo][];
 
 /** localStorage key for the agent panel state (docs/frontend.md). */
 const panelKey = "metamong.agentPanel";
@@ -334,6 +337,12 @@ export class MetamongApp extends LitElement {
     const i = this.sessions.findIndex((x) => x.session_id === s.session_id);
     if (this.loading) {
       this.changedDuringLoad.add(s.session_id);
+    } else if (this.heldDuringReopen.has(s.session_id)) {
+      this.heldDuringReopen.get(s.session_id)?.push([this.sessions[i], s]);
+    } else if (this.mutedAfterFailedReopen.has(s.session_id)) {
+      if (!running(s)) {
+        this.mutedAfterFailedReopen.delete(s.session_id);
+      }
     } else {
       const draft = noticeFor(this.sessions[i], s);
       if (draft) this.setNotices(addNotice(this.notices, draft));
@@ -368,6 +377,17 @@ export class MetamongApp extends LitElement {
         list.find((s) => s.session_id === id),
         after,
       );
+      if (draft) this.setNotices(addNotice(this.notices, draft));
+    }
+  }
+
+  /**
+   * Tells the changes held back during a reopen that started the agent, in the
+   * order they came (docs/spec.md §4.7).
+   */
+  private noticeHeld(held: Changes) {
+    for (const [before, after] of held) {
+      const draft = noticeFor(before, after);
       if (draft) this.setNotices(addNotice(this.notices, draft));
     }
   }
@@ -414,19 +434,33 @@ export class MetamongApp extends LitElement {
     }
   }
 
-  /** Sessions with a reopen in flight; a second press would fail as not exited. */
-  private readonly reopening = new Set<string>();
+  /**
+   * Sessions with a reopen in flight, with the changes received meanwhile. A
+   * second press would fail as not exited.
+   */
+  private readonly heldDuringReopen = new Map<string, Changes>();
+  /**
+   * Sessions whose reopen failed before its changes came; their changes tell
+   * nothing until the agent is exited or closed (docs/frontend.md).
+   */
+  private readonly mutedAfterFailedReopen = new Set<string>();
 
   private async reopen(sessionId: string) {
-    if (this.reopening.has(sessionId)) return;
-    this.reopening.add(sessionId);
+    if (this.heldDuringReopen.has(sessionId)) return;
+    const held: Changes = [];
+    this.heldDuringReopen.set(sessionId, held);
+    this.mutedAfterFailedReopen.delete(sessionId);
     try {
       await reopenSession(sessionId);
+      this.heldDuringReopen.delete(sessionId);
+      this.noticeHeld(held);
     } catch (err) {
+      this.heldDuringReopen.delete(sessionId);
+      if (!held.some(([, after]) => !running(after))) {
+        this.mutedAfterFailedReopen.add(sessionId);
+      }
       if (isAppClosing(err)) return;
       await showError("세션을 다시 열 수 없습니다", message(err));
-    } finally {
-      this.reopening.delete(sessionId);
     }
   }
 
