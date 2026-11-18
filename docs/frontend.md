@@ -1,15 +1,17 @@
 # 프론트엔드
 
-스택: Lit + TypeScript + Vite. 렌더러는 `@a2ui/lit`, `@a2ui/web_core`, `vega-embed`이고, 터미널은 `xterm.js`다. `metamong-terminal`, `metamong-vega-chart`, A2UI 렌더링은 예정이다. 나머지는 코드에 있다. 코드가 바뀌면 이 문서를 맞춘다.
+스택: Lit + TypeScript + Vite. 렌더러는 `@a2ui/lit`, `@a2ui/web_core`, `vega-embed`이고, 터미널은 `xterm.js`다. `metamong-vega-chart`, A2UI 렌더링은 예정이다. 나머지는 코드에 있다. 코드가 바뀌면 이 문서를 맞춘다.
 
 ## 1. 컴포넌트 구조
 
 ```
 frontend/src/
   main.ts                     # mounts <metamong-app>
-  metamong-app.ts             # layout: terminal | canvas
-  metamong-terminal.ts        # xterm.js wrapper (planned)
-  metamong-canvas.ts          # card list, Wails event subscription
+  metamong-app.ts             # session tabs, "새 세션" button, session:changed
+  metamong-session.ts         # one tab: terminal or chat | canvas, warnings, reopen
+  metamong-terminal.ts        # xterm.js wrapper for one session's PTY
+  metamong-chat.ts            # conversation view of one session (spec §4.6)
+  metamong-canvas.ts          # card list of one session, Wails event subscription
   metamong-surface-card.ts    # one card, dispatches by kind (renderers planned)
   metamong-vega-chart.ts      # vega-embed wrapper (planned)
   wails.ts                    # the only module that imports @wailsio/runtime
@@ -18,10 +20,14 @@ frontend/src/
 - 컴포넌트 하나에 파일 하나를 둔다. 요소 이름은 `metamong-` 접두사로 시작한다 ([`conventions.md`](conventions.md) §3).
 - `@wailsio/runtime`와 생성된 바인딩은 `wails.ts`에서만 import한다. 그래서 테스트와 E2E에서 이 모듈 하나만 바꾸면 된다.
 - 상태는 위에서 아래로 속성(property)으로 내려준다. 아래에서 위로는 `CustomEvent`로 올린다.
+- 세션마다 `<metamong-session>` 하나를 둔다. 탭이 있는 동안 활성 탭이 아니어도 DOM에서 빼지 않고 숨긴다. 그래서 숨은 세션도 터미널 출력과 대화 메시지를 받는다.
+- 세션별 컴포넌트(`terminal`, `chat`, `canvas`)는 `sessionId`를 받아 연결될 때 직접 이벤트를 구독하고, 자기 `session_id`의 이벤트만 쓴다.
+- 앱은 `session:changed`를 먼저 구독하고 `SessionService.List()`를 부른다. 로드 중에 온 이벤트가 목록보다 새것이다. 로드 중에 `closed`를 받은 세션은 목록에 있어도 다시 넣지 않는다.
+- 창 위 50px은 네이티브 창 끌기 영역이다(`InvisibleTitleBarHeight`). 탭은 그 아래에 둔다.
 
 ## 2. 캔버스 데이터 흐름
 
-- 시작할 때 `canvas.Service.Surfaces()`를 호출해 기존 surface를 그린다. 페이지를 새로 고쳐도 캔버스가 복원된다.
+- 시작할 때 `canvas.Service.Surfaces(sessionId)`를 호출해 그 세션의 기존 surface를 그린다. 페이지를 새로 고쳐도 캔버스가 복원된다.
 - 이후에는 `surface:changed` 이벤트를 받는다. 이벤트 데이터는 `surface.Surface` JSON(`id`, `kind`, `title`, `payload`, `revision`)이다.
 - 같은 `id`는 기존 카드를 갱신하고, 새 `id`는 끝에 카드를 추가한다. Go `Store`의 순서 규칙과 같다.
 - `revision`은 `Store`가 쓰기마다 올리는 번호다. 동시 렌더의 이벤트와 초기 목록은 순서가 뒤바뀔 수 있다. 그래서 카드는 `revision`이 더 클 때만 바꾼다.
@@ -48,11 +54,13 @@ frontend/src/
 - 차트 하나의 렌더링 실패는 그 카드에 에러를 표시하고 끝난다. 다른 카드에 영향을 주지 않는다.
 - 같은 카드를 갱신할 때는 이전 view를 `finalize()`해 리스너를 정리한다.
 
-## 5. 터미널 (예정)
+## 5. 터미널
 
-- xterm.js에 PTY 출력 묶음(16ms, base64)을 디코드해 `write`로 넣는다.
-- 입력(`onData`)은 바인딩 메서드로 PTY에 쓴다.
-- 크기 변경(`fit` 후 cols/rows)은 바인딩 메서드로 PTY 크기를 바꾼다 (spec §8-9).
+- xterm.js에 PTY 출력 묶음(16ms, base64)을 바이트로 디코드해 `write`로 넣는다. 터미널을 만들기 전에 온 출력은 모아 두었다가 넣는다.
+- xterm CSS는 shadow DOM 안에 넣어야 한다. 정적 vendor 파일 `@xterm/xterm/css/xterm.css?inline`을 `unsafeCSS`로 넣는다. agent 데이터에는 `unsafeCSS`를 쓰지 않는다.
+- 입력(`onData`)은 바인딩 메서드로 PTY에 쓴다. 쓰기가 실패하면 터미널 위에 오류를 `role="alert"`로 보인다. 다음 쓰기가 성공하면 오류를 지운다.
+- 크기 변경(`fit` 후 cols/rows)은 바인딩 메서드로 PTY 크기를 바꾼다 (spec §8-9). `ResizeObserver`가 `fit`을 부른다. 숨은 터미널은 크기가 0이므로 `fit`하지 않는다. 크기가 그대로면 다시 보내지 않는다.
+- 활성 탭이 되면 다시 `fit`하고 포커스를 준다.
 - 컴포넌트가 DOM에서 빠지면(`disconnectedCallback`) 터미널을 `dispose()`하고 이벤트 구독을 해제한다.
 
 ## 6. 안전 규칙
@@ -67,5 +75,6 @@ frontend/src/
   - `wails.ts`를 `vi.mock`으로 바꿔 `Surfaces()`의 반환값과 이벤트 발행을 흉내 낸다.
   - 사용자 입장에서 보이는 결과만 검사한다: 카드 수, 순서, 제목, 에러 표시, 폼 읽기 전용 상태.
   - shadow DOM 내부 구조나 private 필드를 검사하지 않는다.
+  - 앱 · 세션 테스트는 `metamong-terminal`을 `vi.mock`으로 빈 모듈로 바꾼다. xterm.js는 happy-dom에서 믿을 수 없다.
 - happy-dom은 canvas · SVG 레이아웃을 완전히 지원하지 않는다. 그래서 vega-embed 실제 그리기와 xterm.js 화면은 Playwright E2E에서 확인한다 ([`verification.md`](verification.md)).
 - lint: `wails3 task lint:fe` (ESLint flat config + `eslint-plugin-lit` + Prettier 검사).

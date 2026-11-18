@@ -11,16 +11,19 @@ function newer(a: Surface, b: Surface | undefined): Surface {
 }
 
 /**
- * Card list. Same id updates in place, new id appends, matching the Go store.
+ * Card list of one session. Same id updates in place, new id appends, matching the Go store.
  * Events and the initial list can arrive in any order, so each card keeps the
  * surface with the highest revision.
  */
 export class MetamongCanvas extends LitElement {
   static override properties = {
+    sessionId: { attribute: false },
     surfaces: { state: true },
     loadState: { state: true },
   };
 
+  /** The session whose surfaces this canvas shows. Set before connecting. */
+  declare sessionId: string;
   declare surfaces: Surface[];
   declare loadState: LoadState;
   private unsubscribe?: () => void;
@@ -42,6 +45,7 @@ export class MetamongCanvas extends LitElement {
 
   constructor() {
     super();
+    this.sessionId = "";
     this.surfaces = [];
     this.loadState = "loading";
   }
@@ -49,7 +53,9 @@ export class MetamongCanvas extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     // Subscribe before loading so a change during the load is not lost.
-    this.unsubscribe = onSurfaceChanged((s) => this.apply(s));
+    this.unsubscribe = onSurfaceChanged((sessionId, s) => {
+      if (sessionId === this.sessionId) this.apply(s);
+    });
     void this.load();
   }
 
@@ -62,12 +68,15 @@ export class MetamongCanvas extends LitElement {
   private async load() {
     let list: Surface[];
     try {
-      list = await listSurfaces();
+      list = await listSurfaces(this.sessionId);
     } catch {
+      if (!this.isConnected) return;
       // Events still apply; the message tells the user earlier cards may be missing.
       this.loadState = "error";
       return;
     }
+    // A closed tab no longer shows this canvas.
+    if (!this.isConnected) return;
     // The list keeps store order. Surfaces that only arrived by event go after it.
     const seen = new Map(this.surfaces.map((s) => [s.id, s]));
     const ids = new Set(list.map((s) => s.id));

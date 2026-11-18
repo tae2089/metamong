@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Surface } from "./wails";
 
-type Listener = (s: Surface) => void;
+type Listener = (sessionId: string, s: Surface) => void;
 const fake = vi.hoisted(() => ({
-  load: () => Promise.resolve([] as Surface[]),
-  listeners: new Set<(s: Surface) => void>(),
+  load: (() => Promise.resolve([])) as (sessionId: string) => Promise<Surface[]>,
+  listeners: new Set<(sessionId: string, s: Surface) => void>(),
 }));
 
 vi.mock("./wails", () => ({
-  listSurfaces: () => fake.load(),
+  listSurfaces: (sessionId: string) => fake.load(sessionId),
   onSurfaceChanged: (cb: Listener) => {
     fake.listeners.add(cb);
     return () => fake.listeners.delete(cb);
@@ -22,23 +22,26 @@ function surface(id: string, title: string, revision: number): Surface {
   return { id, kind: "vega-lite", title, payload: {}, revision };
 }
 
+const session = "s1";
+
 function seed(list: Surface[]) {
-  fake.load = () => Promise.resolve(list);
+  fake.load = (id) => Promise.resolve(id === session ? list : []);
 }
 
-function emit(s: Surface) {
-  fake.listeners.forEach((cb) => cb(s));
+function emit(s: Surface, sessionId = session) {
+  fake.listeners.forEach((cb) => cb(sessionId, s));
 }
 
-function attach(): MetamongCanvas {
+function attach(sessionId = session): MetamongCanvas {
   const el = document.createElement("metamong-canvas");
+  el.sessionId = sessionId;
   document.body.append(el);
   return el;
 }
 
 /** Mounts the canvas and waits until the loading message is gone. */
-async function mount(): Promise<MetamongCanvas> {
-  const el = attach();
+async function mount(sessionId = session): Promise<MetamongCanvas> {
+  const el = attach(sessionId);
   await vi.waitFor(() => expect(text(el)).not.toContain("Loading"));
   return el;
 }
@@ -111,6 +114,17 @@ describe("metamong-canvas", () => {
 
     await vi.waitFor(() => expect(text(el)).toContain("Could not load surfaces"));
     expect(text(el)).not.toContain("No surfaces yet");
+  });
+
+  it("shows only the surfaces of its own session", async () => {
+    fake.load = (id) =>
+      Promise.resolve(id === "s1" ? [surface("a", "mine", 1)] : [surface("a", "other", 1)]);
+    const el = await mount("s1");
+
+    emit(surface("b", "other event", 2), "s2");
+    emit(surface("a", "other update", 3), "s2");
+
+    expect(await cardTitles(el)).toEqual(["mine"]);
   });
 
   it("shows an empty state when there are no surfaces", async () => {

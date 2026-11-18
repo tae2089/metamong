@@ -1,9 +1,14 @@
 // The only module that imports the Wails runtime and generated bindings.
-// Tests and the e2e fake runtime replace this module alone.
-import { Events } from "@wailsio/runtime";
+// Tests and the e2e fake runtime replace this module alone, so it holds no
+// logic beyond normalizing binding results (nil slices, status strings): each
+// function is one binding call or one event subscription.
+import { Dialogs, Events } from "@wailsio/runtime";
 import { Service as CanvasService } from "../bindings/github.com/doodlincorp/metamong/internal/canvas";
-import { SessionService } from "../bindings/github.com/doodlincorp/metamong/internal/desktop";
-import { SurfaceChanged } from "../bindings/events";
+import {
+  SessionService,
+  TerminalService,
+} from "../bindings/github.com/doodlincorp/metamong/internal/desktop";
+import { ChatMessages, SessionChanged, SurfaceChanged, TerminalOutput } from "../bindings/events";
 
 export type SurfaceKind = "a2ui" | "vega-lite";
 
@@ -17,15 +22,109 @@ export interface Surface {
   revision: number;
 }
 
-// Until the canvas gets per-session tabs, it shows the surfaces of every
-// open session in one list.
-export async function listSurfaces(): Promise<Surface[]> {
-  const sessions = (await SessionService.List()) ?? [];
-  const lists = await Promise.all(sessions.map((s) => CanvasService.Surfaces(s.session_id)));
-  return lists.flatMap((l) => (l ?? []) as Surface[]);
+/** Session states (spec §4.4, §4.5). `closed` means the tab is gone. */
+export type SessionStatus = "idle" | "working" | "blocked" | "done" | "exited" | "closed";
+
+/** Mirrors Go desktop.SessionInfo, the session:changed payload. */
+export interface SessionInfo {
+  session_id: string;
+  title: string;
+  status: SessionStatus;
+  /** Settings files found in the working directory (spec §4.2). */
+  warnings: string[];
 }
 
-/** Subscribes to surface changes and returns the unsubscribe function. */
-export function onSurfaceChanged(cb: (s: Surface) => void): () => void {
-  return Events.On(SurfaceChanged, (ev) => cb(ev.data.surface as Surface));
+/** Mirrors Go transcript.Message (spec §4.6). */
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  kind: "text" | "tool";
+  text: string;
+  tool_name: string;
+  is_error: boolean;
+}
+
+/** One chat:messages batch for a session. */
+export interface ChatBatch {
+  replace: boolean;
+  messages: ChatMessage[];
+}
+
+function toInfo(s: {
+  session_id: string;
+  title: string;
+  status: string;
+  warnings: string[] | null;
+}): SessionInfo {
+  return { ...s, status: s.status as SessionStatus, warnings: s.warnings ?? [] };
+}
+
+/** Returns the open sessions in creation order. */
+export async function listSessions(): Promise<SessionInfo[]> {
+  return ((await SessionService.List()) ?? []).map(toInfo);
+}
+
+/** Subscribes to session:changed and returns the unsubscribe function. */
+export function onSessionChanged(cb: (s: SessionInfo) => void): () => void {
+  return Events.On(SessionChanged, (ev) => cb(toInfo(ev.data)));
+}
+
+/** Starts a new session and returns its session_id. */
+export async function newSession(): Promise<string> {
+  return SessionService.New();
+}
+
+/** Starts a new agent for an exited session. */
+export async function reopenSession(sessionId: string): Promise<void> {
+  return SessionService.Reopen(sessionId);
+}
+
+/** Ends a session and removes its tab. */
+export async function closeSession(sessionId: string): Promise<void> {
+  return SessionService.Close(sessionId);
+}
+
+/** Pastes text into the session's terminal and submits it. */
+export async function sendMessage(sessionId: string, text: string): Promise<void> {
+  return SessionService.Send(sessionId, text);
+}
+
+/** Returns the surfaces of one session in store order. */
+export async function listSurfaces(sessionId: string): Promise<Surface[]> {
+  return ((await CanvasService.Surfaces(sessionId)) ?? []) as Surface[];
+}
+
+/** Subscribes to surface changes of every session. */
+export function onSurfaceChanged(cb: (sessionId: string, s: Surface) => void): () => void {
+  return Events.On(SurfaceChanged, (ev) => cb(ev.data.session_id, ev.data.surface as Surface));
+}
+
+/** Subscribes to chat:messages of every session. */
+export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): () => void {
+  return Events.On(ChatMessages, (ev) =>
+    cb(ev.data.session_id, {
+      replace: ev.data.replace,
+      messages: (ev.data.messages ?? []) as ChatMessage[],
+    }),
+  );
+}
+
+/** Subscribes to terminal:output of every session. `data` is base64. */
+export function onTerminalOutput(cb: (sessionId: string, data: string) => void): () => void {
+  return Events.On(TerminalOutput, (ev) => cb(ev.data.session_id, ev.data.data));
+}
+
+/** Writes user input to the session's terminal. */
+export async function writeTerminal(sessionId: string, data: string): Promise<void> {
+  return TerminalService.Write(sessionId, data);
+}
+
+/** Sets the session's terminal size. */
+export async function resizeTerminal(sessionId: string, cols: number, rows: number): Promise<void> {
+  return TerminalService.Resize(sessionId, cols, rows);
+}
+
+/** Shows a native error dialog. */
+export async function showError(title: string, message: string): Promise<void> {
+  await Dialogs.Error({ Title: title, Message: message });
 }

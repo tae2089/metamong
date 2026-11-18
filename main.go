@@ -4,13 +4,11 @@ package main
 import (
 	"context"
 	"embed"
-	"errors"
 	"log"
 	"log/slog"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/desktop"
@@ -93,13 +91,6 @@ func main() {
 		}
 	})
 
-	// Until the frontend has session tabs, the app opens one session at
-	// start (interim behavior, spec §4.2). Wails runs application event listeners in their own goroutine,
-	// so the start does not hold up the event loop.
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		startSession(app, ctrl)
-	})
-
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "Metamong",
 		Width:  1280,
@@ -116,20 +107,4 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
-}
-
-// startSession opens the first session. A failed start quits the app.
-func startSession(app *application.App, ctrl *desktop.Controller) {
-	switch _, err := ctrl.Sessions().New(); {
-	case errors.Is(err, desktop.ErrClosed):
-		// The app is already quitting.
-	case err != nil:
-		showErrorAndQuit(app, "Could not start the agent", err)
-	}
-}
-
-func showErrorAndQuit(app *application.App, title string, err error) {
-	slog.Error(title, "err", err)
-	app.Dialog.Error().SetTitle(title).SetMessage(err.Error()).Show()
-	app.Quit()
 }
