@@ -174,3 +174,23 @@ test("an exited session's row shows its reopen button without hover", async ({ p
   await reopen.click();
   await expect.poll(() => page.evaluate(() => window.__metamong.calls.reopened)).toEqual(["s1"]);
 });
+
+test("an exited session reopens from the agent panel head with the sidebar collapsed", async ({
+  page,
+}) => {
+  await open(page, []);
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "exited",
+      warnings: [],
+    }),
+  );
+  await page.keyboard.press("Meta+KeyB");
+  await expect(page.getByRole("navigation", { name: "세션 목록" })).toBeHidden();
+
+  const panel = page.getByRole("complementary", { name: "에이전트 패널" });
+  await panel.getByRole("button", { name: "세션 다시 열기" }).click();
+  await expect.poll(() => page.evaluate(() => window.__metamong.calls.reopened)).toEqual(["s1"]);
+});

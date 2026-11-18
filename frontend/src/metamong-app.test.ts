@@ -207,6 +207,30 @@ describe("metamong-app", () => {
     expect(await selected(el)).toBe("a");
   });
 
+  it("reopens a session when its view asks", async () => {
+    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    const el = await mount();
+
+    el.shadowRoot?.querySelector("metamong-session")?.dispatchEvent(new CustomEvent("reopen"));
+
+    expect(fake.reopened).toEqual(["a"]);
+  });
+
+  it("asks to reopen only once while a reopen is in flight", async () => {
+    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    let finish = () => {};
+    fake.reopen = () => new Promise<void>((r) => (finish = r));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+    button(tabs(el)[0], "세션 다시 열기").click();
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    expect(fake.reopened).toEqual(["a", "a"]);
+  });
+
   it("offers no reopen on a row whose agent runs", async () => {
     fake.list = () => Promise.resolve([info("a", "새 세션", "working")]);
     const el = await mount();

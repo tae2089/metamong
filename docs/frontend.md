@@ -8,7 +8,7 @@
 frontend/src/
   main.ts                     # mounts <metamong-app>
   metamong-app.ts             # session sidebar, "새 세션" button, reopen, sidebar and panel toggles, session:changed
-  metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), warnings
+  metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), warnings, reopen button (asks the app with a `reopen` event)
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   metamong-chat.ts            # conversation view of one session (spec §4.6)
   metamong-canvas.ts          # card list of one session, Wails event subscription
@@ -35,7 +35,7 @@ frontend/src/
 - 세션 화면은 창 높이를 끝까지 쓴다. 경고 줄을 뺀 나머지 높이에서 캔버스가 왼쪽 주 영역을, agent 패널(대화 · 터미널)이 오른쪽을 쓴다. 보기 전환 버튼은 패널 머리에 둔다. 대화 입력창은 패널 맨 아래에 붙는다.
 - 제목 줄 오른쪽 끝의 패널 버튼(`aria-label="에이전트 패널"`, `aria-expanded`)이나 Cmd+L로 agent 패널을 접고 펼친다. Cmd+L은 Cmd+B와 같이 키 위치(`KeyL`)로 판별하고, 포커스가 터미널이나 입력창에 있어도 동작한다. 접기 상태는 모든 세션에 같이 적용하고, 그 viewer의 `localStorage`에 기억한다. 저장소를 못 쓰면 펼친 상태로 시작한다. 접어도 패널은 DOM에서 빼지 않고 숨긴다. 그래서 터미널 출력과 대화 메시지를 계속 받는다.
 - 캔버스와 패널 사이 경계(`role="separator"`, `aria-label="패널 크기"`)를 끌어 패널 너비를 바꾼다. 경계에 포커스를 두고 왼쪽 · 오른쪽 화살표 키로도 바꾼다(왼쪽이 넓힘). 너비는 280px 이상이고, 캔버스에 최소 320px을 남긴다. 창이 좁아 둘을 함께 지킬 수 없으면 캔버스 320px을 먼저 지키고 패널이 줄어든다. 너비도 모든 세션에 같이 적용하고 `localStorage`에 기억한다. 저장값이 없거나 읽지 못하면 기본 너비(`--mm-panel-width`)로 시작한다.
-- 종료된(`exited`) 세션은 사이드바 줄에 "다시 열기" 버튼(`aria-label="세션 다시 열기"`)을 늘 보인다. 세션 화면 위에는 종료 줄을 두지 않는다. 다시 열면 그 세션은 터미널 보기로 돌아간다.
+- 종료된(`exited`) 세션은 사이드바 줄에 "다시 열기" 버튼(`aria-label="세션 다시 열기"`)을 늘 보인다. agent 패널 머리(`대화 | 터미널` 줄)의 오른쪽 끝에도 같은 일을 하는 새로고침 버튼(`aria-label="세션 다시 열기"`)을 보인다. 사이드바를 접어도 다시 열 수 있게 하기 위해서다. 두 버튼 모두 `exited`가 아니면 보이지 않는다. 다시 열기는 앱 한 곳에서 처리하고, 요청이 끝나기 전 같은 세션을 다시 누르면 무시한다. 세션 화면 위에는 종료 줄을 두지 않는다. 다시 열면 그 세션은 터미널 보기로 돌아간다.
 - 색은 `frontend/public/style.css`의 `:root` CSS 변수(`--mm-*`)로만 쓴다. 컴포넌트는 색 값을 직접 쓰지 않고 변수를 쓴다.
 - 대화 화면의 도구 메시지는 한 줄 표시다. 메타몽 도구는 이름 대신 뜻을 보인다: `mcp__metamong__render_ui`는 "화면 그리기", `mcp__metamong__request_input`은 "입력 요청". 다른 MCP 도구(`mcp__<서버>__<도구>`)는 `<도구>`만 보인다. 나머지는 이름 그대로다. 실패한 도구는 "(실패)"를 붙인다.
 

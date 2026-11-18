@@ -43,6 +43,15 @@ function text(el: MetamongSession): string {
   return el.shadowRoot?.textContent ?? "";
 }
 
+/** The panel head's reopen button, or null when it is not there. */
+function reopenButton(el: MetamongSession): HTMLButtonElement | null {
+  return (
+    el.shadowRoot?.querySelector<HTMLButtonElement>(
+      '.panel-head button[aria-label="세션 다시 열기"]',
+    ) ?? null
+  );
+}
+
 describe("metamong-session", () => {
   afterEach(() => {
     document.body.replaceChildren();
@@ -171,6 +180,22 @@ describe("metamong-session", () => {
 
     expect(text(el)).not.toContain("세션이 종료되었습니다");
     expect(() => button(el, "다시 열기")).toThrow();
+  });
+
+  it("asks to reopen an exited session from the panel head", async () => {
+    const el = await mount(info({ status: "exited" }));
+    let asked = 0;
+    el.addEventListener("reopen", () => asked++);
+
+    reopenButton(el)?.click();
+
+    expect(asked).toBe(1);
+  });
+
+  it("offers no reopen in the panel head while the agent runs", async () => {
+    const el = await mount(info({ status: "working" }));
+
+    expect(reopenButton(el)).toBeNull();
   });
 
   it("returns to the terminal view when an exited session is reopened", async () => {

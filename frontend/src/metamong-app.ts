@@ -2,6 +2,7 @@ import { LitElement, css, html, svg } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { isAppClosing } from "./errors";
 import "./metamong-session";
+import { reopenIcon } from "./icons";
 import { controls } from "./styles";
 import {
   closeSession,
@@ -357,13 +358,19 @@ export class MetamongApp extends LitElement {
     }
   }
 
-  private async reopen(e: Event, sessionId: string) {
-    e.stopPropagation();
+  /** Sessions with a reopen in flight; a second press would fail as not exited. */
+  private readonly reopening = new Set<string>();
+
+  private async reopen(sessionId: string) {
+    if (this.reopening.has(sessionId)) return;
+    this.reopening.add(sessionId);
     try {
       await reopenSession(sessionId);
     } catch (err) {
       if (isAppClosing(err)) return;
       await showError("세션을 다시 열 수 없습니다", message(err));
+    } finally {
+      this.reopening.delete(sessionId);
     }
   }
 
@@ -489,6 +496,7 @@ export class MetamongApp extends LitElement {
                 .panelOpen=${this.panelOpen}
                 .panelWidth=${this.panelWidth}
                 @panel-resize=${this.resizePanel}
+                @reopen=${() => this.reopen(s.session_id)}
                 ?hidden=${s.session_id !== this.activeId}
               ></metamong-session>`,
           )}
@@ -518,18 +526,12 @@ export class MetamongApp extends LitElement {
               class="reopen"
               aria-label="세션 다시 열기"
               title="다시 열기"
-              @click=${(e: Event) => this.reopen(e, s.session_id)}
+              @click=${(e: Event) => {
+                e.stopPropagation();
+                void this.reopen(s.session_id);
+              }}
             >
-              <svg
-                viewBox="0 0 16 16"
-                width="12"
-                height="12"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-              >
-                <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
-              </svg>
+              ${reopenIcon(12)}
             </button>`
           : null
       }

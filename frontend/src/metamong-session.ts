@@ -2,6 +2,7 @@ import { LitElement, css, html, type PropertyValues } from "lit";
 import "./metamong-canvas";
 import "./metamong-chat";
 import "./metamong-terminal";
+import { reopenIcon } from "./icons";
 import { controls } from "./styles";
 import type { SessionInfo } from "./wails";
 
@@ -186,6 +187,20 @@ export class MetamongSession extends LitElement {
               ${this.renderViewButton("chat", "대화")}
               ${this.renderViewButton("terminal", "터미널")}
             </div>
+            <span class="spacer"></span>
+            ${
+              this.info.status === "exited"
+                ? html`<button
+                    type="button"
+                    class="icon"
+                    aria-label="세션 다시 열기"
+                    title="다시 열기"
+                    @click=${() => this.dispatchEvent(new CustomEvent("reopen"))}
+                  >
+                    ${reopenIcon(16)}
+                  </button>`
+                : null
+            }
           </div>
           <div class="views">
             <metamong-terminal
