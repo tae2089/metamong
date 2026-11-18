@@ -125,6 +125,22 @@ describe("metamong-session", () => {
     expect(() => button(el, "다시 열기")).toThrow();
   });
 
+  it("shows no dialog when reopening fails because the app is closing", async () => {
+    let rejected!: () => void;
+    const done = new Promise<void>((r) => (rejected = r));
+    fake.reopen = () => {
+      rejected();
+      return Promise.reject(new Error("desktop controller closed", { cause: { code: "closed" } }));
+    };
+    const el = await mount(info({ status: "exited" }));
+
+    button(el, "다시 열기").click();
+
+    await done;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.errors).toEqual([]);
+  });
+
   it("shows an error dialog when reopening fails", async () => {
     fake.reopen = () => Promise.reject(new Error("too many running sessions"));
     const el = await mount(info({ status: "exited" }));

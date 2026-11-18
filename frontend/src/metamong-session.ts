@@ -2,6 +2,7 @@ import { LitElement, css, html } from "lit";
 import "./metamong-canvas";
 import "./metamong-chat";
 import "./metamong-terminal";
+import { isAppClosing } from "./errors";
 import { reopenSession, showError, type SessionInfo } from "./wails";
 
 type View = "terminal" | "chat";
@@ -80,6 +81,7 @@ export class MetamongSession extends LitElement {
       await reopenSession(this.info.session_id);
       this.view = "terminal";
     } catch (err) {
+      if (isAppClosing(err)) return;
       const message = err instanceof Error ? err.message : String(err);
       await showError("세션을 다시 열 수 없습니다", message);
     }

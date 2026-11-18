@@ -27,6 +27,7 @@
 
 - 경계(MCP 도구 핸들러, Wails 서비스, 세션 제어)에서만 `errors.Is` / `errors.As`로 판별한다.
 - 문자열 비교(`err.Error() == ...`, `strings.Contains`)로 판별하지 않는다.
+- 프론트엔드가 종류를 알아야 하는 Wails 서비스 에러는 서비스의 `MarshalError`로 `{"code": ...}`를 붙인다. 프론트엔드는 거부된 Promise의 `cause.code`로 판별하고 메시지 문자열을 보지 않는다. 지금 코드는 `closed`(`desktop.ErrClosed`, spec §4.7) 하나다.
 - 테스트는 `errors.Is(err, ErrX)`로 종류를 검사한다. 메시지 전체를 비교하지 않는다.
 
 ## 4. 에러를 삼키지 않는다

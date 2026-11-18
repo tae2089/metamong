@@ -1054,6 +1054,22 @@ func inputResult(t *testing.T, done <-chan *mcp.CallToolResult) (mcpserver.Input
 	return got.Status, got.Values
 }
 
+func TestMarshalError_MarksShutdownErrors(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	_, err := e.ctrl.Sessions().New()
+	if got := string(desktop.MarshalError(err)); got != `{"code":"closed"}` {
+		t.Errorf("MarshalError(New after Close) = %s, want {\"code\":\"closed\"}", got)
+	}
+
+	other := e.ctrl.Sessions().Close("nope")
+	if got := desktop.MarshalError(other); got != nil {
+		t.Errorf("MarshalError(%v) = %s, want nil (default marshaling)", other, got)
+	}
+}
+
 func TestController_Close_EndsEverySession(t *testing.T) {
 	e := newEnv(t, "exec cat")
 	a, b := e.newSession(t), e.newSession(t)

@@ -1,5 +1,6 @@
 import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { isAppClosing } from "./errors";
 import "./metamong-session";
 import {
   closeSession,
@@ -179,6 +180,7 @@ export class MetamongApp extends LitElement {
     try {
       this.activeId = await newSession();
     } catch (err) {
+      if (isAppClosing(err)) return;
       await showError("새 세션을 시작할 수 없습니다", message(err));
     }
   }
@@ -188,6 +190,7 @@ export class MetamongApp extends LitElement {
     try {
       await closeSession(sessionId);
     } catch (err) {
+      if (isAppClosing(err)) return;
       await showError("세션을 닫을 수 없습니다", message(err));
     }
   }

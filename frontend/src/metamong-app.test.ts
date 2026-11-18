@@ -127,6 +127,22 @@ describe("metamong-app", () => {
     expect(fake.errors[0].message).toContain("denied");
   });
 
+  it("shows no dialog when the app is closing", async () => {
+    fake.list = () => Promise.resolve([info("a")]);
+    fake.create = () =>
+      Promise.reject(new Error("desktop controller closed", { cause: { code: "closed" } }));
+    fake.close = () =>
+      Promise.reject(new Error("desktop controller closed", { cause: { code: "closed" } }));
+    const el = await mount();
+
+    button(el.shadowRoot, "새 세션").click();
+    button(tabs(el)[0], "세션 닫기").click();
+
+    await vi.waitFor(() => expect(fake.closed).toEqual(["a"]));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.errors).toEqual([]);
+  });
+
   it("updates a tab's title and status in place", async () => {
     fake.list = () => Promise.resolve([info("a")]);
     const el = await mount();

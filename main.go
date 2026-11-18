@@ -68,7 +68,9 @@ func main() {
 	// (docs/architecture.md §3).
 	app.RegisterService(application.NewService(canvas.NewService(ctrl)))
 	app.RegisterService(application.NewService(ctrl.Terminal()))
-	app.RegisterService(application.NewService(ctrl.Sessions()))
+	app.RegisterService(application.NewServiceWithOptions(ctrl.Sessions(), application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
 
 	app.Event.On(desktop.EventFormSubmit, func(e *application.CustomEvent) {
 		f, ok := e.Data.(desktop.FormSubmit)

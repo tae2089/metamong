@@ -887,6 +887,19 @@ func (s *SessionService) Close(sessionID string) error { return s.c.closeSession
 // List returns the open sessions in the order they were created.
 func (s *SessionService) List() []SessionInfo { return s.c.list() }
 
+// closedErrorJSON is the cause the frontend sees for ErrClosed (spec §4.7).
+var closedErrorJSON = []byte(`{"code":"closed"}`)
+
+// MarshalError gives binding errors the frontend must tell apart a code
+// (docs/errors.md §3). It returns nil for other errors so Wails falls back to
+// its default marshaling. Register it as the service's MarshalError.
+func MarshalError(err error) []byte {
+	if errors.Is(err, ErrClosed) {
+		return closedErrorJSON
+	}
+	return nil
+}
+
 // Messages returns the session's current conversation view (spec §4.6).
 func (s *SessionService) Messages(sessionID string) ([]transcript.Message, error) {
 	return s.c.messages(sessionID)
