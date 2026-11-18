@@ -1,6 +1,6 @@
 # AGENTS.md
 
-메타몽은 AI coding agent(Claude Code)가 MCP 도구로 A2UI 화면과 Vega-Lite 차트를 실시간으로 그리는 macOS 데스크톱 앱이다. Go + Wails v3 + Lit로 만든다.
+메타몽은 AI agent(Claude Code)가 사용자와 대화하며 MCP 도구로 A2UI 화면과 Vega-Lite 차트를 실시간으로 그리는 macOS 데스크톱 앱이다. 코딩 도구가 아니다. Go + Wails v3 + Lit로 만든다.
 
 - 제품 동작의 기준은 [`docs/spec.md`](docs/spec.md)다. 코드와 spec이 다르면 코드를 고치거나 spec을 먼저 바꾼다. 둘을 몰래 어긋나게 두지 않는다.
 - 이 파일은 목차다. 규칙 본문은 `docs/`에 있다. 작업에 맞는 문서만 읽는다.

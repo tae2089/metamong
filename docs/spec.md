@@ -5,9 +5,9 @@
 
 ## 1. 개요
 
-메타몽은 AI coding agent가 작업 중에 UI와 차트를 실시간으로 그려 보여주는 macOS 데스크톱 앱이다.
+메타몽은 AI agent와 대화하면 agent가 UI와 차트를 실시간으로 그려 보여 주는 macOS 데스크톱 앱이다. 코딩 도구가 아니다.
 메타몽은 기존 CLI agent(Claude Code)를 감싸서 실행한다. Agent는 메타몽이 제공하는 MCP 도구를 호출해 캔버스에 A2UI 화면이나 Vega-Lite 차트를 그린다.
-사용자는 한 창에서 agent 터미널과 캔버스를 함께 본다. 캔버스의 폼에 입력한 값은 agent에게 돌아간다.
+사용자는 한 창에서 agent와 대화하고 캔버스를 본다. 캔버스의 폼에 입력한 값은 agent에게 돌아간다.
 
 ## 2. 목표
 
@@ -34,10 +34,11 @@
 | D12 | MCP 라이브러리 | `github.com/modelcontextprotocol/go-sdk` v1.x | 공식 SDK다. Streamable HTTP handler와 bearer 토큰 middleware를 제공한다 |
 | D13 | 기존 MCP 서버 | `--strict-mcp-config`를 쓰지 않는다. 메타몽 서버를 사용자의 기존 MCP 서버에 추가한다 | 사용자가 평소 쓰던 agent 환경을 그대로 유지한다 |
 | D14 | 토큰 전달 | 설정 파일에는 `${METAMONG_MCP_TOKEN}`만 적고, 실제 값은 하위 프로세스 환경변수로 넘긴다 | 토큰이 디스크에 남지 않는다 |
-| D15 | 실행 모드 | Claude Code는 항상 PTY 안에서 대화형으로 실행한다. `-p` · `--print` 같은 헤드리스(비대화형) 모드는 코드 · 테스트 · `verify:live` 어디에서도 쓰지 않는다 | 헤드리스 모드는 사용할 수 없다. 사용자가 터미널에서 agent와 직접 대화하는 것이 제품의 전제다 |
+| D15 | 실행 모드 | Claude Code는 항상 PTY 안에서 대화형으로 실행한다. `-p` · `--print` 같은 헤드리스(비대화형) 모드는 코드 · 테스트 · `verify:live` 어디에서도 쓰지 않는다 | 헤드리스 모드는 사용할 수 없다. PTY 안의 대화형 세션이 제품의 전제다 |
 | D16 | Agent 상태 | Claude Code `http` hook으로 상태(`working` · `blocked` · `done`)를 받고, 프로세스 종료는 `exited`로 직접 알린다. hook 설정은 `--settings` 임시 파일로 넘긴다. 상태는 참고용이다 | 화면 출력 추측(herdr의 기본 방식)보다 정확하고 Claude Code UI가 바뀌어도 깨지지 않는다. 이미 있는 loopback 서버와 토큰을 그대로 쓴다 |
 | D17 | 대화 화면의 원본 | Claude Code가 쓰는 transcript JSONL 파일을 읽어 대화 화면을 만든다. 파일 경로는 hook 요청의 `transcript_path`로 받는다. 입력은 PTY에 bracketed paste로 넣는다 | D15 때문에 stream-json(헤드리스)을 쓸 수 없다. transcript는 대화형 모드에서도 쓰이고, 화면 출력을 해석하는 것보다 정확하다 |
-| D18 | 세션 제어 바인딩 | `SessionService`(새 세션, 다시 열기, 닫기, 메시지 보내기)를 바인딩한다. 작업 폴더는 Go가 띄운 폴더 선택 창으로만 정한다 | 탭 UI에서 세션을 열고 닫아야 한다. WebView가 경로나 명령줄을 넘기지 못하게 해서 바인딩이 넓어지는 위험을 줄인다 |
+| D18 | 세션 제어 바인딩 | `SessionService`(새 세션, 다시 열기, 닫기, 메시지 보내기)를 바인딩한다. 경로는 받지 않는다(D19) | 탭 UI에서 세션을 열고 닫아야 한다. WebView가 경로나 명령줄을 넘기지 못하게 해서 바인딩이 넓어지는 위험을 줄인다 |
+| D19 | 고정 작업 폴더 | 모든 세션의 작업 디렉터리는 `~/.metamong`이다. 사용자가 폴더를 고르지 않는다 | 메타몽은 코딩 도구가 아니다. 폴더를 고르는 단계를 없애고, 신뢰 폴더 창이 처음 한 번만 뜨게 한다. 대신 작업 폴더 밖 파일은 Claude Code의 권한 확인을 거친다 |
 
 ## 4. 아키텍처
 
@@ -75,7 +76,7 @@
 
 ### 4.2 세션 시작 흐름
 
-앱이 뜨면 세션 없이 빈 화면과 "새 세션" 버튼을 보여 준다. 사용자가 새 세션을 열면(`SessionService.New`, §4.7) Go가 폴더 선택 창을 띄운다. 사용자가 고른 폴더가 agent의 작업 디렉터리다. Finder에서 연 앱의 현재 디렉터리는 `/`라서 그대로 쓰지 않는다. 사용자가 창을 취소하면 세션을 만들지 않는다. 세션 시작에 실패하면 원인을 오류 창으로 보여 준다. 앱과 다른 세션은 계속 동작한다. 세션이 뜬 뒤 시작 중에 받은 터미널 크기만 적용하지 못하면 시작 실패로 보지 않는다. 로그만 남기고 세션을 계속 쓴다. 다음 크기 변경이 다시 적용한다.
+앱이 뜨면 세션 없이 빈 화면과 "새 세션" 버튼을 보여 준다. 사용자가 새 세션을 열면(`SessionService.New`, §4.7) Go가 바로 세션을 시작한다. Agent의 작업 디렉터리는 `~/.metamong`이다(D19). 폴더가 없으면 권한 `0700`으로 만든다. 있는데 디렉터리가 아니면 시작 실패다. 세션 시작에 실패하면 원인을 오류 창으로 보여 준다. 앱과 다른 세션은 계속 동작한다. 세션이 뜬 뒤 시작 중에 받은 터미널 크기만 적용하지 못하면 시작 실패로 보지 않는다. 로그만 남기고 세션을 계속 쓴다. 다음 크기 변경이 다시 적용한다.
 
 1. 세션 ID와 무작위 토큰을 만든다.
 2. MCP 서버를 `127.0.0.1:0`에 바인딩해서 임의 포트를 받는다.
@@ -119,8 +120,8 @@
 
    Claude Code는 시작할 때 아래 확인 창을 터미널에 띄울 수 있다. 메타몽은 이 창을 건너뛰지 않는다. 사용자가 터미널에서 답하기 전까지 메타몽 도구는 연결되지 않는다.
 
-   - 처음 여는 폴더의 "이 폴더를 신뢰하는가" 창. 기본 선택은 종료다.
-   - 작업 디렉터리에 `.mcp.json`이 있을 때의 "New MCP server found in this project" 승인 창.
+   - `~/.metamong`을 처음 열 때의 "이 폴더를 신뢰하는가" 창. 기본 선택은 종료다. Claude Code가 답을 기억하면 다음 세션부터는 뜨지 않는다.
+   - 작업 디렉터리에 `.mcp.json`이 있을 때의 "New MCP server found in this project" 승인 창. 메타몽은 `~/.metamong`에 `.mcp.json`을 만들지 않으므로, 사용자나 agent가 그 파일을 넣었을 때만 뜬다.
 
    `--strict-mcp-config`로 승인 창을 없앨 수 있지만 사용자의 기존 MCP 서버도 모두 빠지므로 쓰지 않는다(D13).
 
@@ -133,7 +134,7 @@
    | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | `0` | 2분 넘은 호출이 백그라운드 작업으로 넘어가지 않게 한다 |
    | `TERM` | `xterm-256color` | 앱 터미널(xterm.js)이 해석하는 터미널 종류를 알린다. 부모의 값을 덮어쓴다 |
 
-   나머지 환경변수는 앱 프로세스에서 그대로 물려받는다. 같은 이름이 이미 있으면 위 값으로 바꾼다. 단, 위 표에 없는 `CLAUDECODE`와 `CLAUDE_CODE_`로 시작하는 변수는 넘기지 않는다. 앱을 Claude Code 세션 안에서 띄우면(예: 개발 중 `wails3 task dev`) 이 변수들이 물려 들어오고, 그러면 자식 Claude Code가 transcript를 쓰지 않는다(§10).
+   나머지 환경변수는 앱 프로세스에서 그대로 물려받는다. 같은 이름이 이미 있으면 위 값으로 바꾼다. 앱을 Claude Code 세션 안에서 띄우면(예: Claude Code 안에서 `wails3 task dev`) `CLAUDECODE` · `CLAUDE_CODE_*`가 물려 들어가고, 자식 Claude Code가 transcript를 쓰지 않아 대화 화면이 빈다(§10). 메타몽은 이 변수들을 걸러 내지 않는다. Finder에서 연 앱에는 이 변수들이 없다. 개발 중에는 앱을 Claude Code 밖의 터미널에서 띄운다.
 
 5. PTY 출력을 프론트엔드 터미널로 전달한다.
 
@@ -181,7 +182,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `agent:status` | `{"session_id", "status"}`. `status`는 §4.4의 값 | 상태가 바뀔 때 |
 | `input:closed` | `{"surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
 | `chat:messages` | `{"session_id", "replace", "messages"}`. `messages`는 §4.6의 메시지 배열 | transcript에서 새 메시지를 읽었을 때. `replace`가 참이면 그 세션의 대화 화면을 통째로 바꾼다 |
-| `session:changed` | `{"session_id", "dir", "title", "status"}` | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
+| `session:changed` | `{"session_id", "title", "status"}` | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
 
 프론트엔드에서 Go로 보내는 것:
 
@@ -191,7 +192,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `form:cancel` 이벤트 | `{"surface_id", "revision"}` | 대기 중 요청을 `cancelled`로 끝낸다 |
 | `TerminalService.Write(session_id, data string)` | 키 입력(UTF-8 문자열) | 그 세션 PTY에 쓴다 |
 | `TerminalService.Resize(session_id string, cols, rows int)` | 터미널 칸 수 | 그 세션 PTY 크기를 바꾼다. 1–65535 밖이면 오류 |
-| `SessionService.New()` | 없음 | 폴더 선택 창을 띄우고 새 세션을 시작한다. 새 `session_id`를 돌려준다. 취소하면 빈 문자열이다 |
+| `SessionService.New()` | 없음 | 새 세션을 시작하고 새 `session_id`를 돌려준다 |
 | `SessionService.Reopen(session_id)` | 끝난 세션 ID | §4.7 |
 | `SessionService.Close(session_id)` | 세션 ID | 세션을 끝내고(§4.3) 탭을 없앤다 |
 | `SessionService.Send(session_id, text)` | 입력창의 글(UTF-8, 64KiB 이하) | §4.6의 입력 규칙으로 그 세션 PTY에 쓴다 |
@@ -248,8 +249,8 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
 
 - 세션마다 §4.2–4.6을 따로 실행한다. 토큰, 포트, 임시 파일, SurfaceStore, transcript 읽기를 나누지 않는다.
 - 실행 중인 세션이 8개면 `New`와 `Reopen`은 오류를 돌려준다.
-- 탭 제목은 첫 사용자 메시지의 앞 40자다. 메시지가 없으면 작업 폴더 이름이다.
-- `Reopen`은 이번 앱 실행에서 `exited`가 된 세션에만 쓸 수 있다. 같은 탭과 `session_id`, 캔버스를 유지하고 같은 폴더에서 agent를 새로 띄운다. 새 토큰과 새 MCP 서버를 쓴다. 마지막으로 받은 transcript 파일 이름(확장자 뺀 부분)이 UUID 꼴이면 `--resume <그 값>`을 §4.2 명령에 붙인다. 아니면 새 대화로 시작한다.
+- 탭 제목은 첫 사용자 메시지의 앞 40자다. 메시지가 없으면 "새 세션"이다.
+- `Reopen`은 이번 앱 실행에서 `exited`가 된 세션에만 쓸 수 있다. 같은 탭과 `session_id`, 캔버스를 유지하고 `~/.metamong`에서 agent를 새로 띄운다. 새 토큰과 새 MCP 서버를 쓴다. 마지막으로 받은 transcript 파일 이름(확장자 뺀 부분)이 UUID 꼴이면 `--resume <그 값>`을 §4.2 명령에 붙인다. 아니면 새 대화로 시작한다.
 - 앱을 끝내면 모든 세션을 §4.3대로 끝낸다. 세션 목록은 앱 재시작 뒤에 남지 않는다. transcript 파일은 Claude Code의 것이라 메타몽이 지우지 않는다.
 
 ## 5. MCP 도구 계약
@@ -326,7 +327,7 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 - 임시 MCP 설정 파일은 권한 `0600`으로 만들고, 세션 종료 때 삭제한다. 이 파일에는 토큰 값 없이 `${METAMONG_MCP_TOKEN}` 참조만 들어간다. 임시 hook 설정 파일도 같다. 이 파일은 `$METAMONG_MCP_TOKEN` 참조만 담는다.
 - Hook 경로(`/hooks/<event>`)도 MCP와 같은 토큰 검증을 거친다. 요청 본문에서는 `transcript_path`만 꺼내고 로그에 남기지 않는다(§4.4).
 - transcript 경로는 §4.6의 조건을 통과한 것만 연다. 대화 화면에는 글과 도구 이름만 보낸다.
-- `SessionService`는 agent를 띄울 수 있다. 작업 폴더는 네이티브 폴더 선택 창으로만 정하고, 다시 열기는 이번 실행에서 끝난 세션 ID만 받는다. 명령줄과 환경변수는 Go만 만든다.
+- `SessionService`는 agent를 띄울 수 있다. 경로를 받지 않고 작업 폴더는 `~/.metamong`으로 고정이다. 다시 열기는 이번 실행에서 끝난 세션 ID만 받는다. 명령줄과 환경변수는 Go만 만든다.
 - 토큰 환경변수 이름에 Claude Code가 자격 증명으로 취급하는 이름을 쓰지 않는다. 예: `ANTHROPIC_AUTH_TOKEN`. 이런 이름은 원격 `headers`에서 빈 값으로 처리된다.
 - 메타몽 MCP 서버가 사용자의 다른 MCP 서버와 함께 로드되므로, 서버 이름 `metamong`이 기존 설정과 겹치지 않는지 실행 전에 확인한다.
 
@@ -349,6 +350,7 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 - 대화 화면에서 모델 · 권한 모드 고르기. 필요하면 터미널의 `/model` 등을 쓴다
 - 대화 화면의 실시간 글자 스트리밍. transcript에 쓰인 단위로만 보인다
 - 대화 화면에서 권한 확인에 답하기. 터미널에서 답한다
+- 작업 폴더 고르기. 작업 폴더 밖 파일을 읽거나 쓰면 Claude Code가 권한을 묻는다
 - Claude Code 외 agent
 - Linux, Windows
 - 앱 재시작 후 캔버스 이력 보존

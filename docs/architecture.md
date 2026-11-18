@@ -6,7 +6,7 @@
 
 | 경로 | 책임 | 상태 |
 | --- | --- | --- |
-| `main.go` | Wails 앱 조립. 서비스 생성, 바인딩, 창 생성, 이벤트 등록, 폴더 선택 창과 앱 종료 연결. 로직을 두지 않는다 | 있음 |
+| `main.go` | Wails 앱 조립. 서비스 생성, 바인딩, 창 생성, 이벤트 등록, 앱 종료 연결. 로직을 두지 않는다 | 있음 |
 | `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
 | `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |

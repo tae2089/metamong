@@ -1,6 +1,6 @@
 # Metamong
 
-A macOS desktop canvas where an AI coding agent (Claude Code) draws A2UI screens
+A macOS desktop canvas where an AI agent (Claude Code) draws A2UI screens
 and Vega-Lite charts in real time through MCP tools. Built with Go, Wails v3, and Lit.
 
 - Product spec: [`docs/spec.md`](docs/spec.md)
