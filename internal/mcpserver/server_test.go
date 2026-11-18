@@ -255,6 +255,16 @@ func TestHandler_RenderUI_InvalidInputIsToolErrorWithCause(t *testing.T) {
 			cause: "payload is required",
 		},
 		{
+			name:  "vega-lite payload with an external url",
+			args:  map[string]any{"surface_id": "x", "kind": "vega-lite", "payload": map[string]any{"data": map[string]any{"url": "https://example.com/d.csv"}, "mark": "bar"}},
+			cause: "data.url",
+		},
+		{
+			name:  "vega-lite payload that is not an object",
+			args:  map[string]any{"surface_id": "x", "kind": "vega-lite", "payload": []any{map[string]any{"mark": "bar"}}},
+			cause: "object",
+		},
+		{
 			name:  "missing surface_id",
 			args:  map[string]any{"kind": "a2ui", "payload": []any{}},
 			cause: "surface_id",
@@ -273,6 +283,9 @@ func TestHandler_RenderUI_InvalidInputIsToolErrorWithCause(t *testing.T) {
 				t.Errorf("error text = %q, want it to contain %q", text, tc.cause)
 			}
 		})
+	}
+	if got := renderer.rendered(); len(got) != 0 {
+		t.Errorf("rendered = %+v, want nothing stored for rejected input", got)
 	}
 }
 

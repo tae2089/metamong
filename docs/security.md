@@ -30,12 +30,12 @@
 agent payload는 **신뢰하지 않는 입력**이다.
 
 - 크기 제한을 둔다. 요청 본문은 8 MiB(`mcpserver.MaxRequestBodyBytes`)까지다. go-sdk의 `StreamableHTTPOptions.MaxRequestBodyBytes`가 읽는 동안 `http.MaxBytesReader`로 막고, 넘으면 413을 돌려준다.
-- 백엔드는 JSON 문법, `kind`, 필수 필드를 검증한다. 현재 `surface.Surface.Validate`가 이 일을 한다.
+- 백엔드는 JSON 문법, `kind`, 필수 필드를 검증한다. `kind: "vega-lite"`는 payload가 객체인지, 어디에도 `url` 키가 없는지도 본다. 걸리면 agent가 오류 결과를 받는다(spec §5.3). 현재 `surface.Surface.Validate`가 이 일을 한다.
 - 프론트엔드는 payload를 A2UI 렌더러(`@a2ui/lit`)와 vega-embed로만 그린다.
   - `innerHTML`, `unsafeHTML`, `unsafeSVG`, `eval`, `new Function`을 쓰지 않는다.
   - payload 안의 스크립트, 임의 HTML, 외부 URL을 렌더링하지 않는다.
 - Vega-Lite 위험 요소:
-  - `data.url`을 막는다. 데이터는 spec 안의 `values`만 허용한다. 두 곳에서 막는다: 그리기 전 검사가 `url` 키가 있는 spec을 거절하고, vega-embed loader가 모든 `load` · `sanitize`를 거절한다 ([`frontend.md`](frontend.md) §4).
+  - `data.url`을 막는다. 데이터는 spec 안의 `values`만 허용한다. 세 곳에서 막는다: 백엔드 검사(`surface.Surface.Validate`)와 프론트엔드의 그리기 전 검사가 `url` 키가 있는 spec을 거절하고, vega-embed loader가 모든 `load` · `sanitize`를 거절한다 ([`frontend.md`](frontend.md) §4).
   - Vega expression(`signal`, `expr`, `calculate`, `filter`)은 Vega 인터프리터 안에서 평가된다. `vega-interpreter` 기반 CSP 호환 모드를 검토한다 (예정).
   - `href` 채널과 `usermeta`로 링크 · 설정을 주입하지 못하게 한다. `usermeta`는 그리기 전에 지우고, `href` 링크는 loader의 `sanitize`가 거절한다.
 - 잘못된 payload 하나가 캔버스 전체를 깨면 안 된다. 카드 단위로 에러를 격리한다 (spec §8-7).

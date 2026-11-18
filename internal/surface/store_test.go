@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -64,6 +65,12 @@ func TestStore_Upsert_RejectsInvalidSurface(t *testing.T) {
 		{"unknown kind", surface.Surface{ID: "x", Kind: "html", Payload: json.RawMessage(`{}`)}},
 		{"empty payload", surface.Surface{ID: "x", Kind: surface.KindA2UI}},
 		{"payload is not JSON", surface.Surface{ID: "x", Kind: surface.KindA2UI, Payload: json.RawMessage(`{`)}},
+		{"vega-lite payload is an array", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`[{"mark":"bar"}]`)}},
+		{"vega-lite payload is a string", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`"bar"`)}},
+		{"vega-lite payload is null", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`null`)}},
+		{"vega-lite data url", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"data":{"url":"https://example.com/d.csv"},"mark":"bar"}`)}},
+		{"vega-lite url in a layer", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"layer":[{"data":{"url":"d.json"},"mark":"bar"}]}`)}},
+		{"vega-lite url in inline values", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"data":{"values":[{"url":"/home"}]},"mark":"bar"}`)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -179,4 +186,50 @@ func idsOf(list []surface.Surface) []string {
 		ids[i] = s.ID
 	}
 	return ids
+}
+
+func TestSurface_Validate_NamesWhereTheURLIs(t *testing.T) {
+	s := surface.Surface{
+		ID:      "x",
+		Kind:    surface.KindVegaLite,
+		Payload: json.RawMessage(`{"layer":[{"mark":"bar"},{"data":{"url":"d.json"}}]}`),
+	}
+
+	err := s.Validate()
+	if !errors.Is(err, surface.ErrInvalidSurface) {
+		t.Fatalf("Validate() error = %v, want ErrInvalidSurface", err)
+	}
+	if want := "layer[1].data.url"; !strings.Contains(err.Error(), want) {
+		t.Errorf("Validate() error = %q, want it to name %q", err, want)
+	}
+}
+
+func TestSurface_Validate_AcceptsInlineVegaLite(t *testing.T) {
+	s := surface.Surface{
+		ID:      "x",
+		Kind:    surface.KindVegaLite,
+		Payload: json.RawMessage(`{"data":{"values":[{"a":"x","b":1}]},"mark":"bar","encoding":{"x":{"field":"a"}}}`),
+	}
+
+	if err := s.Validate(); err != nil {
+		t.Errorf("Validate() error = %v, want nil", err)
+	}
+}
+
+func TestSurface_Validate_NamesTheSameURLEveryTime(t *testing.T) {
+	s := surface.Surface{
+		ID:      "x",
+		Kind:    surface.KindVegaLite,
+		Payload: json.RawMessage(`{"transform":[{"lookup":"a","from":{"data":{"url":"b.json"}}}],"data":{"url":"a.json"},"mark":"bar"}`),
+	}
+
+	first := s.Validate()
+	if first == nil || !strings.Contains(first.Error(), `"data.url"`) {
+		t.Fatalf("Validate() error = %v, want it to name \"data.url\"", first)
+	}
+	for range 20 {
+		if err := s.Validate(); err.Error() != first.Error() {
+			t.Fatalf("Validate() error = %q, earlier %q", err, first)
+		}
+	}
 }
