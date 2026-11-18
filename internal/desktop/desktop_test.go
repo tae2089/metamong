@@ -967,6 +967,31 @@ func TestController_Form_WithoutPendingRequest(t *testing.T) {
 	if err := e.ctrl.Cancel(desktop.FormCancel{SessionID: id, SurfaceID: "deploy", Revision: 1}); !errors.Is(err, mcpserver.ErrNoPendingInput) {
 		t.Errorf("Cancel() without request error = %v, want ErrNoPendingInput", err)
 	}
+
+	want := desktop.FormRejected{SessionID: id, SurfaceID: "deploy", Revision: 1}
+	var got []desktop.FormRejected
+	for _, ev := range e.emit.events() {
+		if ev.name == desktop.EventFormRejected {
+			r, _ := ev.data.(desktop.FormRejected)
+			got = append(got, r)
+		}
+	}
+	if len(got) != 2 || got[0] != want || got[1] != want {
+		t.Errorf("form:rejected events = %+v, want two of %+v", got, want)
+	}
+}
+
+func TestController_Form_UnknownSessionIsRejected(t *testing.T) {
+	e := newEnv(t, "exec cat")
+
+	err := e.ctrl.Submit(desktop.FormSubmit{SessionID: "missing", SurfaceID: "deploy", Revision: 2})
+	if err == nil {
+		t.Fatal("Submit() for an unknown session error = nil, want error")
+	}
+	ev := e.emit.waitFor(t, "form:rejected", func(ev event) bool { return ev.name == desktop.EventFormRejected })
+	if want := (desktop.FormRejected{SessionID: "missing", SurfaceID: "deploy", Revision: 2}); ev.data != want {
+		t.Errorf("form:rejected = %+v, want %+v", ev.data, want)
+	}
 }
 
 func TestController_Form_EndsRequestInput(t *testing.T) {
@@ -1019,6 +1044,8 @@ func TestController_Form_EndsRequestInput(t *testing.T) {
 			})
 			// The store ends the form before input:closed, so a reload shows it ended.
 			assertEndedForm(t, <-atClose, surface.InputState(tt.wantStatus), form.Revision)
+			// An accepted form action is not also reported as rejected.
+			assertNoRejection(t, e.emit)
 		})
 	}
 }
@@ -1036,6 +1063,15 @@ func surfacesAtInputClosed(e *env, id string) <-chan []surface.Surface {
 		}
 	}
 	return atClose
+}
+
+func assertNoRejection(t *testing.T, e *emitter) {
+	t.Helper()
+	for _, ev := range e.events() {
+		if ev.name == desktop.EventFormRejected {
+			t.Errorf("form:rejected after an accepted form action: %+v", ev.data)
+		}
+	}
 }
 
 func assertEndedForm(t *testing.T, got []surface.Surface, want surface.InputState, rev uint64) {

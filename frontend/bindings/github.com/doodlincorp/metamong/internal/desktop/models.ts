@@ -42,6 +42,16 @@ export interface FormCancel {
 }
 
 /**
+ * FormRejected is the form:rejected payload. It names a form:submit or
+ * form:cancel that ended no request, so the frontend can unlock the form.
+ */
+export interface FormRejected {
+    "session_id": string;
+    "surface_id": string;
+    "revision": number;
+}
+
+/**
  * FormSubmit is the form:submit payload.
  */
 export interface FormSubmit {

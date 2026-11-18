@@ -35,6 +35,7 @@ func main() {
 	application.RegisterEvent[desktop.SessionInfo](desktop.EventSessionChanged)
 	application.RegisterEvent[desktop.FormSubmit](desktop.EventFormSubmit)
 	application.RegisterEvent[desktop.FormCancel](desktop.EventFormCancel)
+	application.RegisterEvent[desktop.FormRejected](desktop.EventFormRejected)
 
 	dir, err := workdir.Default()
 	if err != nil {

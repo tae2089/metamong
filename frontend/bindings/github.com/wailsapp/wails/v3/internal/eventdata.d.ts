@@ -18,6 +18,7 @@ declare module "@wailsio/runtime" {
             "agent:status": desktop$0.AgentStatus;
             "chat:messages": desktop$0.ChatMessages;
             "form:cancel": desktop$0.FormCancel;
+            "form:rejected": desktop$0.FormRejected;
             "form:submit": desktop$0.FormSubmit;
             "input:closed": desktop$0.InputClosed;
             "session:changed": desktop$0.SessionInfo;

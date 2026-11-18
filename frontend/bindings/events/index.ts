@@ -24,6 +24,11 @@ export const ChatMessages = "chat:messages";
 export const FormCancel = "form:cancel";
 
 /**
+ * Name of the custom event "form:rejected".
+ */
+export const FormRejected = "form:rejected";
+
+/**
  * Name of the custom event "form:submit".
  */
 export const FormSubmit = "form:submit";

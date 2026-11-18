@@ -12,6 +12,7 @@ export type {
     AgentStatus,
     ChatMessages,
     FormCancel,
+    FormRejected,
     FormSubmit,
     InputClosed,
     SessionInfo,

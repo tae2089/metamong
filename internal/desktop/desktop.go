@@ -48,6 +48,8 @@ const (
 	EventFormSubmit = "form:submit"
 	// EventFormCancel carries FormCancel from the frontend.
 	EventFormCancel = "form:cancel"
+	// EventFormRejected carries FormRejected to the frontend.
+	EventFormRejected = "form:rejected"
 )
 
 // Session statuses that only the desktop reports, next to the agent
@@ -171,6 +173,14 @@ type FormCancel struct {
 	Revision  uint64 `json:"revision"`
 }
 
+// FormRejected is the form:rejected payload. It names a form:submit or
+// form:cancel that ended no request, so the frontend can unlock the form.
+type FormRejected struct {
+	SessionID string `json:"session_id"`
+	SurfaceID string `json:"surface_id"`
+	Revision  uint64 `json:"revision"`
+}
+
 // Config holds what NewController needs.
 type Config struct {
 	Launcher session.AgentLauncher
@@ -276,7 +286,16 @@ func (c *Controller) Store(sessionID string) (*surface.Store, error) {
 }
 
 // Submit ends the pending request_input call for the form as submitted.
+// When it ends no request, it sends form:rejected and returns the error.
 func (c *Controller) Submit(f FormSubmit) error {
+	err := c.submit(f)
+	if err != nil {
+		c.reject(f.SessionID, f.SurfaceID, f.Revision)
+	}
+	return err
+}
+
+func (c *Controller) submit(f FormSubmit) error {
 	in, err := c.inputs(f.SessionID)
 	if err != nil {
 		return err
@@ -285,12 +304,26 @@ func (c *Controller) Submit(f FormSubmit) error {
 }
 
 // Cancel ends the pending request_input call for the form as cancelled.
+// When it ends no request, it sends form:rejected and returns the error.
 func (c *Controller) Cancel(f FormCancel) error {
+	err := c.cancel(f)
+	if err != nil {
+		c.reject(f.SessionID, f.SurfaceID, f.Revision)
+	}
+	return err
+}
+
+func (c *Controller) cancel(f FormCancel) error {
 	in, err := c.inputs(f.SessionID)
 	if err != nil {
 		return err
 	}
 	return in.Cancel(f.SurfaceID, f.Revision)
+}
+
+// reject tells the frontend that a form action ended no request.
+func (c *Controller) reject(sessionID, surfaceID string, revision uint64) {
+	c.emit.Emit(EventFormRejected, FormRejected{SessionID: sessionID, SurfaceID: surfaceID, Revision: revision})
 }
 
 func (c *Controller) inputs(sessionID string) (*mcpserver.Inputs, error) {

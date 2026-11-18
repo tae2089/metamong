@@ -185,6 +185,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `terminal:output` | `{"session_id", "data"}`. `data`는 PTY 출력 묶음의 base64 | 출력 묶음마다(§4.1) |
 | `agent:status` | `{"session_id", "status"}`. `status`는 §4.4의 값 | 상태가 바뀔 때 |
 | `input:closed` | `{"session_id", "surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). SurfaceStore의 `input`을 바꾼 뒤 보낸다. 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
+| `form:rejected` | `{"session_id", "surface_id", "revision"}`. 받은 `form:submit` · `form:cancel`의 값 그대로 | 백엔드가 `form:submit` · `form:cancel`을 받아들이지 않았을 때(아래). 프론트엔드는 그 폼이 아직 `waiting`이면 잠금을 풀고 알린다 |
 | `chat:messages` | `{"session_id", "replace", "messages"}`. `messages`는 §4.6의 메시지 배열 | transcript에서 새 메시지를 읽었을 때. `replace`가 참이면 그 세션의 대화 화면을 통째로 바꾼다 |
 | `session:changed` | `{"session_id", "title", "status", "warnings"}`. `status`는 §4.4의 값이고, agent를 띄운 뒤 첫 상태가 오기 전에는 `idle`이다. `warnings`는 세션 시작이나 다시 열기 때 찾은 설정 파일의 `~/.metamong` 기준 상대 경로 배열이다. 없으면 빈 배열이다(§4.2) | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
 
@@ -203,7 +204,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.List()` | 없음 | 열린 세션 목록(`session:changed` payload 배열) |
 | `SessionService.Messages(session_id)` | 세션 ID | 그 세션 대화 화면의 지금 메시지 배열(§4.6). 모르는 세션이면 오류 |
 
-- `form:submit` · `form:cancel`의 `session_id` · `surface_id` · `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼) 무시하고 로그만 남긴다. 프론트엔드는 결과를 `input:closed`로 안다.
+- `form:submit` · `form:cancel`의 `session_id` · `surface_id` · `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼, 또는 폼을 그린 뒤 대기가 아직 등록되기 전) 요청을 끝내지 않고 로그를 남긴 뒤 같은 세 값으로 `form:rejected`를 보낸다. 받아들이면 프론트엔드는 결과를 `input:closed`로 안다. payload를 디코드하지 못하면 어느 폼인지 모르므로 로그만 남긴다.
 - 모르는 `session_id`나 이미 끝난 세션에 쓰면 `Write`와 `Send`는 오류를 돌려주고 아무것도 하지 않는다. `Resize`는 시작 중인 세션이면 크기를 기억했다가 첫 크기로 쓴다.
 - 바인딩 서비스는 `canvas.Service`(읽기 전용, 세션별 조회), `TerminalService`, `SessionService` 셋이다. 어떤 메서드도 경로 · 명령줄 인자 · 환경변수를 WebView에서 받지 않는다(§6).
 
