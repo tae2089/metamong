@@ -40,7 +40,7 @@ frontend/src/
 - `revision`은 `Store`가 쓰기마다 올리는 번호다. 동시 렌더의 이벤트와 초기 목록은 순서가 뒤바뀔 수 있다. 그래서 카드는 `revision`이 더 클 때만 바꾼다.
 - 초기 목록 로드가 실패하면 빈 상태가 아니라 오류 문구를 보인다. 이벤트는 계속 받는다.
 - 이벤트 이름 문자열은 Go 상수 `canvas.EventSurfaceChanged`와 같아야 한다.
-- 나머지 앱 이벤트(`terminal:output`, `agent:status`, `input:closed`, `form:submit`, `form:cancel`)의 이름과 payload는 spec §4.5가 기준이다. Go 상수는 `internal/desktop`의 `Event*`다.
+- 나머지 앱 이벤트(`terminal:output`, `agent:status`, `input:closed`, `form:submit`, `form:cancel`, `form:rejected`)의 이름과 payload는 spec §4.5가 기준이다. Go 상수는 `internal/desktop`의 `Event*`다.
 - 초기 로드와 이벤트가 겹쳐도 결과가 같아야 한다. 같은 surface를 두 번 적용해도 카드가 하나다.
 
 ## 3. A2UI
@@ -53,7 +53,7 @@ frontend/src/
 - `@a2ui/lit`의 `<a2ui-surface>`로 그린다. 이 요소는 light DOM에 그리므로 카드의 shadow DOM 안에 들어간다.
 - `MessageProcessor`의 action 리스너가 A2UI 버튼의 `action`(`event`)을 받는다. `metamong-a2ui-surface`는 이를 `metamong-action` 이벤트(`{name, context}`)로 올린다. `context`는 데이터 바인딩(`{"@path": ...}`)이 풀린 값이다. `functionCall` action은 로컬에서 실행되고 이벤트가 되지 않는다.
 - 폼 입력 상태는 카드의 `surface.input`이 기준이다(spec §5.2). `input`이 없는 카드(`render_ui`)는 action을 보내지 않는다.
-  - `waiting`: 카드 머리에 "취소" 버튼을 둔다. `metamong-action`이 오면 `form:submit`(`values` = `context`), "취소"를 누르면 `form:cancel`을 보낸다. 둘 다 그 카드의 `session_id` · `surface_id` · `revision`을 싣는다. 보내는 동안과 보낸 뒤에는 폼을 잠근다. 보내기가 실패하면 잠금을 풀고 카드에 `role="alert"`로 알린다.
+  - `waiting`: 카드 머리에 "취소" 버튼을 둔다. `metamong-action`이 오면 `form:submit`(`values` = `context`), "취소"를 누르면 `form:cancel`을 보낸다. 둘 다 그 카드의 `session_id` · `surface_id` · `revision`을 싣는다. 보내는 동안과 보낸 뒤에는 폼을 잠근다. 보내기가 실패하거나, 보내는 중 같은 `session_id` · `surface_id` · `revision`의 `form:rejected`가 오면 잠금을 풀고 카드에 `role="alert"`로 알린다.
   - `submitted` · `cancelled` · `timeout`: 폼을 잠그고 결과(제출됨 · 취소됨 · 시간 초과)를 보인다. "취소" 버튼은 없다.
   - 잠금은 `<a2ui-surface>`에 `inert`를 걸고, 잠긴 동안 온 action은 버린다.
 - 캔버스는 `input:closed`를 surface id별로 기억한다. 같은 `revision`의 `waiting` 폼에만 적용한다. 그래서 `input:closed`가 폼보다 먼저 와도 끝난 상태가 이긴다. 같은 `revision`의 두 복사본은 끝난 쪽을 남긴다.

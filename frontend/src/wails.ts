@@ -11,6 +11,7 @@ import {
 import {
   ChatMessages,
   FormCancel,
+  FormRejected,
   FormSubmit,
   InputClosed,
   SessionChanged,
@@ -160,6 +161,15 @@ export async function cancelForm(
   revision: number,
 ): Promise<void> {
   await Events.Emit(FormCancel, { session_id: sessionId, surface_id: surfaceId, revision });
+}
+
+/** Subscribes to form:rejected of every session. */
+export function onFormRejected(
+  cb: (sessionId: string, surfaceId: string, revision: number) => void,
+): () => void {
+  return Events.On(FormRejected, (ev) =>
+    cb(ev.data.session_id, ev.data.surface_id, ev.data.revision),
+  );
 }
 
 /** Subscribes to chat:messages of every session. */

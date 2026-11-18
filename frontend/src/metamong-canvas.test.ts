@@ -25,6 +25,7 @@ vi.mock("./wails", () => ({
     fake.cancels.push(args);
     return Promise.resolve();
   },
+  onFormRejected: () => () => {},
 }));
 
 import "./metamong-canvas";

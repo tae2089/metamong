@@ -22,7 +22,7 @@
   - `Surfaces()` 응답을 제공한다.
   - 테스트에서 `surface:changed` 이벤트를 발행할 수 있게 한다: `window.__metamong.surface(sessionId, surface)`. 이 surface는 다음 `Surfaces()` 응답에도 들어간다.
   - 프론트엔드가 보낸 이벤트(폼 제출 · 취소, 터미널 입력)를 `window.__metamong.calls`에 기록한다.
-  - 폼 제출 · 취소와 `window.__metamong.inputClosed(...)`는 Go 저장소처럼 같은 `revision`의 `waiting` 폼만 끝내고 `input:closed`를 보낸다.
+  - 폼 제출 · 취소와 `window.__metamong.inputClosed(...)`는 Go 저장소처럼 같은 `revision`의 `waiting` 폼만 끝내고 `input:closed`를 보낸다. 맞지 않으면 `form:rejected`를 보낸다. `window.__metamong.rejectForms(true)`를 부르면 그 뒤 제출 · 취소를 모두 거절한다.
 - Playwright(`frontend/playwright.config.ts`)는 이 모드의 dev 서버를 띄우고, 이벤트를 넣은 뒤 화면과 기록을 검사한다. 브라우저는 WKWebView와 같은 엔진인 WebKit이다. 처음 한 번 `npx --prefix frontend playwright install webkit`이 필요하다.
 - 대역은 Go 쪽 계약(이벤트 이름, `surface.Surface` JSON 모양)을 따른다. 계약이 바뀌면 대역도 같은 커밋에서 바꾼다.
 

@@ -35,12 +35,15 @@ type Calls = {
 
 /** When set, writeTerminal rejects with this message. */
 let writeFailure = "";
+/** When set, every form submit and cancel is rejected. */
+let rejectAll = false;
 
 const sessionListeners = new Set<(s: SessionInfo) => void>();
 const surfaceListeners = new Set<(sessionId: string, s: Surface) => void>();
 const chatListeners = new Set<(sessionId: string, b: ChatBatch) => void>();
 const outputListeners = new Set<(sessionId: string, data: string) => void>();
 const closeListeners = new Set<(sessionId: string, c: InputClose) => void>();
+const rejectListeners = new Set<(sessionId: string, surfaceId: string, revision: number) => void>();
 const sessions: SessionInfo[] = [];
 const surfaces = new Map<string, Surface[]>();
 /** The conversation view per session, kept with the same batch rules as Go. */
@@ -60,15 +63,29 @@ const calls: Calls = {
 
 /**
  * Ends a waiting form like the Go store: only the same revision changes, the
- * stored input changes first, then input:closed goes out.
+ * stored input changes first, then input:closed goes out. Returns whether a
+ * form ended.
  */
-function closeInput(sessionId: string, surfaceId: string, revision: number, status: InputEnd) {
+function closeInput(
+  sessionId: string,
+  surfaceId: string,
+  revision: number,
+  status: InputEnd,
+): boolean {
   const list = surfaces.get(sessionId) ?? [];
   const i = list.findIndex((x) => x.id === surfaceId);
-  if (i === -1 || list[i].revision !== revision || list[i].input !== "waiting") return;
+  if (i === -1 || list[i].revision !== revision || list[i].input !== "waiting") return false;
   // Go hands out copies; never change an object the UI already holds.
   list[i] = { ...list[i], input: status };
   closeListeners.forEach((cb) => cb(sessionId, { surface_id: surfaceId, revision, status }));
+  return true;
+}
+
+/** Ends a form from a form action like Go, or sends form:rejected. */
+function endFromForm(sessionId: string, surfaceId: string, revision: number, status: InputEnd) {
+  if (!rejectAll && closeInput(sessionId, surfaceId, revision, status)) return;
+  // Go emits form:rejected on its own goroutine, after the frontend emit returns.
+  setTimeout(() => rejectListeners.forEach((cb) => cb(sessionId, surfaceId, revision)), 0);
 }
 
 function changed(s: SessionInfo) {
@@ -99,6 +116,8 @@ declare global {
       failWrites(message: string): void;
       /** Ends a waiting form, as a timeout or a closed session does. */
       inputClosed(sessionId: string, surfaceId: string, revision: number, status: InputEnd): void;
+      /** While on, every form submit and cancel gets form:rejected. */
+      rejectForms(on: boolean): void;
     };
   }
 }
@@ -132,7 +151,12 @@ window.__metamong = {
   failWrites: (message) => {
     writeFailure = message;
   },
-  inputClosed: closeInput,
+  inputClosed: (sessionId, surfaceId, revision, status) => {
+    closeInput(sessionId, surfaceId, revision, status);
+  },
+  rejectForms: (on) => {
+    rejectAll = on;
+  },
 };
 
 export async function listSessions(): Promise<SessionInfo[]> {
@@ -189,7 +213,7 @@ export async function submitForm(
   values: Record<string, unknown>,
 ): Promise<void> {
   calls.submits.push({ sessionId, surfaceId, revision, values });
-  closeInput(sessionId, surfaceId, revision, "submitted");
+  endFromForm(sessionId, surfaceId, revision, "submitted");
 }
 
 export async function cancelForm(
@@ -198,7 +222,14 @@ export async function cancelForm(
   revision: number,
 ): Promise<void> {
   calls.cancels.push({ sessionId, surfaceId, revision });
-  closeInput(sessionId, surfaceId, revision, "cancelled");
+  endFromForm(sessionId, surfaceId, revision, "cancelled");
+}
+
+export function onFormRejected(
+  cb: (sessionId: string, surfaceId: string, revision: number) => void,
+): () => void {
+  rejectListeners.add(cb);
+  return () => rejectListeners.delete(cb);
 }
 
 export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): () => void {

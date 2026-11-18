@@ -95,3 +95,17 @@ test("a form that timed out is read-only and sends nothing", async ({ page }) =>
   await card(page).getByRole("button", { name: "Deploy now" }).click({ force: true });
   expect(await page.evaluate(() => window.__metamong.calls.submits)).toEqual([]);
 });
+
+test("a rejected submit unlocks the form so it can be sent again", async ({ page }) => {
+  await drawForm(page);
+  await page.evaluate(() => window.__metamong.rejectForms(true));
+
+  await card(page).locator("input").fill("api");
+  await card(page).getByRole("button", { name: "Deploy now" }).click();
+
+  await expect(card(page).getByRole("alert")).toContainText("받아들여지지 않았습니다");
+  await page.evaluate(() => window.__metamong.rejectForms(false));
+  await card(page).getByRole("button", { name: "Deploy now" }).click();
+  await expect(card(page)).toContainText("제출됨");
+  expect(await page.evaluate(() => window.__metamong.calls.submits)).toHaveLength(2);
+});

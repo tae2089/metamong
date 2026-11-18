@@ -5,6 +5,7 @@ const fake = vi.hoisted(() => ({
   submits: [] as unknown[][],
   cancels: [] as unknown[][],
   fail: false,
+  rejected: new Set<(sessionId: string, surfaceId: string, revision: number) => void>(),
 }));
 
 vi.mock("./wails", () => ({
@@ -15,6 +16,10 @@ vi.mock("./wails", () => ({
   cancelForm: (...args: unknown[]) => {
     fake.cancels.push(args);
     return fake.fail ? Promise.reject(new Error("emit failed")) : Promise.resolve();
+  },
+  onFormRejected: (cb: (sessionId: string, surfaceId: string, revision: number) => void) => {
+    fake.rejected.add(cb);
+    return () => fake.rejected.delete(cb);
   },
 }));
 
@@ -96,6 +101,15 @@ function statusText(el: MetamongSurfaceCard): string {
   return el.shadowRoot?.querySelector(".input-status")?.textContent?.trim() ?? "";
 }
 
+async function reject(sessionId: string, surfaceId: string, revision: number) {
+  for (const cb of fake.rejected) cb(sessionId, surfaceId, revision);
+  await settle();
+}
+
+function alertText(el: MetamongSurfaceCard): string {
+  return el.shadowRoot?.querySelector('[role="alert"]')?.textContent ?? "";
+}
+
 function isLocked(el: MetamongSurfaceCard): boolean {
   return el.shadowRoot?.querySelector("metamong-a2ui-surface")?.locked ?? false;
 }
@@ -173,6 +187,63 @@ describe("metamong-surface-card form", () => {
       "보내지 못했습니다",
     );
     expect(isLocked(el)).toBe(false);
+  });
+
+  it("unlocks and shows an error when the backend rejects the submit", async () => {
+    const el = await mount(form("waiting"));
+    await typeAndSend(el, "api");
+
+    await reject(session, "deploy", 3);
+
+    expect(alertText(el)).toContain("받아들여지지 않았습니다");
+    expect(isLocked(el)).toBe(false);
+    await typeAndSend(el, "api");
+    expect(fake.submits).toHaveLength(2);
+  });
+
+  it("unlocks the cancel button when the backend rejects the cancel", async () => {
+    const el = await mount(form("waiting"));
+    cancelButton(el)?.click();
+    await settle();
+
+    await reject(session, "deploy", 3);
+
+    expect(alertText(el)).toContain("받아들여지지 않았습니다");
+    expect(cancelButton(el)?.disabled).toBe(false);
+  });
+
+  it.each([
+    ["another session", "s2", "deploy", 3],
+    ["another surface", session, "other", 3],
+    ["another revision", session, "deploy", 2],
+  ] as const)("ignores a rejection of %s", async (_, sessionId, surfaceId, revision) => {
+    const el = await mount(form("waiting"));
+    await typeAndSend(el, "api");
+
+    await reject(sessionId, surfaceId, revision);
+
+    expect(alertText(el)).toBe("");
+    expect(isLocked(el)).toBe(true);
+  });
+
+  it("keeps an ended form read-only after a late rejection", async () => {
+    const el = await mount(form("waiting"));
+    await typeAndSend(el, "api");
+    el.surface = { ...form("waiting"), input: "submitted" };
+    await settle();
+
+    await reject(session, "deploy", 3);
+
+    expect(alertText(el)).toBe("");
+    expect(isLocked(el)).toBe(true);
+  });
+
+  it("stops listening for rejections when removed", async () => {
+    const el = await mount(form("waiting"));
+
+    el.remove();
+
+    expect(fake.rejected.size).toBe(0);
   });
 
   it("takes a new revision of the same form as a new request", async () => {

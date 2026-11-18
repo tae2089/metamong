@@ -2,7 +2,7 @@ import { LitElement, css, html, type PropertyValues } from "lit";
 import "./metamong-a2ui-surface";
 import type { SurfaceAction } from "./metamong-a2ui-surface";
 import "./metamong-vega-chart";
-import { cancelForm, submitForm, type InputEnd, type Surface } from "./wails";
+import { cancelForm, onFormRejected, submitForm, type InputEnd, type Surface } from "./wails";
 
 const ENDED_LABEL: Record<InputEnd, string> = {
   submitted: "제출됨",
@@ -14,7 +14,8 @@ const ENDED_LABEL: Record<InputEnd, string> = {
  * One canvas card. Renders the payload by kind. A request_input form takes
  * input only while its input state is waiting (spec §5.2): a button action
  * sends form:submit, the cancel button sends form:cancel, and an ended form
- * is read-only with its result shown.
+ * is read-only with its result shown. A form:rejected for the form being
+ * sent unlocks it again.
  */
 export class MetamongSurfaceCard extends LitElement {
   static override properties = {
@@ -30,6 +31,7 @@ export class MetamongSurfaceCard extends LitElement {
   /** A submit or cancel of the current revision is on its way. */
   declare sending: boolean;
   declare sendError: string;
+  private unsubscribeRejected?: () => void;
 
   static override styles = css`
     :host {
@@ -66,6 +68,23 @@ export class MetamongSurfaceCard extends LitElement {
     this.sessionId = "";
     this.sending = false;
     this.sendError = "";
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.unsubscribeRejected = onFormRejected((sessionId, surfaceId, revision) => {
+      if (sessionId !== this.sessionId || surfaceId !== this.surface.id) return;
+      if (revision !== this.surface.revision || this.surface.input !== "waiting") return;
+      if (!this.sending) return;
+      this.sending = false;
+      this.sendError = "폼이 받아들여지지 않았습니다. 다시 보내 주세요.";
+    });
+  }
+
+  override disconnectedCallback() {
+    this.unsubscribeRejected?.();
+    this.unsubscribeRejected = undefined;
+    super.disconnectedCallback();
   }
 
   protected override willUpdate(changed: PropertyValues<this>) {
