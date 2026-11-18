@@ -50,12 +50,13 @@ func NewRenderer(store *surface.Store, emitter Emitter) *Renderer {
 	return &Renderer{store: store, emitter: emitter}
 }
 
-// Render stores s and emits the stored copy as EventSurfaceChanged.
-func (r *Renderer) Render(s surface.Surface) (surface.Status, error) {
+// Render stores s, emits the stored copy as EventSurfaceChanged, and returns
+// that copy with its assigned revision.
+func (r *Renderer) Render(s surface.Surface) (surface.Surface, surface.Status, error) {
 	stored, status, err := r.store.Upsert(s)
 	if err != nil {
-		return "", fmt.Errorf("render surface: %w", err)
+		return surface.Surface{}, "", fmt.Errorf("render surface: %w", err)
 	}
 	r.emitter.Emit(EventSurfaceChanged, stored)
-	return status, nil
+	return stored, status, nil
 }

@@ -31,9 +31,10 @@ var ErrEmptyToken = errors.New("mcp token is empty")
 // ErrNilRenderer is returned by NewHandler when the renderer is nil.
 var ErrNilRenderer = errors.New("mcp renderer is nil")
 
-// Renderer applies a render request to the canvas.
+// Renderer applies a render request to the canvas and returns the stored
+// surface with its assigned revision.
 type Renderer interface {
-	Render(s surface.Surface) (surface.Status, error)
+	Render(s surface.Surface) (surface.Surface, surface.Status, error)
 }
 
 // NewHandler returns an HTTP handler that serves the MCP tools to clients
@@ -104,7 +105,7 @@ func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
 			}
 			payload = b
 		}
-		status, err := r.Render(surface.Surface{
+		_, status, err := r.Render(surface.Surface{
 			ID:      in.SurfaceID,
 			Kind:    surface.Kind(in.Kind),
 			Title:   in.Title,

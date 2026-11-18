@@ -27,26 +27,27 @@ type fakeRenderer struct {
 	stat surface.Status
 }
 
-func (f *fakeRenderer) Render(s surface.Surface) (surface.Status, error) {
+func (f *fakeRenderer) Render(s surface.Surface) (surface.Surface, surface.Status, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, s)
 	if f.err != nil {
-		return "", f.err
+		return surface.Surface{}, "", f.err
 	}
+	s.Revision = uint64(len(f.got))
 	if f.stat == "" {
-		return surface.StatusCreated, nil
+		return s, surface.StatusCreated, nil
 	}
-	return f.stat, nil
+	return s, f.stat, nil
 }
 
 // validatingRenderer rejects surfaces the way the real store does and
 // records what reached it.
 type validatingRenderer struct{ fakeRenderer }
 
-func (v *validatingRenderer) Render(s surface.Surface) (surface.Status, error) {
+func (v *validatingRenderer) Render(s surface.Surface) (surface.Surface, surface.Status, error) {
 	if err := s.Validate(); err != nil {
-		return "", fmt.Errorf("render surface: %w", err)
+		return surface.Surface{}, "", fmt.Errorf("render surface: %w", err)
 	}
 	return v.fakeRenderer.Render(s)
 }

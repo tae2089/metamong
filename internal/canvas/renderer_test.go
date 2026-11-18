@@ -27,7 +27,7 @@ func TestRenderer_Render_StoresAndNotifiesFrontend(t *testing.T) {
 	renderer := canvas.NewRenderer(store, emitter)
 	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{}`)}
 
-	status, err := renderer.Render(s)
+	_, status, err := renderer.Render(s)
 	if err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
@@ -49,7 +49,7 @@ func TestRenderer_Render_InvalidSurfaceIsNotEmitted(t *testing.T) {
 	emitter := &fakeEmitter{}
 	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
 
-	_, err := renderer.Render(surface.Surface{Kind: surface.KindA2UI})
+	_, _, err := renderer.Render(surface.Surface{Kind: surface.KindA2UI})
 	if !errors.Is(err, surface.ErrInvalidSurface) {
 		t.Errorf("Render() error = %v, want ErrInvalidSurface", err)
 	}
@@ -62,12 +62,12 @@ func TestRenderer_Render_SameIDEmitsNewerRevision(t *testing.T) {
 	emitter := &fakeEmitter{}
 	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
 	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Title: "v1", Payload: json.RawMessage(`{}`)}
-	if _, err := renderer.Render(s); err != nil {
+	if _, _, err := renderer.Render(s); err != nil {
 		t.Fatalf("Render(v1) error = %v", err)
 	}
 	s.Title = "v2"
 
-	status, err := renderer.Render(s)
+	_, status, err := renderer.Render(s)
 	if err != nil {
 		t.Fatalf("Render(v2) error = %v", err)
 	}
@@ -88,7 +88,7 @@ func TestRenderer_Render_EventDoesNotShareCallerPayload(t *testing.T) {
 	emitter := &fakeEmitter{}
 	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
 	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"n":1}`)}
-	if _, err := renderer.Render(s); err != nil {
+	if _, _, err := renderer.Render(s); err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
 
@@ -96,5 +96,32 @@ func TestRenderer_Render_EventDoesNotShareCallerPayload(t *testing.T) {
 
 	if got := string(emitter.events[0].data.(surface.Surface).Payload); got != `{"n":1}` {
 		t.Errorf("event Payload = %s, want {\"n\":1}", got)
+	}
+}
+
+func TestRenderer_Render_ReturnsEmittedRevision(t *testing.T) {
+	emitter := &fakeEmitter{}
+	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
+	s := surface.Surface{ID: "form", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)}
+
+	first, _, err := renderer.Render(s)
+	if err != nil {
+		t.Fatalf("Render(first) error = %v", err)
+	}
+	second, _, err := renderer.Render(s)
+	if err != nil {
+		t.Fatalf("Render(second) error = %v", err)
+	}
+
+	if len(emitter.events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(emitter.events))
+	}
+	for i, got := range []surface.Surface{first, second} {
+		if want := emitter.events[i].data.(surface.Surface).Revision; got.Revision != want || got.ID != "form" {
+			t.Errorf("Render() #%d = {ID:%q Revision:%d}, want {ID:form Revision:%d}", i+1, got.ID, got.Revision, want)
+		}
+	}
+	if second.Revision <= first.Revision {
+		t.Errorf("second Revision = %d, want > %d", second.Revision, first.Revision)
 	}
 }
