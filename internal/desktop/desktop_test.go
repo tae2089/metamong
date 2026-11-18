@@ -768,10 +768,12 @@ func TestSessions_Messages_KeepsTheCurrentConversation(t *testing.T) {
 			if slices.Equal(got, want) {
 				return
 			}
-			if time.Now().After(deadline) {
+			// chat updates the view before it emits, so wait for the next event.
+			select {
+			case <-e.emit.more:
+			case <-time.After(time.Until(deadline)):
 				t.Fatalf("Messages IDs = %v, want %v", got, want)
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 	}
 	waitMessages("u1:0", "a1:0")
