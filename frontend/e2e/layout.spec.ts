@@ -82,6 +82,16 @@ test("the panel button collapses the agent panel and the canvas takes its room",
   await expect(panel).toBeVisible();
 });
 
+test("Cmd+L collapses and expands the agent panel", async ({ page }) => {
+  await open(page, []);
+  const panel = page.getByRole("complementary", { name: "에이전트 패널" });
+
+  await page.keyboard.press("Meta+KeyL");
+  await expect(panel).toBeHidden();
+  await page.keyboard.press("Meta+KeyL");
+  await expect(panel).toBeVisible();
+});
+
 test("dragging the panel edge resizes the agent panel", async ({ page }) => {
   await open(page, []);
   const panel = page.getByRole("complementary", { name: "에이전트 패널" });

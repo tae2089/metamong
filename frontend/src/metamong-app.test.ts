@@ -397,19 +397,34 @@ describe("metamong-app", () => {
     expect(sidebarShown(el)).toBe(true);
   });
 
-  it("ignores B with Ctrl, Shift or Alt", async () => {
+  it("collapses and expands the agent panel with Cmd+L, even from a text box", async () => {
+    const el = await mount();
+    const toggle = button(el.shadowRoot, "에이전트 패널");
+    const input = document.createElement("textarea");
+    document.body.append(input);
+    try {
+      await cmd(el, "KeyL", "ㅣ", input);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(sidebarShown(el)).toBe(true);
+      await cmd(el, "KeyL", "l");
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      input.remove();
+    }
+  });
+
+  it.each(["KeyB", "KeyL"])("ignores %s with Ctrl, Shift or Alt", async (code) => {
     const el = await mount();
     for (const mods of [
       { ctrlKey: true },
       { metaKey: true, shiftKey: true },
       { metaKey: true, altKey: true },
     ]) {
-      document.body.dispatchEvent(
-        new KeyboardEvent("keydown", { code: "KeyB", key: "b", bubbles: true, ...mods }),
-      );
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true, ...mods }));
     }
     await el.updateComplete;
     expect(sidebarShown(el)).toBe(true);
+    expect(button(el.shadowRoot, "에이전트 패널").getAttribute("aria-expanded")).toBe("true");
   });
 
   it("keeps Cmd+B from reaching the focused element", async () => {

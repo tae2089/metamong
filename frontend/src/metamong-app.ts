@@ -375,13 +375,16 @@ export class MetamongApp extends LitElement {
     if (!onButton(ev)) toggleWindowZoom();
   }
 
-  /** Cmd+B toggles the sidebar. The key position (code) is checked, not the
-   *  character, so it also works with a Korean input source. */
+  /** Cmd+B toggles the sidebar and Cmd+L the agent panel. The key position
+   *  (code) is checked, not the character, so they also work with a Korean
+   *  input source. */
   private onShortcut = (ev: KeyboardEvent) => {
-    if (ev.code !== "KeyB" || !ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+    if (!ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+    if (ev.code !== "KeyB" && ev.code !== "KeyL") return;
     ev.preventDefault();
     ev.stopPropagation();
-    this.toggleSidebar();
+    if (ev.code === "KeyB") this.toggleSidebar();
+    else this.togglePanel();
   };
 
   private toggleSidebar() {
