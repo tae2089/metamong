@@ -11,7 +11,7 @@
 | 프로세스 수명 | 가짜 agent 명령으로 세션 시작 · 종료. 자식 프로세스 · 임시 파일 · 고루틴 정리 | `testing`, 가짜 실행 파일 (`sleep`, 테스트 바이너리) | `wails3 task test:go` | 매 변경, `verify` (예정) |
 | Lit 컴포넌트 | 카드 추가 · 갱신 · 순서, 에러 격리, 폼 읽기 전용 | Vitest + happy-dom, `wails.ts` mock | `wails3 task test:fe` | 매 변경, `verify` |
 | E2E | 실제 브라우저에서 화면 흐름. 차트가 실제로 그려지고, 폼 제출 이벤트가 나가고, 터미널이 출력을 보여 준다 | Playwright + 가짜 Wails 런타임 | `wails3 task test:e2e` | 프론트엔드 흐름 변경 시, PR 전 |
-| 실제 agent | 실제 `claude`가 MCP 설정을 읽고 도구를 호출하는지 | 앱 + 실제 Claude Code | `wails3 task verify:live` | 선택. 릴리스 전, spike 확인 |
+| 실제 agent | 실제 `claude`가 MCP 설정을 읽고 도구를 호출하는지 | 앱 + 실제 Claude Code (PTY 안 대화형. `-p` · `--print` 금지, spec D15) | `wails3 task verify:live` | 선택. 릴리스 전, spike 확인 |
 
 `wails3 task verify` = lint + `test:go` + `test:fe` + `.claude/scripts/validate-harness.sh`. E2E와 live는 포함하지 않는다.
 

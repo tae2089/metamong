@@ -34,6 +34,7 @@
 | D12 | MCP 라이브러리 | `github.com/modelcontextprotocol/go-sdk` v1.x | 공식 SDK다. Streamable HTTP handler와 bearer 토큰 middleware를 제공한다 |
 | D13 | 기존 MCP 서버 | `--strict-mcp-config`를 쓰지 않는다. 메타몽 서버를 사용자의 기존 MCP 서버에 추가한다 | 사용자가 평소 쓰던 agent 환경을 그대로 유지한다 |
 | D14 | 토큰 전달 | 설정 파일에는 `${METAMONG_MCP_TOKEN}`만 적고, 실제 값은 하위 프로세스 환경변수로 넘긴다 | 토큰이 디스크에 남지 않는다 |
+| D15 | 실행 모드 | Claude Code는 항상 PTY 안에서 대화형으로 실행한다. `-p` · `--print` 같은 헤드리스(비대화형) 모드는 코드 · 테스트 · `verify:live` 어디에서도 쓰지 않는다 | 헤드리스 모드는 사용할 수 없다. 사용자가 터미널에서 agent와 직접 대화하는 것이 제품의 전제다 |
 
 ## 4. 아키텍처
 
@@ -110,6 +111,9 @@
    | `METAMONG_MCP_TOKEN` | 세션 토큰 | 설정 파일의 `${...}` 확장에 쓴다 |
    | `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | `0` | `request_input` 대기 중 idle timeout(HTTP 기본 5분)으로 호출이 끊기지 않게 한다 |
    | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | `0` | 2분 넘은 호출이 백그라운드 작업으로 넘어가지 않게 한다 |
+   | `TERM` | `xterm-256color` | 앱 터미널(xterm.js)이 해석하는 터미널 종류를 알린다. 부모의 값을 덮어쓴다 |
+
+   나머지 환경변수는 앱 프로세스에서 그대로 물려받는다. 같은 이름이 이미 있으면 위 값으로 바꾼다.
 
 5. PTY 출력을 프론트엔드 터미널로 전달한다.
 
