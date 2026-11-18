@@ -169,6 +169,8 @@ export class MetamongChat extends LitElement {
   private apply(batch: ChatBatch) {
     if (batch.replace) {
       this.replacedDuringLoad = true;
+      // The whole conversation arrived, so nothing is missing any more.
+      this.loadError = "";
       this.messages = [...batch.messages];
       return;
     }

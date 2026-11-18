@@ -159,6 +159,17 @@ describe("metamong-chat", () => {
     expect(await shown(el)).toEqual(["live"]);
   });
 
+  it("clears the load failure when a replace batch brings the whole conversation", async () => {
+    fake.list = () => Promise.reject(new Error("boom"));
+    const el = await mount();
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("[role=alert]")).not.toBeNull());
+
+    emit([text("u9", "user", "whole conversation")], true);
+
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("[role=alert]")).toBeNull());
+    expect(await shown(el)).toEqual(["whole conversation"]);
+  });
+
   it("ignores messages of other sessions", async () => {
     const el = await mount();
 

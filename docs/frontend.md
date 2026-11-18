@@ -23,7 +23,7 @@ frontend/src/
 - 세션마다 `<metamong-session>` 하나를 둔다. 탭이 있는 동안 활성 탭이 아니어도 DOM에서 빼지 않고 숨긴다. 그래서 숨은 세션도 터미널 출력과 대화 메시지를 받는다.
 - 세션별 컴포넌트(`terminal`, `chat`, `canvas`)는 `sessionId`를 받아 연결될 때 직접 이벤트를 구독하고, 자기 `session_id`의 이벤트만 쓴다.
 - 앱은 `session:changed`를 먼저 구독하고 `SessionService.List()`를 부른다. 로드 중에 온 이벤트가 목록보다 새것이다. 로드 중에 `closed`를 받은 세션은 목록에 있어도 다시 넣지 않는다.
-- 대화 화면은 `chat:messages`를 먼저 구독하고 `SessionService.Messages(sessionId)`를 부른다(spec §4.6). 로드 중에 `replace` 묶음이 오면 받은 목록을 버린다. 아니면 목록 순서를 따르되 같은 `id`는 묶음 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다. 로드가 실패하면 오류 문구를 보이고 이벤트는 계속 받는다.
+- 대화 화면은 `chat:messages`를 먼저 구독하고 `SessionService.Messages(sessionId)`를 부른다(spec §4.6). 로드 중에 `replace` 묶음이 오면 받은 목록을 버린다. 아니면 목록 순서를 따르되 같은 `id`는 묶음 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다. 로드가 실패하면 오류 문구를 보이고 이벤트는 계속 받는다. 그 뒤 `replace` 묶음이 오면 대화 전체가 왔으므로 오류 문구를 지운다.
 - `New` · `Close` · `Reopen` 실패는 오류 창(`showError`)으로 알린다. 단 앱이 닫히는 중이라 실패한 것(`errors.ts`의 `isAppClosing`, spec §4.7)은 알리지 않는다.
 - 창 위 50px은 네이티브 창 끌기 영역이다(`InvisibleTitleBarHeight`). 탭은 그 아래에 둔다.
 
