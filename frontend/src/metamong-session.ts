@@ -24,9 +24,11 @@ export class MetamongSession extends LitElement {
   declare view: View;
 
   static override styles = css`
+    /* Flex, not grid rows: the warning row is optional, so a fixed row list
+       would put the body in an auto row when it is missing. */
     :host {
-      display: grid;
-      grid-template-rows: auto auto 1fr;
+      display: flex;
+      flex-direction: column;
       min-height: 0;
       height: 100%;
     }
@@ -54,6 +56,7 @@ export class MetamongSession extends LitElement {
       background: #24304d;
     }
     .body {
+      flex: 1;
       display: grid;
       grid-template-columns: 1fr 1fr;
       min-height: 0;

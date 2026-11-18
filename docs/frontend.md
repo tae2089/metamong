@@ -26,6 +26,7 @@ frontend/src/
 - 대화 화면은 `chat:messages`를 먼저 구독하고 `SessionService.Messages(sessionId)`를 부른다(spec §4.6). 로드 중에 `replace` 묶음이 오면 받은 목록을 버린다. 아니면 목록 순서를 따르되 같은 `id`는 묶음 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다. 로드가 실패하면 오류 문구를 보이고 이벤트는 계속 받는다. 그 뒤 `replace` 묶음이 오면 대화 전체가 왔으므로 오류 문구를 지운다.
 - `New` · `Close` · `Reopen` 실패는 오류 창(`showError`)으로 알린다. 단 앱이 닫히는 중이라 실패한 것(`errors.ts`의 `isAppClosing`, spec §4.7)은 알리지 않는다.
 - 창 위 50px은 네이티브 창 끌기 영역이다(`InvisibleTitleBarHeight`). 탭은 그 아래에 둔다.
+- 세션 화면은 창 높이를 끝까지 쓴다. 경고 줄과 보기 전환 줄을 뺀 나머지 높이를 왼쪽 패널(터미널 · 대화)과 캔버스가 나눠 쓴다. 대화 입력창은 패널 맨 아래에 붙는다.
 
 ## 2. 캔버스 데이터 흐름
 
