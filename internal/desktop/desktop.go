@@ -444,7 +444,7 @@ func (c *Controller) newSession() (string, error) {
 		c.mu.Unlock()
 		return "", fmt.Errorf("%w: %d running", ErrTooManySessions, MaxSessions)
 	}
-	t := c.addTab(id, warnings)
+	t := c.addTab(id, surface.NewStore(), warnings)
 	start := c.beginStart(t)
 	c.mu.Unlock()
 
@@ -456,10 +456,9 @@ func (c *Controller) newSession() (string, error) {
 	return id, nil
 }
 
-// addTab creates a live tab and starts its transcript follower. Call it with
-// c.mu held and c.closed false.
-func (c *Controller) addTab(id string, warnings []string) *tab {
-	store := surface.NewStore()
+// addTab creates a live tab that shows store and starts its transcript
+// follower. Call it with c.mu held and c.closed false.
+func (c *Controller) addTab(id string, store *surface.Store, warnings []string) *tab {
 	ctx, stop := context.WithCancel(context.Background())
 	c.seq++
 	t := &tab{
