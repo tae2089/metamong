@@ -76,10 +76,10 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 | `canvas.Renderer` | 백엔드(MCP 서버) | 바인딩하지 않는다. surface를 바꾸는 유일한 경로 |
 | 폼 제출 · 취소 | 프론트엔드 -> 백엔드 | `form:submit` · `form:cancel` 이벤트로만 받는다. Wails가 등록된 payload 타입으로 디코드한다. `Inputs`가 surface_id와 revision으로 대기 중 요청과 대조한다 |
 | `desktop.TerminalService` | 프론트엔드에 바인딩 | `Write` · `Resize`만 둔다. `session_id`로 고른 세션 PTY에만 쓴다. 크기는 1–65535만 받는다 |
-| `desktop.SessionService` | 프론트엔드에 바인딩 | `New` · `Reopen` · `Close` · `List` · `Send`만 둔다. 경로 · 명령줄 인자 · 환경변수를 받지 않는다. `Send`는 64KiB 이하 글만 받는다 |
+| `desktop.SessionService` | 프론트엔드에 바인딩 | `New` · `Reopen` · `Close` · `List` · `Send` · `Messages`만 둔다. 경로 · 명령줄 인자 · 환경변수를 받지 않는다. `Send`는 64KiB 이하 글만 받는다 |
 | `desktop.Controller` | `main` | 바인딩하지 않는다. 앱 종료(`Close`)와 폼 제출 · 취소 연결에만 쓴다 |
 
-검사 방법: `main.go`의 `application.NewService(...)` 인자에 `Renderer`, `desktop.Controller`, `session.Session`이 들어가면 안 된다.
+검사 방법: `main.go`의 `application.NewService(...)` · `application.NewServiceWithOptions(...)` 인자에 `Renderer`, `desktop.Controller`, `session.Session`이 들어가면 안 된다.
 
 ## 4. 의존 방향
 
