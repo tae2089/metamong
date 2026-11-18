@@ -10,7 +10,7 @@
 | `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
 | `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |
-| `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스(항상 대화형, spec D15), 토큰, MCP 서버 시작 · 종료, 임시 MCP 설정 파일, 터미널 출력 묶음 | 있음 |
+| `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스(항상 대화형, spec D15), 토큰, MCP 서버 시작 · 종료, 임시 MCP 설정 · hook 설정 파일, 터미널 출력 묶음, hook으로 받는 agent 상태(spec §4.4) | 있음 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
 
 ## 2. 데이터 흐름
@@ -52,6 +52,15 @@ PTY read goroutine -> chan -> batch goroutine (16ms, 256KiB 넘으면 바로)
 xterm.js input/resize -> 터미널 전용 서비스(Write · Resize만) -> Session.Write / Session.Resize   # 예정. Session 자체는 바인딩하지 않는다
 ```
 
+### Agent 상태 (spec §4.4)
+
+```
+claude hook -> HTTP POST 127.0.0.1:<port>/hooks/<event>  (Bearer token, body not read)
+  -> RequireToken -> statusReporter: event -> status, report only on change
+  -> session.StatusSink.AgentStatus(sessionID, status)   # Wails 연결은 예정
+agent process reaped -> statusReporter: exited (later hooks ignored)
+```
+
 ## 3. 신뢰 경계
 
 Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 호출할 수 있다**. WebView는 agent가 보낸 payload를 렌더링하므로 신뢰하지 않는다.
@@ -80,12 +89,12 @@ main
 - `surface`는 다른 내부 패키지를 import하지 않는다.
 - `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
-- `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
+- `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `/hooks/` 경로도 같은 서버에 두고 `mcpserver.RequireToken`으로 감싼다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
 - `github.com/wailsapp/wails/v3`는 `main`과, 필요하면 `session`의 이벤트 어댑터에서만 import한다.
 
 ## 5. 확장 지점
 
 spec §7의 확장 지점만 인터페이스로 둔다.
 
-- `session.AgentLauncher`: MCP 설정 파일 경로 · 토큰 · 작업 디렉터리를 받아 agent 실행 명령(`*exec.Cmd`)을 만든다. MVP 구현체는 `session.ClaudeCode`. 대화형 실행만 만든다(spec D15). 토큰은 환경변수로만 넘긴다.
+- `session.AgentLauncher`: MCP 설정 파일 경로 · hook 설정 파일 경로 · 토큰 · 작업 디렉터리를 받아 agent 실행 명령(`*exec.Cmd`)을 만든다. MVP 구현체는 `session.ClaudeCode`. 대화형 실행만 만든다(spec D15). 토큰은 환경변수로만 넘긴다.
 - PTY: `session` 안의 비공개 인터페이스 `terminal`(읽기, 쓰기, 닫기, 크기 변경) 뒤에 둔다(spec D7). macOS 구현체는 `creack/pty`.

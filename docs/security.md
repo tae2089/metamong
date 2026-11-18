@@ -12,13 +12,14 @@
 
 - 토큰은 세션마다 `crypto/rand`로 새로 만든다. 32바이트 이상이다. `math/rand`를 쓰지 않는다.
 - 자식 프로세스에는 환경변수 `METAMONG_MCP_TOKEN`으로만 넘긴다.
-- 임시 MCP 설정 파일에는 토큰 값 대신 `${METAMONG_MCP_TOKEN}` 참조만 적는다. 파일 권한은 `0600`이고, 세션 종료 때 삭제한다.
+- 임시 MCP 설정 파일에는 토큰 값 대신 `${METAMONG_MCP_TOKEN}` 참조만 적는다. Hook 설정 파일(`--settings`)도 `$METAMONG_MCP_TOKEN` 참조와 `allowedEnvVars`만 적는다. 두 파일 모두 권한은 `0600`이고, 세션 종료 때 삭제한다.
 - 토큰 환경변수 이름에 Claude Code가 자격 증명으로 다루는 이름(`ANTHROPIC_AUTH_TOKEN` 등)을 쓰지 않는다.
 - 토큰 값은 로그, 에러 메시지, 도구 결과, 이벤트 데이터, 패닉 메시지에 넣지 않는다. 요청 헤더를 통째로 로그에 남기지 않는다.
 
 ## 3. 토큰 검증
 
-- 모든 MCP 요청은 토큰 middleware를 거친다. middleware를 거치지 않는 경로를 만들지 않는다.
+- 모든 MCP 요청과 hook 요청(`/hooks/<event>`)은 같은 토큰 middleware(`mcpserver.RequireToken`)를 거친다. middleware를 거치지 않는 경로를 만들지 않는다.
+- Hook 요청 본문은 읽지도 로그에 남기지도 않는다. 본문에는 프롬프트와 도구 입력 · 출력이 들어 있다. 이벤트는 URL 경로로만 구분한다(spec §4.4).
 - 비교는 `crypto/subtle.ConstantTimeCompare`로 한다. `==`, `bytes.Equal`, `strings.EqualFold`를 쓰지 않는다.
 - 헤더가 없거나, `Bearer ` 형식이 아니거나, 값이 틀리면 401로 거부한다. 거부 응답에 기대 값의 힌트를 넣지 않는다.
 - 검증 실패를 통과로 처리하는 분기(fail-open)는 [Bug]다.

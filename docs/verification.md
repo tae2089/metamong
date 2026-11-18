@@ -45,6 +45,7 @@
 | 7 | 잘못된 payload는 원인 있는 오류 결과, 캔버스는 안 깨짐 | MCP 통합(도구 오류 결과) + Lit 컴포넌트(카드 에러 격리) |
 | 8 | 세션 종료 시 프로세스 · MCP 서버 · 임시 파일 정리 | 프로세스 수명(가짜 agent) |
 | 9 | 터미널 크기 변경이 PTY 크기에 반영 | 단위(PTY 크기 변경, 실제 `creack/pty`) + E2E(크기 변경 호출 기록) |
+| 10 | Agent 상태(`working` · `blocked` · `done` · `exited`) 표시 | 프로세스 수명(가짜 hook 요청 → 상태, 가짜 agent 종료 → `exited`) + `verify:live`(실제 hook 도착) |
 
 새 기능을 만들 때 이 표의 해당 줄 테스트를 먼저 쓴다.
 
@@ -52,5 +53,6 @@
 
 - WebView(WKWebView) 자체를 자동화하지 않는다. Wails 런타임은 대역으로 바꾸고, 실제 앱은 `verify:live`와 사람이 확인한다.
 - `verify:live`에서 Claude Code가 띄운 하위 프로세스가 새 세션(`setsid`)으로 빠져나가는지 확인한다(`ps -o pid,ppid,pgid,sess`). 빠져나가면 세션 종료의 그룹 신호가 닿지 않는다([`concurrency.md`](concurrency.md) §5 1단계). 그때 프로세스 트리 스냅샷으로 하위 프로세스를 따로 종료하는 방식을 검토한다.
+- `verify:live`에서 `--settings`로 넘긴 `http` hook이 로컬 서버에 닿고 `$METAMONG_MCP_TOKEN` 헤더 확장이 되는지 확인한다(spec §10 spike). 관리 설정(`allowManagedHooksOnly`, `allowedHttpHookUrls`)이 있으면 상태가 오지 않을 수 있다.
 - 실제 `claude`를 CI에서 돌리지 않는다. 인증과 요금이 필요하다.
 - 스냅샷 테스트로 DOM 전체를 고정하지 않는다. 구현이 바뀌면 깨지기 때문이다.

@@ -50,10 +50,19 @@ func MCPConfig(url string) ([]byte, error) {
 	return b, nil
 }
 
+// Tool names as the agent sees them: "mcp__<server>__<tool>". The PreToolUse
+// hook matches requestInputTool to report that the agent waits for a form.
+const (
+	renderUITool     = "mcp__" + mcpserver.ServerName + "__render_ui"
+	requestInputTool = "mcp__" + mcpserver.ServerName + "__request_input"
+)
+
 // LaunchConfig is what an AgentLauncher needs to build the agent command.
 type LaunchConfig struct {
 	// MCPConfigPath is the temporary MCP config file.
 	MCPConfigPath string
+	// SettingsPath is the temporary hook settings file.
+	SettingsPath string
 	// Token is the MCP token. Pass it only through the TokenEnv variable.
 	Token string
 	// Dir is the agent's working directory. Empty means the app's directory.
@@ -90,7 +99,8 @@ func (c ClaudeCode) Command(lc LaunchConfig) (*exec.Cmd, error) {
 	//nolint:gosec // G204: path comes from LookPath; args are fixed, no shell
 	cmd := exec.CommandContext(context.Background(), path,
 		"--mcp-config", lc.MCPConfigPath,
-		"--allowedTools", "mcp__metamong__render_ui", "mcp__metamong__request_input",
+		"--settings", lc.SettingsPath,
+		"--allowedTools", renderUITool, requestInputTool,
 	)
 	cmd.Dir = lc.Dir
 	cmd.Env = childEnv(os.Environ(), map[string]string{

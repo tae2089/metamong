@@ -35,6 +35,7 @@
 | D13 | 기존 MCP 서버 | `--strict-mcp-config`를 쓰지 않는다. 메타몽 서버를 사용자의 기존 MCP 서버에 추가한다 | 사용자가 평소 쓰던 agent 환경을 그대로 유지한다 |
 | D14 | 토큰 전달 | 설정 파일에는 `${METAMONG_MCP_TOKEN}`만 적고, 실제 값은 하위 프로세스 환경변수로 넘긴다 | 토큰이 디스크에 남지 않는다 |
 | D15 | 실행 모드 | Claude Code는 항상 PTY 안에서 대화형으로 실행한다. `-p` · `--print` 같은 헤드리스(비대화형) 모드는 코드 · 테스트 · `verify:live` 어디에서도 쓰지 않는다 | 헤드리스 모드는 사용할 수 없다. 사용자가 터미널에서 agent와 직접 대화하는 것이 제품의 전제다 |
+| D16 | Agent 상태 | Claude Code `http` hook으로 상태(`working` · `blocked` · `done`)를 받고, 프로세스 종료는 `exited`로 직접 알린다. hook 설정은 `--settings` 임시 파일로 넘긴다. 상태는 참고용이다 | 화면 출력 추측(herdr의 기본 방식)보다 정확하고 Claude Code UI가 바뀌어도 깨지지 않는다. 이미 있는 loopback 서버와 토큰을 그대로 쓴다 |
 
 ## 4. 아키텍처
 
@@ -66,6 +67,7 @@
 - **AgentLauncher**: Agent 실행 명령과 MCP 연결 설정을 만든다. MVP 구현체는 Claude Code 하나다.
 - **PTY**: 터미널 입출력, 화면 크기 변경, 프로세스 종료를 처리한다. MVP 구현체는 `creack/pty`다. PTY 출력은 16ms `time.Ticker`마다 묶어서 프론트엔드로 보내고, 묶음이 256KiB를 넘으면 주기를 기다리지 않고 바로 보낸다. 이벤트 payload는 base64다. 묶음 경계에서 잘린 UTF-8 문자가 JSON 인코딩 중 U+FFFD로 바뀌지 않게 하기 위해서다. 묶지 않으면 대량 출력에서 UI가 수백 ms 멈추고, Wails 창 이벤트 큐(64개)가 차서 Emit이 막힌다(§10 spike 결과, wailsapp/wails#6170 참고).
 - **MCP server**: `go-sdk`의 `mcp.NewStreamableHTTPHandler`로 `render_ui`와 `request_input` 도구를 제공한다. 토큰 검증 middleware로 감싸고, 요청마다 토큰을 상수 시간 비교로 검증한다. 서버 이름은 `metamong`이다. 그래서 도구 이름은 `mcp__metamong__render_ui`, `mcp__metamong__request_input`이 된다.
+- **Hook endpoint**: 같은 서버의 `/hooks/<event>` 경로로 Claude Code hook 요청을 받아 agent 상태를 정한다(§4.4). MCP와 같은 토큰 검증을 거친다.
 - **SurfaceStore**: `surface_id`별 최신 payload와 생성 순서를 메모리에 보관한다. 앱을 재시작하면 비워진다.
 - **Canvas**: Lit Web Component로 만든다. Surface를 카드로 표시한다. A2UI는 `@a2ui/lit`와 `@a2ui/web_core`의 `MessageProcessor`로 그린다. `MessageProcessor`는 `STRICT_VALIDATION`으로 만든다. 기본 검증은 모르는 컴포넌트도 통과시키기 때문이다. Vega-Lite는 `@a2ui/catalog-vegachart`로 그린다. 이 패키지는 npm에 없어서(2026-11-18 기준) `github.com/a2ui-project/a2ui@0d3ebdcd` 소스를 `frontend/src/vendor/vegachart/`에 복사하고 legacy 데코레이터를 `static properties`로 바꿔 쓴다. 출처 커밋과 라이선스는 그 디렉터리에 기록한다. npm에 배포되면 그 패키지로 바꾸는 것을 검토한다.
 
@@ -88,12 +90,26 @@
    }
    ```
 
+   Hook 설정 JSON도 임시 파일에 쓴다. 권한과 토큰 규칙은 MCP 설정 파일과 같다. 이벤트마다 아래 hook 하나를 둔다. `<event>`는 이벤트 이름이다(§4.4).
+
+   ```json
+   {
+     "type": "http",
+     "url": "http://127.0.0.1:<port>/hooks/<event>",
+     "headers": { "Authorization": "Bearer $METAMONG_MCP_TOKEN" },
+     "allowedEnvVars": ["METAMONG_MCP_TOKEN"],
+     "timeout": 5
+   }
+   ```
+
 4. PTY 안에서 아래 명령을 실행한다. 메타몽 도구 2개는 미리 허용해서 첫 호출 때 권한 확인 창이 뜨지 않게 한다.
 
    ```
-   claude --mcp-config <temp file> \
+   claude --mcp-config <temp file> --settings <hook file> \
      --allowedTools mcp__metamong__render_ui mcp__metamong__request_input
    ```
+
+   `--settings`는 같은 키만 덮어쓰고, hook 항목은 사용자의 다른 설정과 합쳐진다. 사용자의 기존 hook도 그대로 실행된다.
 
    `--allowedTools`는 뒤따르는 위치 인자를 모두 도구 이름으로 받는다. 초기 프롬프트 같은 위치 인자를 넘기려면 `--allowedTools`보다 앞에 둔다.
 
@@ -121,8 +137,28 @@
 
 1. Agent 프로세스에 종료 신호를 보낸다. 제한 시간 안에 끝나지 않으면 강제 종료한다.
 2. 대기 중인 `request_input` 호출을 모두 취소 결과로 끝낸다.
-3. MCP 서버를 닫는다.
-4. 임시 설정 파일을 삭제한다.
+3. MCP 서버를 닫는다. 같은 서버의 hook 경로도 함께 닫힌다.
+4. 임시 설정 파일(MCP 설정, hook 설정)을 삭제한다.
+
+### 4.4 Agent 상태
+
+Claude Code가 보낸 hook 이벤트로 상태를 정한다.
+
+| 이벤트 | 조건 | 상태 |
+| --- | --- | --- |
+| `UserPromptSubmit` | | `working` |
+| `PostToolUse`, `PostToolUseFailure` | | `working` |
+| `PermissionRequest` | 권한 확인 창이 뜸 | `blocked` |
+| `PreToolUse` | matcher `mcp__metamong__request_input`만 | `blocked` |
+| `Stop`, `StopFailure` | 응답이 끝남 | `done` |
+| (hook 아님) | agent 프로세스가 끝남 | `exited` |
+
+- 상태가 바뀔 때만 알린다. 같은 상태를 연달아 알리지 않는다.
+- `exited` 뒤에 온 hook은 무시한다.
+- Hook 요청 본문은 읽지 않는다. 이벤트는 URL 경로로만 구분한다. 본문에는 프롬프트와 도구 입력 · 출력이 들어 있기 때문이다.
+- 모르는 이벤트 이름은 404로 거부한다.
+- Hook 응답은 빈 본문의 204다. Claude Code는 이것을 "결정 없음"으로 처리하므로 권한 판단과 도구 실행에 끼어들지 않는다.
+- 상태는 참고용이다. 관리 설정(`allowManagedHooksOnly`, `allowedHttpHookUrls`)이 hook을 막거나, 사용자가 응답 중에 중단하면 상태가 늦거나 틀릴 수 있다. 이때도 터미널, 캔버스, MCP 도구는 그대로 동작한다.
 
 ## 5. MCP 도구 계약
 
@@ -195,7 +231,8 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 - 캔버스 렌더링 코드는 Wails의 Go 바인딩을 호출하지 않는다. 폼 제출만 정해진 이벤트로 백엔드에 전달한다.
 - MCP 서버는 `127.0.0.1`에만 바인딩한다.
 - 세션 토큰은 세션마다 새로 만든다. 세션 종료 후에는 무효다.
-- 임시 MCP 설정 파일은 권한 `0600`으로 만들고, 세션 종료 때 삭제한다. 이 파일에는 토큰 값 없이 `${METAMONG_MCP_TOKEN}` 참조만 들어간다.
+- 임시 MCP 설정 파일은 권한 `0600`으로 만들고, 세션 종료 때 삭제한다. 이 파일에는 토큰 값 없이 `${METAMONG_MCP_TOKEN}` 참조만 들어간다. 임시 hook 설정 파일도 같다. 이 파일은 `$METAMONG_MCP_TOKEN` 참조만 담는다.
+- Hook 경로(`/hooks/<event>`)도 MCP와 같은 토큰 검증을 거친다. 요청 본문은 읽지 않고 로그에 남기지 않는다.
 - 토큰 환경변수 이름에 Claude Code가 자격 증명으로 취급하는 이름을 쓰지 않는다. 예: `ANTHROPIC_AUTH_TOKEN`. 이런 이름은 원격 `headers`에서 빈 값으로 처리된다.
 - 메타몽 MCP 서버가 사용자의 다른 MCP 서버와 함께 로드되므로, 서버 이름 `metamong`이 기존 설정과 겹치지 않는지 실행 전에 확인한다.
 
@@ -207,6 +244,7 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 - MCP 도구 `render_ui`, `request_input`
 - A2UI와 Vega-Lite 렌더링
 - `surface_id` 기반 갱신과 누적
+- Agent 상태 표시(참고용, §4.4)
 - macOS 빌드
 
 ### 제외
@@ -258,6 +296,7 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 7. 잘못된 payload를 보내면 agent가 원인을 알 수 있는 오류 결과를 받는다. 캔버스는 깨지지 않는다.
 8. 세션을 끝내면 Claude Code 프로세스, MCP 서버, 임시 설정 파일이 모두 정리된다.
 9. 터미널 창 크기를 바꾸면 PTY 크기도 함께 바뀐다.
+10. Agent가 일하는 중, 권한 확인이나 폼 입력을 기다리는 중, 응답을 끝낸 상태, 종료된 상태가 앱에 표시된다(§4.4).
 
 ## 9. 조사 결과 (2026-11-18)
 
@@ -268,6 +307,7 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 | `--mcp-config` | `type: "http"`, `url`, `headers` 형식. `headers`와 `url`에서 `${VAR}` 확장 지원. 기존 MCP 설정에 추가로 로드됨 | code.claude.com/docs/en/mcp, code.claude.com/docs/en/cli-reference |
 | 제한 시간 | `MCP_TOOL_TIMEOUT` 기본값은 약 28시간. 서버별 `timeout`(ms)이 우선함. HTTP idle timeout 기본 5분(`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`). 2분 뒤 자동 백그라운드 전환(`CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS`) | code.claude.com/docs/en/mcp |
 | Go SDK | `modelcontextprotocol/go-sdk` v1.8.0(2026-09-14). 대안 `mark3labs/mcp-go` v1.5.0 | github.com/modelcontextprotocol/go-sdk |
+| Hooks | `type: "http"` hook은 이벤트 JSON을 POST한다. `headers`는 `allowedEnvVars`에 적은 변수만 `$VAR`로 확장한다. 2xx 빈 본문은 성공(결정 없음), 연결 실패와 2xx 아닌 응답은 막지 않는 오류다. `PermissionRequest`는 권한 확인 창이 뜰 때 바로 온다. `Notification` `permission_prompt`는 약 6초 늦다. `--settings`는 파일 경로나 JSON 문자열을 받고 같은 키만 덮어쓴다. hook 항목은 설정 단계끼리 합쳐진다 | code.claude.com/docs/en/hooks, code.claude.com/docs/en/cli-reference |
 
 ## 10. 남은 확인 항목 (spike)
 
@@ -280,3 +320,4 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 - [x] `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`이면 135초 대기도 포그라운드에 남는다. 설정하지 않으면 약 2분에 백그라운드로 넘어가고 결과 없이 턴이 끝난다. 5분을 넘는 대기에서 `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`이 동작하는지는 아직 확인하지 않았다
 - [x] `.mcp.json` 승인 창과 신뢰 폴더 창은 사용자가 답할 때까지 시작을 막는다. 사용자가 터미널에서 답하게 둔다(§4.2)
 - [x] Wails v3 문서. v3.0.0은 Stable이고 macOS 데스크톱이 호환 보장 범위다. `wails3 task darwin:package:dmg`로 `.app`(ad-hoc 서명)과 `.dmg`가 만들어진다. `darwin:sign`과 `darwin:package:dmg`는 모두 번들을 다시 만드는 `package`에 의존하므로, 배포용 서명은 `darwin:sign:notarize` 다음 `darwin:create:dmg` 순서로 돌리는 별도 task가 필요하다. Developer ID 서명은 확인하지 않았다
+- [ ] 대화형 모드에서 `--settings`로 넘긴 `http` hook이 `127.0.0.1` 서버에 닿고 `$METAMONG_MCP_TOKEN` 헤더 확장이 동작한다. 실제 `claude`가 필요하므로 사람이 확인한다. 그 전까지 §4.4는 문서 근거로만 구현한다

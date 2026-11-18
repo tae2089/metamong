@@ -55,6 +55,8 @@ type Config struct {
 	// closes Inputs for good, so each session needs its own NewInputs.
 	Inputs *mcpserver.Inputs
 	Output OutputSink
+	// Status receives agent status changes (spec §4.4).
+	Status StatusSink
 	// Dir is the agent's working directory. Empty means the app's directory.
 	Dir string
 	// Cols and Rows are the initial terminal size. If either is zero, the
@@ -75,6 +77,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("%w: inputs is nil", ErrInvalidConfig)
 	case c.Output == nil:
 		return fmt.Errorf("%w: output is nil", ErrInvalidConfig)
+	case c.Status == nil:
+		return fmt.Errorf("%w: status is nil", ErrInvalidConfig)
 	}
 	return nil
 }
@@ -85,11 +89,15 @@ type Session struct {
 	id          string
 	inputs      *mcpserver.Inputs
 	killTimeout time.Duration
-	configPath  string
-	srv         *http.Server
-	requests    *requestTracker
-	cmd         *exec.Cmd
-	tty         terminal
+	status      *statusReporter
+	// configPath and settingsPath are the temporary MCP config and hook
+	// settings files. Shutdown removes both.
+	configPath   string
+	settingsPath string
+	srv          *http.Server
+	requests     *requestTracker
+	cmd          *exec.Cmd
+	tty          terminal
 
 	closed atomic.Bool
 
@@ -135,12 +143,13 @@ func Start(cfg Config) (*Session, error) {
 		id:          id,
 		inputs:      cfg.Inputs,
 		killTimeout: cfg.KillTimeout,
+		status:      &statusReporter{sessionID: id, sink: cfg.Status},
 		exited:      make(chan struct{}),
 	}
 	if s.killTimeout <= 0 {
 		s.killTimeout = DefaultKillTimeout
 	}
-	s.startServer(ln, h)
+	s.startServer(ln, h, mcpserver.RequireToken(token, s.status))
 
 	if err := s.startAgent(cfg, ln.Addr().String(), token); err != nil {
 		s.abort()
@@ -149,10 +158,11 @@ func Start(cfg Config) (*Session, error) {
 	return s, nil
 }
 
-func (s *Session) startServer(ln net.Listener, h http.Handler) {
+func (s *Session) startServer(ln net.Listener, mcpHandler, hookHandler http.Handler) {
 	s.requests = newRequestTracker()
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", s.requests.wrap(h))
+	mux.Handle("/mcp", s.requests.wrap(mcpHandler))
+	mux.Handle(hookPathPrefix, s.requests.wrap(hookHandler))
 	base, cancel := context.WithCancel(context.Background())
 	s.srv = &http.Server{
 		Handler:           mux,
@@ -171,15 +181,28 @@ func (s *Session) startServer(ln net.Listener, h http.Handler) {
 }
 
 func (s *Session) startAgent(cfg Config, addr, token string) error {
-	mcpCfg, err := MCPConfig("http://" + addr + "/mcp")
+	base := "http://" + addr
+	mcpCfg, err := MCPConfig(base + "/mcp")
 	if err != nil {
 		return err
 	}
 	if s.configPath, err = writeTempConfig("metamong-mcp-*.json", mcpCfg); err != nil {
 		return err
 	}
+	settings, err := hookSettings(base)
+	if err != nil {
+		return err
+	}
+	if s.settingsPath, err = writeTempConfig("metamong-hooks-*.json", settings); err != nil {
+		return err
+	}
 
-	cmd, err := cfg.Launcher.Command(LaunchConfig{MCPConfigPath: s.configPath, Token: token, Dir: cfg.Dir})
+	cmd, err := cfg.Launcher.Command(LaunchConfig{
+		MCPConfigPath: s.configPath,
+		SettingsPath:  s.settingsPath,
+		Token:         token,
+		Dir:           cfg.Dir,
+	})
 	if err != nil {
 		return fmt.Errorf("build agent command: %w", err)
 	}
@@ -195,6 +218,7 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 
 	s.procWG.Go(func() {
 		s.exitErr = cmd.Wait()
+		s.status.report(StatusExited)
 		close(s.exited)
 	})
 
@@ -212,8 +236,10 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 func (s *Session) abort() {
 	_ = s.srv.Close() // nothing is connected yet; Serve's result is in serveErr
 	s.serveWG.Wait()
-	if s.configPath != "" {
-		_ = os.Remove(s.configPath) // best effort; Start already returns the cause
+	for _, p := range []string{s.configPath, s.settingsPath} {
+		if p != "" {
+			_ = os.Remove(p) // best effort; Start already returns the cause
+		}
 	}
 }
 
@@ -333,6 +359,9 @@ func (s *Session) shutdown(ctx context.Context) error {
 
 	if err := os.Remove(s.configPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, fmt.Errorf("remove mcp config: %w", err))
+	}
+	if err := os.Remove(s.settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		errs = append(errs, fmt.Errorf("remove hook settings: %w", err))
 	}
 	return errors.Join(errs...)
 }

@@ -196,6 +196,7 @@ type sessionEnv struct {
 	renderer *signalRenderer
 	inputs   *mcpserver.Inputs
 	output   *outputSink
+	status   *statusSink
 	sess     *session.Session
 }
 
@@ -206,12 +207,14 @@ func startSession(t *testing.T, mode string, opts ...func(*session.Config)) *ses
 		renderer: &signalRenderer{rendered: make(chan string, 8)},
 		inputs:   mcpserver.NewInputs(nil),
 		output:   newOutputSink(),
+		status:   newStatusSink(),
 	}
 	cfg := session.Config{
 		Launcher: env.launcher,
 		Renderer: env.renderer,
 		Inputs:   env.inputs,
 		Output:   env.output,
+		Status:   env.status,
 		Dir:      t.TempDir(),
 		Cols:     80,
 		Rows:     24,
@@ -286,12 +289,12 @@ func (e *sessionEnv) connect(t *testing.T) *mcp.ClientSession {
 	return cs
 }
 
-func waitClosed(t *testing.T, ch <-chan struct{}, what string) {
+func waitExited(t *testing.T, s *session.Session) {
 	t.Helper()
 	select {
-	case <-ch:
+	case <-s.Exited():
 	case <-time.After(10 * time.Second):
-		t.Fatalf("%s did not happen", what)
+		t.Fatal("agent did not exit")
 	}
 }
 
@@ -414,7 +417,7 @@ func TestSession_Close_StopsAgentAndCleansUp(t *testing.T) {
 		t.Fatalf("Close() error = %v", err)
 	}
 
-	waitClosed(t, env.sess.Exited(), "agent exit")
+	waitExited(t, env.sess)
 	select {
 	case res := <-done:
 		if res == nil {
@@ -452,7 +455,7 @@ func TestSession_Close_KillsAgentThatIgnoresTerm(t *testing.T) {
 	if err := env.sess.Close(closeCtx(t)); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
-	waitClosed(t, env.sess.Exited(), "agent exit")
+	waitExited(t, env.sess)
 }
 
 func TestSession_Close_KillsAgentChildThatIgnoresTerm(t *testing.T) {
@@ -489,7 +492,7 @@ func TestSession_Exited_WhenAgentEndsOnItsOwn(t *testing.T) {
 	if err := env.sess.Write([]byte("exit\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitClosed(t, env.sess.Exited(), "agent exit")
+	waitExited(t, env.sess)
 	env.output.waitFor(t, "agent bye")
 	if err := env.sess.ExitErr(); err != nil {
 		t.Errorf("ExitErr() = %v, want nil for exit status 0", err)
@@ -505,16 +508,22 @@ func TestStart_LaunchFailureCleansUp(t *testing.T) {
 		Renderer: &signalRenderer{rendered: make(chan string, 1)},
 		Inputs:   mcpserver.NewInputs(nil),
 		Output:   newOutputSink(),
+		Status:   newStatusSink(),
 	})
 	if !errors.Is(err, launchErr) {
 		t.Fatalf("Start() error = %v, want it to wrap the launch error", err)
 	}
-	path := launcher.launched().MCPConfigPath
-	if path == "" {
-		t.Fatal("launcher got no MCP config path")
-	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("MCP config after failed Start: stat error = %v, want not exist", err)
+	for name, path := range map[string]string{
+		"MCP config":    launcher.launched().MCPConfigPath,
+		"hook settings": launcher.launched().SettingsPath,
+	} {
+		if path == "" {
+			t.Errorf("launcher got no %s path", name)
+			continue
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s after failed Start: stat error = %v, want not exist", name, err)
+		}
 	}
 }
 
@@ -524,6 +533,7 @@ func TestStart_RejectsMissingDependencies(t *testing.T) {
 		Renderer: &signalRenderer{rendered: make(chan string, 1)},
 		Inputs:   mcpserver.NewInputs(nil),
 		Output:   newOutputSink(),
+		Status:   newStatusSink(),
 	}
 	tests := []struct {
 		name string
@@ -533,6 +543,7 @@ func TestStart_RejectsMissingDependencies(t *testing.T) {
 		{"renderer", func(c *session.Config) { c.Renderer = nil }},
 		{"inputs", func(c *session.Config) { c.Inputs = nil }},
 		{"output", func(c *session.Config) { c.Output = nil }},
+		{"status", func(c *session.Config) { c.Status = nil }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

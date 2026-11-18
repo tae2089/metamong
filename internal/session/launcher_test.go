@@ -53,6 +53,7 @@ func TestClaudeCode_Command_RunsInteractiveWithMetamongTools(t *testing.T) {
 
 	cmd, err := session.ClaudeCode{Path: path}.Command(session.LaunchConfig{
 		MCPConfigPath: "/tmp/metamong-mcp.json",
+		SettingsPath:  "/tmp/metamong-hooks.json",
 		Token:         "secret-token",
 		Dir:           dir,
 	})
@@ -66,6 +67,7 @@ func TestClaudeCode_Command_RunsInteractiveWithMetamongTools(t *testing.T) {
 	wantArgs := []string{
 		path,
 		"--mcp-config", "/tmp/metamong-mcp.json",
+		"--settings", "/tmp/metamong-hooks.json",
 		"--allowedTools", "mcp__metamong__render_ui", "mcp__metamong__request_input",
 	}
 	if !slices.Equal(cmd.Args, wantArgs) {
