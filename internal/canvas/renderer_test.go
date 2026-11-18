@@ -1,0 +1,100 @@
+package canvas_test
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/doodlincorp/metamong/internal/canvas"
+	"github.com/doodlincorp/metamong/internal/surface"
+)
+
+type emitted struct {
+	name string
+	data any
+}
+
+type fakeEmitter struct{ events []emitted }
+
+func (f *fakeEmitter) Emit(name string, data ...any) bool {
+	f.events = append(f.events, emitted{name: name, data: data[0]})
+	return false
+}
+
+func TestRenderer_Render_StoresAndNotifiesFrontend(t *testing.T) {
+	store := surface.NewStore()
+	emitter := &fakeEmitter{}
+	renderer := canvas.NewRenderer(store, emitter)
+	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{}`)}
+
+	status, err := renderer.Render(s)
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	if status != surface.StatusCreated {
+		t.Errorf("Render() status = %q, want %q", status, surface.StatusCreated)
+	}
+	if n := len(canvas.NewService(store).Surfaces()); n != 1 {
+		t.Errorf("Surfaces() len = %d, want 1", n)
+	}
+	if len(emitter.events) != 1 || emitter.events[0].name != canvas.EventSurfaceChanged {
+		t.Fatalf("emitted = %+v, want one %q event", emitter.events, canvas.EventSurfaceChanged)
+	}
+	if got := emitter.events[0].data.(surface.Surface).ID; got != "chart" {
+		t.Errorf("event surface ID = %q, want %q", got, "chart")
+	}
+}
+
+func TestRenderer_Render_InvalidSurfaceIsNotEmitted(t *testing.T) {
+	emitter := &fakeEmitter{}
+	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
+
+	_, err := renderer.Render(surface.Surface{Kind: surface.KindA2UI})
+	if !errors.Is(err, surface.ErrInvalidSurface) {
+		t.Errorf("Render() error = %v, want ErrInvalidSurface", err)
+	}
+	if len(emitter.events) != 0 {
+		t.Errorf("emitted = %+v, want none", emitter.events)
+	}
+}
+
+func TestRenderer_Render_SameIDEmitsNewerRevision(t *testing.T) {
+	emitter := &fakeEmitter{}
+	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
+	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Title: "v1", Payload: json.RawMessage(`{}`)}
+	if _, err := renderer.Render(s); err != nil {
+		t.Fatalf("Render(v1) error = %v", err)
+	}
+	s.Title = "v2"
+
+	status, err := renderer.Render(s)
+	if err != nil {
+		t.Fatalf("Render(v2) error = %v", err)
+	}
+	if status != surface.StatusUpdated {
+		t.Errorf("Render(v2) status = %q, want %q", status, surface.StatusUpdated)
+	}
+	if len(emitter.events) != 2 {
+		t.Fatalf("emitted %d events, want 2", len(emitter.events))
+	}
+	first := emitter.events[0].data.(surface.Surface)
+	second := emitter.events[1].data.(surface.Surface)
+	if second.Title != "v2" || second.Revision <= first.Revision {
+		t.Errorf("second event = {Title:%q Revision:%d}, want Title v2 and Revision > %d", second.Title, second.Revision, first.Revision)
+	}
+}
+
+func TestRenderer_Render_EventDoesNotShareCallerPayload(t *testing.T) {
+	emitter := &fakeEmitter{}
+	renderer := canvas.NewRenderer(surface.NewStore(), emitter)
+	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"n":1}`)}
+	if _, err := renderer.Render(s); err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+
+	s.Payload[5] = '9'
+
+	if got := string(emitter.events[0].data.(surface.Surface).Payload); got != `{"n":1}` {
+		t.Errorf("event Payload = %s, want {\"n\":1}", got)
+	}
+}

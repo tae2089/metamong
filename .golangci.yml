@@ -1,0 +1,127 @@
+# golangci-lint v2. Rules mirror docs/conventions.md; adapted from greeting-go-template.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - containedctx # ctx in struct fields (docs/concurrency.md)
+    - copyloopvar
+    - depguard
+    - durationcheck
+    - errname # sentinel errors are Err..., error types ...Error
+    - errorlint # missing %w, type assertions on errors
+    - exhaustive # switch over Kind must cover every value
+    - fatcontext
+    - forbidigo
+    - forcetypeassert
+    - gochecknoinits
+    - gocognit
+    - gocritic
+    - gocyclo
+    - gosec # process exec, file perms, weak rand (docs/security.md)
+    - intrange
+    - misspell
+    - modernize
+    - nakedret
+    - nilerr
+    - noctx # exec.Command / http requests without ctx
+    - nolintlint
+    - predeclared
+    - reassign
+    - recvcheck
+    - revive
+    - tagliatelle # JSON tags are snake_case, matching the MCP tool fields in docs/spec.md §5
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    gocyclo:
+      min-complexity: 15
+    gocognit:
+      min-complexity: 20
+    tagliatelle:
+      case:
+        rules:
+          json: snake
+    exhaustive:
+      default-signifies-exhaustive: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      enable-default-rules: true
+      rules:
+        - name: defer
+          arguments:
+            - ["loop"]
+        - name: context-as-argument
+          arguments:
+            - allowTypesBefore: "*testing.T"
+        - name: receiver-naming
+          arguments:
+            - maxLength: 2
+        - name: filename-format
+          arguments:
+            - "^[a-z0-9_]+\\.go$"
+        - name: deep-exit
+        - name: unnecessary-stmt
+    forbidigo:
+      forbid:
+        - pattern: ^panic$
+          msg: "return an error instead of panicking (docs/errors.md)"
+        - pattern: ^fmt\.Print
+          msg: "stdout belongs to the app; use log/slog"
+    depguard:
+      rules:
+        no-grab-bag-packages:
+          deny:
+            - pkg: github.com/doodlincorp/metamong/internal/util
+              desc: "no grab-bag packages; put helpers next to their caller"
+            - pkg: github.com/doodlincorp/metamong/internal/common
+              desc: "no grab-bag packages"
+            - pkg: github.com/doodlincorp/metamong/internal/helper
+              desc: "no grab-bag packages"
+        no-predictable-rand:
+          files:
+            - "!$test"
+          deny:
+            - pkg: math/rand
+              desc: "tokens and IDs use crypto/rand (docs/security.md)"
+            - pkg: math/rand/v2
+              desc: "tokens and IDs use crypto/rand (docs/security.md)"
+        domain-knows-no-wails:
+          files:
+            - "**/internal/surface/**"
+          deny:
+            - pkg: github.com/wailsapp/wails/v3
+              desc: "surface is pure domain; Wails lives in main and adapters (docs/architecture.md)"
+  exclusions:
+    # Wails platform scaffolding and npm packages that ship Go files.
+    paths:
+      - ^build/
+      - ^frontend/
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - forcetypeassert
+          - gosec
+
+formatters:
+  exclusions:
+    paths:
+      - ^build/
+      - ^frontend/
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/doodlincorp/metamong

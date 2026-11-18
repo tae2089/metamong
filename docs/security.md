@@ -1,0 +1,56 @@
+# 보안
+
+위협 모델: 같은 PC의 다른 프로세스가 MCP 서버를 호출하거나, agent가 보낸 payload가 WebView에서 코드를 실행하거나, 토큰이 디스크 · 로그에 남는 것. 기준은 spec §5.3과 §6이다.
+
+## 1. MCP 서버 노출
+
+- `127.0.0.1:0`에만 바인딩한다. `0.0.0.0`, `localhost`, 빈 호스트(`:port`)를 쓰지 않는다. `localhost`는 IPv6나 다른 주소로 풀릴 수 있다.
+- 포트는 OS가 고른 임의 포트다. 고정 포트를 쓰지 않는다.
+- 세션이 끝나면 서버를 닫는다.
+
+## 2. 세션 토큰
+
+- 토큰은 세션마다 `crypto/rand`로 새로 만든다. 32바이트 이상이다. `math/rand`를 쓰지 않는다.
+- 자식 프로세스에는 환경변수 `METAMONG_MCP_TOKEN`으로만 넘긴다.
+- 임시 MCP 설정 파일에는 토큰 값 대신 `${METAMONG_MCP_TOKEN}` 참조만 적는다. 파일 권한은 `0600`이고, 세션 종료 때 삭제한다.
+- 토큰 환경변수 이름에 Claude Code가 자격 증명으로 다루는 이름(`ANTHROPIC_AUTH_TOKEN` 등)을 쓰지 않는다.
+- 토큰 값은 로그, 에러 메시지, 도구 결과, 이벤트 데이터, 패닉 메시지에 넣지 않는다. 요청 헤더를 통째로 로그에 남기지 않는다.
+
+## 3. 토큰 검증
+
+- 모든 MCP 요청은 토큰 middleware를 거친다. middleware를 거치지 않는 경로를 만들지 않는다.
+- 비교는 `crypto/subtle.ConstantTimeCompare`로 한다. `==`, `bytes.Equal`, `strings.EqualFold`를 쓰지 않는다.
+- 헤더가 없거나, `Bearer ` 형식이 아니거나, 값이 틀리면 401로 거부한다. 거부 응답에 기대 값의 힌트를 넣지 않는다.
+- 검증 실패를 통과로 처리하는 분기(fail-open)는 [Bug]다.
+
+## 4. 렌더링하는 payload
+
+agent payload는 **신뢰하지 않는 입력**이다.
+
+- 크기 제한을 둔다. 요청 본문은 `http.MaxBytesReader`로 제한한다. 값은 구현 때 정한다 (예정).
+- 백엔드는 JSON 문법, `kind`, 필수 필드를 검증한다. 현재 `surface.Surface.Validate`가 이 일을 한다.
+- 프론트엔드는 payload를 A2UI 렌더러(`@a2ui/lit`)와 vega-embed로만 그린다.
+  - `innerHTML`, `unsafeHTML`, `unsafeSVG`, `eval`, `new Function`을 쓰지 않는다.
+  - payload 안의 스크립트, 임의 HTML, 외부 URL을 렌더링하지 않는다.
+- Vega-Lite 위험 요소:
+  - `data.url`을 막는다. 데이터는 spec 안의 `values`만 허용한다. 막는 위치는 vega-embed loader 설정과 사전 검사 중 구현 때 정한다 (예정).
+  - Vega expression(`signal`, `expr`, `calculate`, `filter`)은 Vega 인터프리터 안에서 평가된다. `vega-interpreter` 기반 CSP 호환 모드를 검토한다 (예정).
+  - `href` 채널과 `usermeta`로 링크 · 설정을 주입하지 못하게 한다.
+- 잘못된 payload 하나가 캔버스 전체를 깨면 안 된다. 카드 단위로 에러를 격리한다 (spec §8-7).
+
+## 5. Wails 바인딩
+
+- 바인딩된 서비스의 공개 메서드는 모두 WebView에서 호출할 수 있다. 그래서 읽기 전용만 바인딩한다 ([`architecture.md`](architecture.md) §3).
+- 캔버스 렌더링 코드는 Go 바인딩을 호출하지 않는다. 폼 제출만 정해진 이벤트로 보낸다.
+- 백엔드는 폼 제출 이벤트의 `surface_id`가 실제 대기 중인 요청인지 확인한다. 모르는 ID는 무시하고 로그만 남긴다.
+
+## 6. 자식 프로세스
+
+- `exec.Command`에 셸 문자열을 넘기지 않는다(`sh -c` 금지). 인자는 슬라이스로 넘긴다.
+- 자식 환경변수는 부모 환경에 필요한 값만 더한다. 토큰을 명령줄 인자로 넘기지 않는다. 명령줄 인자는 `ps`로 보인다.
+
+## 7. 비밀값 다루기
+
+- 비밀값을 코드, 테스트 고정값, 문서, 커밋에 넣지 않는다. 테스트 토큰은 테스트 안에서 생성한다.
+- 비밀값을 찾으려고 검색 도구를 쓰지 않는다.
+- `.env`, `*.pem`, `*.key` 파일은 읽거나 수정하지 않는다. 하네스 훅이 이를 막는다.

@@ -1,0 +1,83 @@
+# 아키텍처
+
+제품 동작은 [`spec.md`](spec.md) §4가 기준이다. 이 문서는 코드 구조와 경계 규칙을 정한다.
+
+## 1. 패키지 지도
+
+| 경로 | 책임 | 상태 |
+| --- | --- | --- |
+| `main.go` | Wails 앱 조립. 서비스 생성, 바인딩, 창 생성. 로직을 두지 않는다 | 있음 |
+| `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
+| `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
+| `internal/mcpserver` | MCP Streamable HTTP 서버. `render_ui`, `request_input` 도구. 토큰 middleware | 예정 |
+| `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스, 토큰, 임시 MCP 설정 파일 | 예정 |
+| `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
+
+## 2. 데이터 흐름
+
+### 렌더링 (spec §5.1)
+
+```
+claude (PTY child)
+  -> HTTP POST 127.0.0.1:<port>/mcp  (Bearer token)
+  -> mcpserver: token check, input decode
+  -> canvas.Renderer.Render(surface)
+       -> surface.Store.Upsert  (validate, store, assign revision)
+       -> Emitter.Emit("surface:changed", stored surface)   # outside the store lock
+  -> frontend: surface:changed listener -> card create, or update if revision is higher
+  <- tool result {surface_id, status}
+```
+
+### 입력 요청 (spec §5.2, 예정)
+
+```
+claude -> mcpserver.request_input -> Renderer로 폼 surface 표시
+       -> 대기 (submit | cancel | timeout | session end)
+frontend form submit -> 정해진 이벤트 -> session/mcpserver가 대기 중 요청에 값 전달
+       <- tool result {status, values}
+```
+
+### 터미널 (예정)
+
+```
+PTY read goroutine -> 8–16ms 묶음 -> Wails event -> xterm.js write
+xterm.js input/resize -> 바인딩 메서드 -> PTY write/resize
+```
+
+## 3. 신뢰 경계
+
+Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 호출할 수 있다**. WebView는 agent가 보낸 payload를 렌더링하므로 신뢰하지 않는다.
+
+| 타입 | 사용처 | 규칙 |
+| --- | --- | --- |
+| `canvas.Service` | 프론트엔드에 바인딩 | 읽기 전용. 상태를 바꾸는 메서드를 추가하지 않는다 |
+| `canvas.Renderer` | 백엔드(MCP 서버) | 바인딩하지 않는다. surface를 바꾸는 유일한 경로 |
+| 폼 제출 | 프론트엔드 -> 백엔드 | 정해진 이벤트 하나로만 받는다. 백엔드가 대기 중 요청 ID와 대조한다 (예정) |
+| 터미널 입력 · 크기 변경 | 프론트엔드 -> 백엔드 | 전용 서비스 메서드. 현재 세션 PTY에만 쓴다 (예정) |
+
+검사 방법: `main.go`의 `application.NewService(...)` 목록에 `Renderer`나 세션 제어 타입이 들어가면 안 된다.
+
+## 4. 의존 방향
+
+위에서 아래로만 import한다.
+
+```
+main
+  -> internal/session      (예정)
+  -> internal/mcpserver    (예정)
+  -> internal/canvas
+  -> internal/surface
+```
+
+- `surface`는 다른 내부 패키지를 import하지 않는다.
+- `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
+- `mcpserver`는 `canvas.Renderer`(또는 그 인터페이스)를 받는다. `session`을 import하지 않는다 (예정).
+- `session`은 `mcpserver`를 시작 · 종료할 수 있다 (예정).
+- `github.com/wailsapp/wails/v3`는 `main`과, 필요하면 `session`의 이벤트 어댑터에서만 import한다.
+
+## 5. 확장 지점
+
+spec §7의 확장 지점만 인터페이스로 둔다 (예정).
+
+- `AgentLauncher`: agent 실행 명령과 MCP 설정 생성. MVP 구현체는 Claude Code.
+- `PTY`: 읽기, 쓰기, 크기 변경, 종료. MVP 구현체는 `creack/pty`.

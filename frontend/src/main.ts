@@ -1,0 +1,1 @@
+import "./metamong-app";

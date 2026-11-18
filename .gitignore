@@ -1,0 +1,15 @@
+.task
+.wails
+bin
+frontend/dist
+frontend/node_modules
+
+# Frontend test output
+frontend/playwright-report
+frontend/test-results
+
+# Local task workspace (docs/workflow.md)
+_workspace/
+
+# Local tool state
+.serena/

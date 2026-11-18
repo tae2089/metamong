@@ -1,0 +1,182 @@
+package surface_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+
+	"github.com/doodlincorp/metamong/internal/surface"
+)
+
+func vegaLite(t *testing.T, title string) surface.Surface {
+	t.Helper()
+	return surface.Surface{
+		ID:      "chart",
+		Kind:    surface.KindVegaLite,
+		Title:   title,
+		Payload: json.RawMessage(`{"mark":"bar"}`),
+	}
+}
+
+func TestStore_Upsert_NewIDIsCreated(t *testing.T) {
+	store := surface.NewStore()
+
+	_, status, err := store.Upsert(vegaLite(t, "first"))
+	if err != nil {
+		t.Fatalf("Upsert() error = %v", err)
+	}
+	if status != surface.StatusCreated {
+		t.Errorf("Upsert() status = %q, want %q", status, surface.StatusCreated)
+	}
+}
+
+func TestStore_Upsert_SameIDUpdatesInPlace(t *testing.T) {
+	store := surface.NewStore()
+	mustUpsert(t, store, surface.Surface{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)})
+	mustUpsert(t, store, vegaLite(t, "before"))
+	mustUpsert(t, store, surface.Surface{ID: "b", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)})
+
+	_, status, err := store.Upsert(vegaLite(t, "after"))
+	if err != nil {
+		t.Fatalf("Upsert() error = %v", err)
+	}
+	if status != surface.StatusUpdated {
+		t.Errorf("Upsert() status = %q, want %q", status, surface.StatusUpdated)
+	}
+
+	got := store.List()
+	if ids := idsOf(got); fmt.Sprint(ids) != "[a chart b]" {
+		t.Errorf("List() order = %v, want [a chart b]", ids)
+	}
+	if got[1].Title != "after" {
+		t.Errorf("List()[1].Title = %q, want %q", got[1].Title, "after")
+	}
+}
+
+func TestStore_Upsert_RejectsInvalidSurface(t *testing.T) {
+	tests := []struct {
+		name string
+		in   surface.Surface
+	}{
+		{"empty id", surface.Surface{Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)}},
+		{"unknown kind", surface.Surface{ID: "x", Kind: "html", Payload: json.RawMessage(`{}`)}},
+		{"empty payload", surface.Surface{ID: "x", Kind: surface.KindA2UI}},
+		{"payload is not JSON", surface.Surface{ID: "x", Kind: surface.KindA2UI, Payload: json.RawMessage(`{`)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+
+			_, _, err := store.Upsert(tt.in)
+			if !errors.Is(err, surface.ErrInvalidSurface) {
+				t.Errorf("Upsert() error = %v, want ErrInvalidSurface", err)
+			}
+			if n := len(store.List()); n != 0 {
+				t.Errorf("List() len = %d, want 0 after rejected upsert", n)
+			}
+		})
+	}
+}
+
+func TestStore_List_ReturnsCopy(t *testing.T) {
+	store := surface.NewStore()
+	mustUpsert(t, store, vegaLite(t, "original"))
+
+	got := store.List()
+	got[0].Title = "mutated"
+
+	if title := store.List()[0].Title; title != "original" {
+		t.Errorf("stored Title = %q, want %q", title, "original")
+	}
+}
+
+func TestStore_Upsert_RevisionIncreasesOnEveryWrite(t *testing.T) {
+	store := surface.NewStore()
+
+	first := mustUpsert(t, store, vegaLite(t, "v1"))
+	other := mustUpsert(t, store, surface.Surface{ID: "b", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)})
+	second := mustUpsert(t, store, vegaLite(t, "v2"))
+
+	if first.Revision >= other.Revision || other.Revision >= second.Revision {
+		t.Errorf("revisions = %d, %d, %d, want strictly increasing", first.Revision, other.Revision, second.Revision)
+	}
+	if got := store.List()[0].Revision; got != second.Revision {
+		t.Errorf("List()[0].Revision = %d, want %d", got, second.Revision)
+	}
+}
+
+func TestStore_Upsert_IgnoresCallerRevision(t *testing.T) {
+	store := surface.NewStore()
+	s := vegaLite(t, "v1")
+	s.Revision = 1000
+
+	stored := mustUpsert(t, store, s)
+
+	if stored.Revision == 1000 {
+		t.Errorf("Revision = %d, want store-assigned value", stored.Revision)
+	}
+}
+
+func TestStore_Upsert_KeepsOwnCopyOfPayload(t *testing.T) {
+	store := surface.NewStore()
+	s := vegaLite(t, "v1")
+	s.Payload = json.RawMessage(`{"n":1}`)
+
+	returned := mustUpsert(t, store, s)
+	s.Payload[5] = '9'
+	returned.Payload[5] = '8'
+
+	if got := string(store.List()[0].Payload); got != `{"n":1}` {
+		t.Errorf("stored Payload = %s, want {\"n\":1}", got)
+	}
+}
+
+func TestStore_List_PayloadIsCopy(t *testing.T) {
+	store := surface.NewStore()
+	s := vegaLite(t, "v1")
+	s.Payload = json.RawMessage(`{"n":1}`)
+	mustUpsert(t, store, s)
+
+	store.List()[0].Payload[5] = '9'
+
+	if got := string(store.List()[0].Payload); got != `{"n":1}` {
+		t.Errorf("stored Payload = %s, want {\"n\":1}", got)
+	}
+}
+
+func TestStore_ConcurrentUpsert(t *testing.T) {
+	store := surface.NewStore()
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Go(func() {
+			s := surface.Surface{ID: fmt.Sprintf("s%d", i%10), Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)}
+			if _, _, err := store.Upsert(s); err != nil {
+				t.Errorf("Upsert() error = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	if n := len(store.List()); n != 10 {
+		t.Errorf("List() len = %d, want 10", n)
+	}
+}
+
+func mustUpsert(t *testing.T, store *surface.Store, s surface.Surface) surface.Surface {
+	t.Helper()
+	stored, _, err := store.Upsert(s)
+	if err != nil {
+		t.Fatalf("Upsert(%q) error = %v", s.ID, err)
+	}
+	return stored
+}
+
+func idsOf(list []surface.Surface) []string {
+	ids := make([]string, len(list))
+	for i, s := range list {
+		ids[i] = s.ID
+	}
+	return ids
+}

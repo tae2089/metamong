@@ -1,0 +1,139 @@
+version: '3'
+
+vars:
+  APP_NAME: "metamong"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  # Target OS for build/package/run. Defaults to the host OS, and is overridden
+  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
+  # tasks below dispatch to the matching platform Taskfile via this variable.
+  GOOS: '{{.GOOS | default OS}}'
+  # Go packages owned by this repo. ./... would also pick up Wails platform
+  # scaffolding under build/ and Go files shipped inside frontend/node_modules.
+  GO_PKGS: ". ./internal/..."
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+  ios: ./build/ios/Taskfile.yml
+  android: ./build/android/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  install:msix:tools:
+    summary: Installs tools required for Windows MSIX packaging
+    cmds:
+      - task: windows:install:msix:tools
+
+  setup:docker:
+    summary: Builds Docker image for cross-compilation (~800MB download)
+    cmds:
+      - task: common:setup:docker
+
+  build:server:
+    summary: Builds the application in server mode (no GUI, HTTP server only)
+    cmds:
+      - task: common:build:server
+
+  run:server:
+    summary: Runs the application in server mode
+    cmds:
+      - task: common:run:server
+
+  build:docker:
+    summary: Builds a Docker image for server mode deployment
+    cmds:
+      - task: common:build:docker
+
+  run:docker:
+    summary: Builds and runs the Docker image
+    cmds:
+      - task: common:run:docker
+
+  # --- Quality gates (docs/verification.md) ---
+
+  fmt:
+    summary: Formats Go and frontend code
+    deps: [common:install:frontend:deps]
+    cmds:
+      - golangci-lint fmt
+      - npm --prefix frontend run fmt
+
+  lint:
+    summary: Runs all linters
+    cmds:
+      - task: lint:go
+      - task: lint:fe
+
+  lint:go:
+    summary: Runs golangci-lint (.golangci.yml)
+    cmds:
+      - golangci-lint run ./...
+
+  lint:fe:
+    summary: Type-checks, lints, and checks formatting of the frontend
+    deps: [common:install:frontend:deps]
+    cmds:
+      - npm --prefix frontend run lint
+
+  test:
+    summary: Runs Go and frontend component tests
+    cmds:
+      - task: test:go
+      - task: test:fe
+
+  test:go:
+    summary: Runs Go tests with the race detector
+    cmds:
+      - go test -race {{.GO_PKGS}}
+
+  test:fe:
+    summary: Runs Lit component tests (Vitest + happy-dom)
+    deps: [common:install:frontend:deps]
+    cmds:
+      - npm --prefix frontend run test
+
+  test:e2e:
+    summary: Runs Playwright E2E against the fake Wails runtime
+    deps: [common:install:frontend:deps]
+    cmds:
+      - npm --prefix frontend run test:e2e
+
+  harness:validate:
+    summary: Checks .claude/ agents, skills, hooks, and doc links
+    cmds:
+      - bash .claude/scripts/validate-harness.sh
+
+  verify:
+    summary: Lint, unit/component tests, and harness checks. Run before /self-review.
+    cmds:
+      - task: lint
+      - task: test
+      - task: harness:validate
+
+  verify:live:
+    summary: Optional. Runs the app with a real claude to check the MCP wiring (planned)
+    cmds:
+      - cmd: echo "verify:live is planned; it needs internal/session and internal/mcpserver (docs/verification.md)" && exit 1

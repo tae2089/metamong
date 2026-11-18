@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="metamong"
+        Arguments=""
+        InstallLocation="C:\Program Files\Doodlin\Metamong">
+    </Installer>
+    <PackageInformation
+        PackageName="Metamong"
+        PackageDisplayName="Metamong"
+        PublisherName="CN=Doodlin"
+        PublisherDisplayName="Doodlin"
+        Version="0.1.0.0"
+        PackageDescription="Live UI canvas for AI coding agents">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+            
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="kr.co.doodlin.metamong"
+                Description="Live UI canvas for AI coding agents"
+                DisplayName="Metamong"
+                ExecutableName="metamong"
+                EntryPoint="Windows.FullTrustApplication">
+                
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>Metamong</DisplayName>
+            <PublisherDisplayName>Doodlin</PublisherDisplayName>
+            <Description>Live UI canvas for AI coding agents</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="metamong.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>
