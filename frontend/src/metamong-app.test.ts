@@ -240,10 +240,11 @@ describe("metamong-app", () => {
     button(tabs(el)[0], "세션 다시 열기").click();
     button(tabs(el)[0], "세션 다시 열기").click();
     finish();
-    await new Promise((r) => setTimeout(r, 0));
-    button(tabs(el)[0], "세션 다시 열기").click();
-
-    expect(fake.reopened).toEqual(["a", "a"]);
+    // The second press counts once the first reopen has finished.
+    await vi.waitFor(() => {
+      button(tabs(el)[0], "세션 다시 열기").click();
+      expect(fake.reopened).toEqual(["a", "a"]);
+    });
   });
 
   it("offers no reopen on a row whose agent runs", async () => {
@@ -266,14 +267,18 @@ describe("metamong-app", () => {
 
   it("shows no dialog when reopening fails because the app is closing", async () => {
     fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
-    fake.reopen = () =>
-      Promise.reject(new Error("desktop controller closed", { cause: { code: "closed" } }));
+    const failed = Promise.reject(
+      new Error("desktop controller closed", { cause: { code: "closed" } }),
+    );
+    failed.catch(() => undefined);
+    fake.reopen = () => failed;
     const el = await mount();
 
     button(tabs(el)[0], "세션 다시 열기").click();
 
-    await vi.waitFor(() => expect(fake.reopened).toEqual(["a"]));
-    await new Promise((r) => setTimeout(r, 0));
+    // The app handles the rejection before this test's own handler runs.
+    await failed.catch(() => undefined);
+    expect(fake.reopened).toEqual(["a"]);
     expect(fake.errors).toEqual([]);
   });
 
@@ -396,13 +401,22 @@ describe("metamong-app", () => {
   });
 
   it("offers a notice's way only to sessions in the list", async () => {
-    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    fake.list = () => Promise.resolve([info("a"), info("b", "새 세션", "working")]);
     const el = await mount();
 
+    emit(info("a", "새 세션", "exited"));
+    emit(info("b", "새 세션", "exited"));
     emit(info("b", "새 세션", "closed"));
     await el.updateComplete;
+    const n = notices(el);
+    button(n.shadowRoot, "알림").click();
+    await n.updateComplete;
 
-    expect(notices(el).sessionIds).toEqual(["a"]);
+    const ways = [...(n.shadowRoot?.querySelectorAll(".item") ?? [])].map((item) =>
+      [...item.querySelectorAll("button")].some((b) => b.textContent?.trim() === "세션으로 이동"),
+    );
+    // Newest first: b's notice, then a's.
+    expect(ways).toEqual([false, true]);
   });
 
   it("moves to the right tab when the active tab closes", async () => {

@@ -151,6 +151,7 @@ test("a session row shows its close button only on hover", async ({ page }) => {
   const close = row.getByRole("button", { name: "세션 닫기" });
   const opacity = () => close.evaluate((b) => getComputedStyle(b).opacity);
 
+  // The middle of the window is on the canvas, away from every session row.
   await page.mouse.move(640, 400);
   await expect.poll(opacity).toBe("0");
   await row.hover();
@@ -169,6 +170,7 @@ test("an exited session's row shows its reopen button without hover", async ({ p
   );
   const reopen = page.getByRole("tab").first().getByRole("button", { name: "세션 다시 열기" });
 
+  // Off the row, so the button shows without hover.
   await page.mouse.move(640, 400);
   await expect.poll(() => reopen.evaluate((b) => getComputedStyle(b).opacity)).toBe("1");
   await reopen.click();

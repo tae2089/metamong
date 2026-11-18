@@ -1,4 +1,4 @@
-import { LitElement, css, html, svg } from "lit";
+import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { isAppClosing } from "./errors";
 import "./metamong-notices";
@@ -114,6 +114,8 @@ export class MetamongApp extends LitElement {
   private unsubscribe?: () => void;
   /** Sessions that closed while the initial list was loading. */
   private closedDuringLoad = new Set<string>();
+  /** The listed session ids; a new array only when the ids change, so the bell does not redraw on every status change. */
+  private sessionIds: string[] = [];
   /** Sessions that changed while the initial list was loading; their notices wait for the list. */
   private changedDuringLoad = new Set<string>();
 
@@ -275,6 +277,14 @@ export class MetamongApp extends LitElement {
     this.panelWidth = readPanelWidth();
     this.sidebarOpen = readSidebarOpen();
     this.notices = readNotices();
+  }
+
+  override willUpdate(changed: PropertyValues<this>) {
+    if (!changed.has("sessions")) return;
+    const ids = this.sessions.map((s) => s.session_id);
+    if (ids.length !== this.sessionIds.length || ids.some((id, i) => id !== this.sessionIds[i])) {
+      this.sessionIds = ids;
+    }
   }
 
   override connectedCallback() {
@@ -491,7 +501,7 @@ export class MetamongApp extends LitElement {
         <span class="spacer"></span>
         <metamong-notices
           .notices=${this.notices}
-          .sessionIds=${this.sessions.map((s) => s.session_id)}
+          .sessionIds=${this.sessionIds}
           @notice-confirm=${this.confirmNotice}
           @notice-confirm-all=${() => this.setNotices([])}
           @notice-open=${this.openNotice}
