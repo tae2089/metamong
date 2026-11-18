@@ -411,3 +411,21 @@ func TestHandler_RequestInput_OlderRequestRegisteredLateDoesNotReplaceNewer(t *t
 		t.Errorf("newer result = %+v, want submitted env=new", got)
 	}
 }
+
+func TestInputs_CancelAll_EndsLaterRequestsAtOnce(t *testing.T) {
+	env := newInputEnv(t)
+	env.inputs.CancelAll()
+
+	done := make(chan callOutcome, 1)
+	go func() {
+		res, err := env.cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "request_input", Arguments: formArgs("late")})
+		done <- callOutcome{res: res, err: err}
+	}()
+
+	if got := waitResult(t, done); got.Status != "cancelled" {
+		t.Errorf("result after CancelAll = %+v, want cancelled", got)
+	}
+	if err := env.inputs.Submit("late", 1, nil); !errors.Is(err, mcpserver.ErrNoPendingInput) {
+		t.Errorf("Submit() after CancelAll error = %v, want ErrNoPendingInput", err)
+	}
+}

@@ -40,7 +40,7 @@ frontend form action -> 정해진 이벤트 -> Inputs.Submit(surface_id, revisio
 ```
 
 - 요청 ID는 폼 surface의 `revision`이다. 교체된 폼에서 늦게 온 제출은 revision이 달라 `ErrNoPendingInput`으로 거절된다.
-- 세션이 끝나면 `Inputs.CancelAll()`을 부른다.
+- 세션이 끝나면 `Inputs.CancelAll()`을 부른다. 그 뒤에 들어온 요청은 기다리지 않고 바로 `cancelled`로 끝난다. 종료 중에 도착한 호출이 시간 초과까지 남지 않게 한다. `Inputs`는 다시 열리지 않으므로 세션마다 `NewInputs`로 새로 만든다.
 - 프론트엔드 이벤트와 `InputNotifier`의 Wails 연결은 세션 단계에서 한다 (예정).
 
 ### 터미널 (예정)

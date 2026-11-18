@@ -74,6 +74,7 @@ type Inputs struct {
 
 	mu      sync.Mutex
 	pending map[string]*pendingInput
+	closed  bool // set by CancelAll; later requests end at once
 }
 
 // NewInputs returns an empty Inputs. A nil notifier means no notification.
@@ -95,9 +96,11 @@ func (in *Inputs) Cancel(surfaceID string, revision uint64) error {
 }
 
 // CancelAll ends every waiting request as cancelled. Call it when the
-// session ends.
+// session ends. Requests that arrive later end as cancelled at once, so a
+// call racing with shutdown does not wait for its timeout.
 func (in *Inputs) CancelAll() {
 	in.mu.Lock()
+	in.closed = true
 	ended := make([]InputClosed, 0, len(in.pending))
 	for id, p := range in.pending {
 		delete(in.pending, id)
@@ -115,12 +118,13 @@ func (in *Inputs) CancelAll() {
 // cancelled, and a request older than the one already waiting ends as
 // cancelled at once. Render and wait are not atomic, so two calls on one
 // surface can register in either order; the revision decides, because the
-// higher revision is the form on screen.
+// higher revision is the form on screen. After CancelAll every new request
+// ends as cancelled at once.
 func (in *Inputs) wait(surfaceID string, revision uint64) *pendingInput {
 	p := &pendingInput{revision: revision, done: make(chan inputResult, 1)}
 	in.mu.Lock()
 	ended := p
-	if cur := in.pending[surfaceID]; cur == nil || cur.revision < revision {
+	if cur := in.pending[surfaceID]; !in.closed && (cur == nil || cur.revision < revision) {
 		in.pending[surfaceID] = p
 		ended = cur
 	}
