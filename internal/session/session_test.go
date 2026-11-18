@@ -330,6 +330,13 @@ func TestSession_Resize_ChangesTerminalSize(t *testing.T) {
 	env.output.waitFor(t, "size=132x40 err=<nil>")
 }
 
+func TestSession_Start_PassesResumeToLauncher(t *testing.T) {
+	env := startSession(t, "echo", func(c *session.Config) { c.Resume = "0b6f2c8e-1d2a-4f3b-9c4d-5e6f7a8b9c0d" })
+	if got := env.launcher.launched().Resume; got != "0b6f2c8e-1d2a-4f3b-9c4d-5e6f7a8b9c0d" {
+		t.Errorf("LaunchConfig.Resume = %q, want the Config.Resume value", got)
+	}
+}
+
 func TestSession_Start_GivesTokenOnlyThroughEnv(t *testing.T) {
 	env := startSession(t, "echo")
 	launched := env.launcher.launched()

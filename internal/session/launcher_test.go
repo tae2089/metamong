@@ -86,6 +86,28 @@ func TestClaudeCode_Command_RunsInteractiveWithMetamongTools(t *testing.T) {
 	}
 }
 
+func TestClaudeCode_Command_ResumeComesBeforeAllowedTools(t *testing.T) {
+	path := fakeClaude(t)
+	cmd, err := session.ClaudeCode{Path: path}.Command(session.LaunchConfig{
+		MCPConfigPath: "/tmp/c.json",
+		SettingsPath:  "/tmp/h.json",
+		Resume:        "0b6f2c8e-1d2a-4f3b-9c4d-5e6f7a8b9c0d",
+	})
+	if err != nil {
+		t.Fatalf("Command() error = %v", err)
+	}
+	wantArgs := []string{
+		path,
+		"--mcp-config", "/tmp/c.json",
+		"--settings", "/tmp/h.json",
+		"--resume", "0b6f2c8e-1d2a-4f3b-9c4d-5e6f7a8b9c0d",
+		"--allowedTools", "mcp__metamong__render_ui", "mcp__metamong__request_input",
+	}
+	if !slices.Equal(cmd.Args, wantArgs) {
+		t.Errorf("Command() args = %q, want %q", cmd.Args, wantArgs)
+	}
+}
+
 func TestClaudeCode_Command_SetsChildEnvOnce(t *testing.T) {
 	t.Setenv("METAMONG_MCP_TOKEN", "stale")
 	t.Setenv("TERM", "xterm-ghostty")

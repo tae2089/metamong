@@ -67,6 +67,9 @@ type LaunchConfig struct {
 	Token string
 	// Dir is the agent's working directory. Empty means the app's directory.
 	Dir string
+	// Resume is the conversation to resume. Empty starts a new one
+	// (spec §4.7).
+	Resume string
 }
 
 // AgentLauncher builds the command that starts the agent. The session runs
@@ -96,12 +99,13 @@ func (c ClaudeCode) Command(lc LaunchConfig) (*exec.Cmd, error) {
 	// name, so it stays last.
 	// The session stops the agent by signal to its process group (spec
 	// §4.3), not by context.
-	//nolint:gosec // G204: path comes from LookPath; args are fixed, no shell
-	cmd := exec.CommandContext(context.Background(), path,
-		"--mcp-config", lc.MCPConfigPath,
-		"--settings", lc.SettingsPath,
-		"--allowedTools", renderUITool, requestInputTool,
-	)
+	args := []string{"--mcp-config", lc.MCPConfigPath, "--settings", lc.SettingsPath}
+	if lc.Resume != "" {
+		args = append(args, "--resume", lc.Resume)
+	}
+	args = append(args, "--allowedTools", renderUITool, requestInputTool)
+	//nolint:gosec // G204: path comes from LookPath; args are a list, no shell
+	cmd := exec.CommandContext(context.Background(), path, args...)
 	cmd.Dir = lc.Dir
 	cmd.Env = childEnv(os.Environ(), map[string]string{
 		TokenEnv:                             lc.Token,

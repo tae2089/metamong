@@ -62,6 +62,8 @@ type Config struct {
 	Transcript TranscriptSink
 	// Dir is the agent's working directory. Empty means the app's directory.
 	Dir string
+	// Resume is passed to the launcher as LaunchConfig.Resume.
+	Resume string
 	// Cols and Rows are the initial terminal size. If either is zero, the
 	// size is 80x24.
 	Cols, Rows uint16
@@ -209,6 +211,7 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 		SettingsPath:  s.settingsPath,
 		Token:         token,
 		Dir:           cfg.Dir,
+		Resume:        cfg.Resume,
 	})
 	if err != nil {
 		return fmt.Errorf("build agent command: %w", err)
