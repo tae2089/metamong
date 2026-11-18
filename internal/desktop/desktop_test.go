@@ -638,9 +638,11 @@ func claudeConfigDir(t *testing.T) string {
 	return resolved
 }
 
-// postHook sends a hook request for the latest launch like Claude Code does.
-func (e *env) postHook(t *testing.T, hookEvent, transcriptPath string) {
+// postPromptHook sends a UserPromptSubmit hook request for the latest launch
+// like Claude Code does.
+func (e *env) postPromptHook(t *testing.T, transcriptPath string) {
 	t.Helper()
+	const hookEvent = "UserPromptSubmit"
 	cfg := e.launcher.last(t)
 	raw, err := os.ReadFile(cfg.SettingsPath)
 	if err != nil {
@@ -714,7 +716,7 @@ func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
 	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000001.jsonl")
 	writeTranscript(t, path, userLine("u1", first), assistantLine("a1", "answer"), userLine("u2", "second"))
 
-	e.postHook(t, "UserPromptSubmit", path)
+	e.postPromptHook(t, path)
 
 	chat := e.emit.waitFor(t, "chat:messages", func(ev event) bool {
 		m, ok := ev.data.(desktop.ChatMessages)
@@ -748,7 +750,7 @@ func TestSessions_Reopen_ResumesLastTranscript(t *testing.T) {
 			if tt.file != "" {
 				path := filepath.Join(projects, tt.file)
 				writeTranscript(t, path, userLine("u1", "hello"))
-				e.postHook(t, "UserPromptSubmit", path)
+				e.postPromptHook(t, path)
 			}
 			e.exit(t, id)
 			first := e.launcher.last(t)
