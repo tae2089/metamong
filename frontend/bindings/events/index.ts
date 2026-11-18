@@ -9,7 +9,32 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "agent:status".
+ */
+export const AgentStatus = "agent:status";
+
+/**
+ * Name of the custom event "form:cancel".
+ */
+export const FormCancel = "form:cancel";
+
+/**
+ * Name of the custom event "form:submit".
+ */
+export const FormSubmit = "form:submit";
+
+/**
+ * Name of the custom event "input:closed".
+ */
+export const InputClosed = "input:closed";
+
+/**
  * Name of the custom event "surface:changed".
  */
 export const SurfaceChanged = "surface:changed";
+
+/**
+ * Name of the custom event "terminal:output".
+ */
+export const TerminalOutput = "terminal:output";
 

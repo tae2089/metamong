@@ -27,6 +27,7 @@ frontend/src/
 - `revision`은 `Store`가 쓰기마다 올리는 번호다. 동시 렌더의 이벤트와 초기 목록은 순서가 뒤바뀔 수 있다. 그래서 카드는 `revision`이 더 클 때만 바꾼다.
 - 초기 목록 로드가 실패하면 빈 상태가 아니라 오류 문구를 보인다. 이벤트는 계속 받는다.
 - 이벤트 이름 문자열은 Go 상수 `canvas.EventSurfaceChanged`와 같아야 한다.
+- 나머지 앱 이벤트(`terminal:output`, `agent:status`, `input:closed`, `form:submit`, `form:cancel`)의 이름과 payload는 spec §4.5가 기준이다. Go 상수는 `internal/desktop`의 `Event*`다.
 - 초기 로드와 이벤트가 겹쳐도 결과가 같아야 한다. 같은 surface를 두 번 적용해도 카드가 하나다.
 
 ## 3. A2UI (예정)

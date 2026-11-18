@@ -37,6 +37,12 @@
 - `statusReporter`의 mutex는 마지막 상태를 지키고 `StatusSink` 호출을 한 번에 하나로 줄 세운다. 그래서 이 mutex는 잠근 채 외부 콜백을 부른다(§1의 예외). `StatusSink`는 빨리 끝나야 하고 `Session`을 다시 부르면 안 된다.
 - `exited`는 `Exited()` 채널을 닫기 전에 알린다. 그 뒤 hook은 무시한다.
 
+## 3.2 앱 세션 (`desktop.Controller`)
+
+- `Start`는 `session.Start`를 락 밖에서 부른다. 끝날 때까지 `starting` 채널을 열어 두고, `Close`는 이 채널이 닫히기를 기다린다.
+- `Start`가 끝날 때 `Close`가 이미 불렸으면, `Start`가 방금 만든 세션을 스스로 닫고 `ErrClosed`를 돌려준다. `Close`가 제한 시간 때문에 먼저 돌아갔어도 세션이 남지 않는다.
+- 터미널 크기 변경은 `resizeMu`로 줄 세운다. 저장한 마지막 크기가 마지막으로 PTY에 적용된다. 락 순서는 `resizeMu` 다음 `mu`다.
+
 ## 4. 대기 중 요청 (`request_input`, 예정)
 
 - 대기 중 요청은 `surface_id`를 키로 하는 맵에 둔다. 맵은 mutex로 보호한다.

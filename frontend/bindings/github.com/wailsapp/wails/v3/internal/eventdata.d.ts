@@ -7,12 +7,23 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as desktop$0 from "../../../../doodlincorp/metamong/internal/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as mcpserver$0 from "../../../../doodlincorp/metamong/internal/mcpserver/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as surface$0 from "../../../../doodlincorp/metamong/internal/surface/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "agent:status": desktop$0.AgentStatus;
+            "form:cancel": desktop$0.FormCancel;
+            "form:submit": desktop$0.FormSubmit;
+            "input:closed": mcpserver$0.InputClosed;
             "surface:changed": surface$0.Surface;
+            "terminal:output": desktop$0.TerminalOutput;
         }
     }
 }

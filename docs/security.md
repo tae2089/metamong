@@ -42,6 +42,7 @@ agent payload는 **신뢰하지 않는 입력**이다.
 ## 5. Wails 바인딩
 
 - 바인딩된 서비스의 공개 메서드는 모두 WebView에서 호출할 수 있다. 그래서 읽기 전용만 바인딩한다 ([`architecture.md`](architecture.md) §3).
+- 예외는 `desktop.TerminalService`(`Write`, `Resize`)다. 사용자가 터미널에 입력하려면 WebView가 agent PTY에 쓸 수 있어야 한다(spec §4.5). 이 서비스는 WebView를 믿는다는 전제에 선다. WebView에서 코드가 실행되면 agent에 명령을 입력할 수 있다. 그래서 Agent가 보낸 payload를 A2UI · vega-embed로만 렌더하고 raw HTML을 넣지 않는 규칙(§4)이 이 경로의 유일한 방어선이다.
 - 캔버스 렌더링 코드는 Go 바인딩을 호출하지 않는다. 폼 제출만 정해진 이벤트로 보낸다.
 - 백엔드는 폼 제출 이벤트의 `surface_id`가 실제 대기 중인 요청인지 확인한다. 모르는 ID는 무시하고 로그만 남긴다.
 
