@@ -95,3 +95,45 @@ test("dragging the panel edge resizes the agent panel", async ({ page }) => {
 
   await expect.poll(async () => (await box(panel)).width).toBeGreaterThan(before.width + 100);
 });
+
+test("the session sidebar sits left of the canvas, below the window drag area", async ({
+  page,
+}) => {
+  await open(page, []);
+  const sidebar = await box(page.getByRole("navigation", { name: "세션 목록" }));
+  const canvas = await box(page.locator("metamong-canvas"));
+  const add = await box(page.getByRole("button", { name: "새 세션" }));
+
+  expect(canvas.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
+  expect(add.y).toBeGreaterThanOrEqual(50);
+});
+
+test("the sidebar button collapses the session list and the canvas takes its room", async ({
+  page,
+}) => {
+  await open(page, []);
+  const toggle = page.getByRole("button", { name: "세션 목록" });
+  const sidebar = page.getByRole("navigation", { name: "세션 목록" });
+  const before = await box(page.locator("metamong-canvas"));
+
+  await toggle.click();
+  await expect(sidebar).toBeHidden();
+  await expect
+    .poll(async () => (await box(page.locator("metamong-canvas"))).width)
+    .toBeGreaterThan(before.width + 100);
+
+  await toggle.click();
+  await expect(sidebar).toBeVisible();
+});
+
+test("a session row shows its close button only on hover", async ({ page }) => {
+  await open(page, []);
+  const row = page.getByRole("tab").first();
+  const close = row.getByRole("button", { name: "세션 닫기" });
+  const opacity = () => close.evaluate((b) => getComputedStyle(b).opacity);
+
+  await page.mouse.move(640, 400);
+  await expect.poll(opacity).toBe("0");
+  await row.hover();
+  await expect.poll(opacity).toBe("1");
+});

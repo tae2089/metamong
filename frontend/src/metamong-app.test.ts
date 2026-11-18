@@ -310,6 +310,71 @@ describe("metamong-app", () => {
     expect(session.panelWidth).toBe(0);
   });
 
+  it("lists sessions in a vertical list", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    const el = await mount();
+
+    const list = el.shadowRoot?.querySelector('[role="tablist"]');
+    expect(list?.getAttribute("aria-orientation")).toBe("vertical");
+  });
+
+  it("moves to the next and previous session with the arrow keys and stops at the ends", async () => {
+    fake.list = () => Promise.resolve([info("a"), info("b"), info("c")]);
+    const el = await mount();
+    const press = async (key: string) => {
+      const current = tabs(el).find((x) => x.getAttribute("aria-selected") === "true");
+      current?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, composed: true }));
+      await el.updateComplete;
+    };
+
+    await press("ArrowDown");
+    expect(await selected(el)).toBe("b");
+    expect(el.shadowRoot?.activeElement).toBe(tabs(el)[1]);
+
+    await press("ArrowDown");
+    await press("ArrowDown");
+    expect(await selected(el)).toBe("c");
+
+    await press("ArrowUp");
+    expect(await selected(el)).toBe("b");
+    expect(el.shadowRoot?.activeElement).toBe(tabs(el)[1]);
+
+    await press("ArrowUp");
+    await press("ArrowUp");
+    expect(await selected(el)).toBe("a");
+  });
+
+  it("collapses the session sidebar and remembers it", async () => {
+    fake.list = () => Promise.resolve([info("a")]);
+    const first = await mount();
+    const toggle = button(first.shadowRoot, "세션 목록");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    toggle.click();
+    await first.updateComplete;
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(first.shadowRoot?.querySelector('[role="tablist"]')?.closest("[hidden]")).not.toBeNull();
+    first.remove();
+
+    const el = await mount();
+    expect(button(el.shadowRoot, "세션 목록").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("starts with the session sidebar expanded when storage cannot be read", async () => {
+    localStorage.setItem("metamong.sidebar", "closed");
+    const spy = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      const el = await mount();
+
+      expect(button(el.shadowRoot, "세션 목록").getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("stops listening after it is removed", async () => {
     const el = await mount();
 

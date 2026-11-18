@@ -7,7 +7,7 @@
 ```
 frontend/src/
   main.ts                     # mounts <metamong-app>
-  metamong-app.ts             # session tabs, "새 세션" button, panel toggle, session:changed
+  metamong-app.ts             # session sidebar, "새 세션" button, sidebar and panel toggles, session:changed
   metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), warnings, reopen
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   metamong-chat.ts            # conversation view of one session (spec §4.6)
@@ -23,14 +23,17 @@ frontend/src/
 - 컴포넌트 하나에 파일 하나를 둔다. 요소 이름은 `metamong-` 접두사로 시작한다 ([`conventions.md`](conventions.md) §3).
 - `@wailsio/runtime`와 생성된 바인딩은 `wails.ts`에서만 import한다. 그래서 테스트와 E2E에서 이 모듈 하나만 바꾸면 된다.
 - 상태는 위에서 아래로 속성(property)으로 내려준다. 아래에서 위로는 `CustomEvent`로 올린다.
-- 세션마다 `<metamong-session>` 하나를 둔다. 탭이 있는 동안 활성 탭이 아니어도 DOM에서 빼지 않고 숨긴다. 그래서 숨은 세션도 터미널 출력과 대화 메시지를 받는다.
+- 세션마다 `<metamong-session>` 하나를 둔다. 목록에 있는 동안 활성 세션이 아니어도 DOM에서 빼지 않고 숨긴다. 그래서 숨은 세션도 터미널 출력과 대화 메시지를 받는다.
 - 세션별 컴포넌트(`terminal`, `chat`, `canvas`)는 `sessionId`를 받아 연결될 때 직접 이벤트를 구독하고, 자기 `session_id`의 이벤트만 쓴다.
 - 앱은 `session:changed`를 먼저 구독하고 `SessionService.List()`를 부른다. 로드 중에 온 이벤트가 목록보다 새것이다. 로드 중에 `closed`를 받은 세션은 목록에 있어도 다시 넣지 않는다.
 - 대화 화면은 `chat:messages`를 먼저 구독하고 `SessionService.Messages(sessionId)`를 부른다(spec §4.6). 로드 중에 `replace` 묶음이 오면 받은 목록을 버린다. 아니면 목록 순서를 따르되 같은 `id`는 묶음 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다. 로드가 실패하면 오류 문구를 보이고 이벤트는 계속 받는다. 그 뒤 `replace` 묶음이 오면 대화 전체가 왔으므로 오류 문구를 지운다.
 - `New` · `Close` · `Reopen` 실패는 오류 창(`showError`)으로 알린다. 단 앱이 닫히는 중이라 실패한 것(`errors.ts`의 `isAppClosing`, spec §4.7)은 알리지 않는다.
-- 창 위 50px은 네이티브 창 끌기 영역이다(`InvisibleTitleBarHeight`). 탭은 그 아래에 둔다.
+- 창 위 50px은 네이티브 창 끌기 영역이다(`InvisibleTitleBarHeight`). 그 아래 왼쪽에 세션 사이드바, 오른쪽에 세션 화면을 둔다.
+- 사이드바 머리에는 "세션" 글자와 "새 세션" 버튼(+)을 둔다. 목록(`role="tablist"`, `aria-orientation="vertical"`)은 세션을 만든 순서로 한 줄씩(`role="tab"`) 보인다. 각 줄은 상태 점, 제목, 상태 글자다. 닫기 버튼(`aria-label="세션 닫기"`)은 그 줄에 마우스를 올리거나 줄 안에 포커스가 있을 때만 보인다.
+- 줄에 포커스를 두고 위 · 아래 화살표 키로 이전 · 다음 세션을 고른다. 고른 줄로 포커스도 옮긴다. 끝에서는 멈춘다.
+- 세션 화면 위 도구 줄 왼쪽의 버튼(`aria-label="세션 목록"`, `aria-expanded`)으로 사이드바를 접고 펼친다. 접기 상태는 그 viewer의 `localStorage`(`metamong.sidebar`)에 기억한다. 저장소를 못 쓰면 펼친 상태로 시작한다. 접어도 세션 화면은 그대로 동작한다.
 - 세션 화면은 창 높이를 끝까지 쓴다. 경고 줄을 뺀 나머지 높이에서 캔버스가 왼쪽 주 영역을, agent 패널(대화 · 터미널)이 오른쪽을 쓴다. 보기 전환 버튼은 패널 머리에 둔다. 대화 입력창은 패널 맨 아래에 붙는다.
-- 탭 줄 오른쪽 끝의 패널 버튼(`aria-label="에이전트 패널"`, `aria-expanded`)으로 agent 패널을 접고 펼친다. 창 위 끌기 영역에는 버튼을 두지 않는다. 그 영역은 클릭을 창 끌기로 쓴다. 접기 상태는 모든 세션에 같이 적용하고, 그 viewer의 `localStorage`에 기억한다. 저장소를 못 쓰면 펼친 상태로 시작한다. 접어도 패널은 DOM에서 빼지 않고 숨긴다. 그래서 터미널 출력과 대화 메시지를 계속 받는다.
+- 세션 화면 위 도구 줄 오른쪽 끝의 패널 버튼(`aria-label="에이전트 패널"`, `aria-expanded`)으로 agent 패널을 접고 펼친다. 창 위 끌기 영역에는 버튼을 두지 않는다. 그 영역은 클릭을 창 끌기로 쓴다. 접기 상태는 모든 세션에 같이 적용하고, 그 viewer의 `localStorage`에 기억한다. 저장소를 못 쓰면 펼친 상태로 시작한다. 접어도 패널은 DOM에서 빼지 않고 숨긴다. 그래서 터미널 출력과 대화 메시지를 계속 받는다.
 - 캔버스와 패널 사이 경계(`role="separator"`, `aria-label="패널 크기"`)를 끌어 패널 너비를 바꾼다. 경계에 포커스를 두고 왼쪽 · 오른쪽 화살표 키로도 바꾼다(왼쪽이 넓힘). 너비는 280px 이상이고, 캔버스에 최소 320px을 남긴다. 창이 좁아 둘을 함께 지킬 수 없으면 캔버스 320px을 먼저 지키고 패널이 줄어든다. 너비도 모든 세션에 같이 적용하고 `localStorage`에 기억한다. 저장값이 없거나 읽지 못하면 기본 너비(`--mm-panel-width`)로 시작한다.
 - 세션이 종료되면(`exited`) 패널 바깥, 세션 화면 위쪽에 종료 알림과 "다시 열기" 버튼을 둔다. 패널을 접어도 다시 열 수 있다.
 - 색은 `frontend/public/style.css`의 `:root` CSS 변수(`--mm-*`)로만 쓴다. 컴포넌트는 색 값을 직접 쓰지 않고 변수를 쓴다.

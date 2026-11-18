@@ -33,6 +33,18 @@ function readPanelOpen(): boolean {
   }
 }
 
+/** localStorage key for the session sidebar state (docs/frontend.md). */
+const sidebarKey = "metamong.sidebar";
+
+/** Storage can be blocked; the sidebar then starts expanded. */
+function readSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(sidebarKey) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
 /** localStorage key for the agent panel width in px. */
 const widthKey = "metamong.agentPanelWidth";
 const minPanelWidth = 280;
@@ -60,8 +72,9 @@ function message(err: unknown): string {
 }
 
 /**
- * Session tabs (spec §4.7). Every session stays mounted while its tab exists,
- * so hidden sessions keep receiving terminal output and chat messages.
+ * Session sidebar and views (spec §4.7). Every session stays mounted while it
+ * is listed, so hidden sessions keep receiving terminal output and chat
+ * messages.
  */
 export class MetamongApp extends LitElement {
   static override properties = {
@@ -71,6 +84,7 @@ export class MetamongApp extends LitElement {
     loadError: { state: true },
     panelOpen: { state: true },
     panelWidth: { state: true },
+    sidebarOpen: { state: true },
   };
 
   declare sessions: SessionInfo[];
@@ -81,6 +95,8 @@ export class MetamongApp extends LitElement {
   declare panelOpen: boolean;
   /** The agent panel width in px for every session; 0 uses the default. */
   declare panelWidth: number;
+  /** False while the user has collapsed the session sidebar. */
+  declare sidebarOpen: boolean;
   private unsubscribe?: () => void;
   /** Sessions that closed while the initial list was loading. */
   private closedDuringLoad = new Set<string>();
@@ -90,13 +106,15 @@ export class MetamongApp extends LitElement {
     css`
       :host {
         display: grid;
-        grid-template-rows: 50px auto 1fr;
+        grid-template-rows: 50px 1fr;
+        grid-template-columns: auto 1fr;
         height: 100vh;
         background: var(--mm-bg);
       }
       /* The top 50px is the native window drag area (InvisibleTitleBarHeight).
          A click there starts a window drag, so it holds no buttons. */
       .titlebar {
+        grid-column: 1 / -1;
         display: flex;
         align-items: center;
         padding-left: 80px;
@@ -104,48 +122,107 @@ export class MetamongApp extends LitElement {
         background: var(--mm-chrome);
         user-select: none;
       }
-      .tabs {
+      .sidebar {
         display: flex;
-        gap: 4px;
+        flex-direction: column;
+        width: 220px;
+        min-height: 0;
+        background: var(--mm-chrome);
+        border-right: 1px solid var(--mm-border);
+      }
+      .sidebar[hidden] {
+        display: none;
+      }
+      .sidebar-head {
+        display: flex;
+        align-items: center;
+        height: 36px;
+        padding: 0 6px 0 14px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: var(--mm-muted);
+      }
+      [role="tablist"] {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-height: 0;
+        padding: 0 6px 8px;
+        overflow-y: auto;
+      }
+      [role="tab"] {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        min-height: 32px;
+        padding: 0 4px 0 10px;
+        cursor: pointer;
+        color: var(--mm-muted);
+        border-radius: 6px;
+      }
+      [role="tab"]:hover {
+        color: var(--mm-text);
+        background: var(--mm-surface);
+      }
+      [role="tab"][aria-selected="true"] {
+        color: var(--mm-text);
+        background: var(--mm-raised);
+      }
+      [role="tab"]:focus-visible {
+        outline: 2px solid var(--mm-accent);
+        outline-offset: -2px;
+      }
+      /* The close button shows only on hover or focus (docs/frontend.md). */
+      [role="tab"] button {
+        padding: 0 4px;
+        color: var(--mm-muted);
+        opacity: 0;
+      }
+      [role="tab"]:hover button,
+      [role="tab"]:focus-within button {
+        opacity: 1;
+      }
+      .dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--mm-muted);
+      }
+      .dot.working {
+        background: var(--mm-accent);
+      }
+      .dot.blocked {
+        background: var(--mm-warn);
+      }
+      .dot.done {
+        background: var(--mm-text);
+      }
+      .dot.exited {
+        background: transparent;
+        border: 1px solid var(--mm-muted);
+      }
+      /* A fixed column keeps the session view in place while the sidebar is
+         hidden; the empty auto column then takes no width. */
+      .content {
+        grid-column: 2;
+        display: grid;
+        grid-template-rows: auto 1fr;
+        min-width: 0;
+        min-height: 0;
+      }
+      .toolbar {
+        display: flex;
         align-items: center;
         height: 36px;
         padding: 0 8px;
         margin-bottom: 8px;
         background: var(--mm-chrome);
       }
-      [role="tablist"] {
-        display: flex;
-        gap: 2px;
-        align-self: stretch;
-        min-width: 0;
-        overflow-x: auto;
-      }
-      [role="tab"] {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        padding: 0 6px 0 12px;
-        max-width: 240px;
-        cursor: pointer;
-        color: var(--mm-muted);
-        border-bottom: 2px solid transparent;
-      }
-      [role="tab"]:hover {
-        color: var(--mm-text);
-      }
-      [role="tab"][aria-selected="true"] {
-        color: var(--mm-text);
-        border-bottom-color: var(--mm-accent);
-      }
-      [role="tab"]:focus-visible {
-        outline: 2px solid var(--mm-accent);
-        outline-offset: -2px;
-      }
-      [role="tab"] button {
-        padding: 0 4px;
-        color: var(--mm-muted);
-      }
       .title {
+        flex: 1;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -186,6 +263,7 @@ export class MetamongApp extends LitElement {
     this.loadError = "";
     this.panelOpen = readPanelOpen();
     this.panelWidth = readPanelWidth();
+    this.sidebarOpen = readSidebarOpen();
   }
 
   override connectedCallback() {
@@ -232,7 +310,7 @@ export class MetamongApp extends LitElement {
       if (i === -1) return;
       this.sessions = this.sessions.toSpliced(i, 1);
       if (this.activeId === s.session_id) {
-        // The right neighbour now sits at i; otherwise take the left one.
+        // The next session in the list now sits at i; otherwise take the previous one.
         this.activeId = (this.sessions[i] ?? this.sessions[i - 1])?.session_id ?? "";
       }
       return;
@@ -274,68 +352,107 @@ export class MetamongApp extends LitElement {
     }
   }
 
-  private onTabKeydown(e: KeyboardEvent, sessionId: string) {
+  private toggleSidebar() {
+    this.sidebarOpen = !this.sidebarOpen;
+    writeStored(sidebarKey, this.sidebarOpen ? "open" : "closed");
+  }
+
+  private async onTabKeydown(e: KeyboardEvent, sessionId: string) {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       this.activeId = sessionId;
+      return;
     }
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const i = this.sessions.findIndex((s) => s.session_id === sessionId);
+    const next = this.sessions[i + step];
+    if (!next) return;
+    this.activeId = next.session_id;
+    await this.updateComplete;
+    this.shadowRoot
+      ?.querySelector<HTMLElement>(`[role="tab"][data-session="${next.session_id}"]`)
+      ?.focus();
   }
 
   override render() {
     return html`
       <div class="titlebar">Metamong</div>
-      <div class="tabs">
-        <div role="tablist" aria-label="세션">
+      <nav class="sidebar" aria-label="세션 목록" ?hidden=${!this.sidebarOpen}>
+        <div class="sidebar-head">
+          <span>세션</span>
+          <span class="spacer"></span>
+          <button
+            type="button"
+            class="icon"
+            aria-label="새 세션"
+            title="새 세션"
+            @click=${this.create}
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M8 3v10M3 8h10" />
+            </svg>
+          </button>
+        </div>
+        <div role="tablist" aria-label="세션" aria-orientation="vertical">
           ${repeat(
             this.sessions,
             (s) => s.session_id,
             (s) => this.renderTab(s),
           )}
         </div>
-        <button
-          type="button"
-          class="icon"
-          aria-label="새 세션"
-          title="새 세션"
-          @click=${this.create}
-        >
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-        </button>
-        <span class="spacer"></span>
-        <button
-          type="button"
-          class="icon"
-          aria-label="에이전트 패널"
-          title="에이전트 패널"
-          aria-expanded=${this.panelOpen ? "true" : "false"}
-          @click=${this.togglePanel}
-        >
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-            <path d="M10 2.5v11" />
-            ${this.panelOpen ? svg`<path d="M10 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-3z" fill="currentColor" />` : null}
-          </svg>
-        </button>
-      </div>
-      <div class="main">
-        ${this.renderStatus()}
-        ${repeat(
-          this.sessions,
-          (s) => s.session_id,
-          (s) =>
-            html`<metamong-session
-              role="tabpanel"
-              .info=${s}
-              ?active=${s.session_id === this.activeId}
-              .panelOpen=${this.panelOpen}
-              .panelWidth=${this.panelWidth}
-              @panel-resize=${this.resizePanel}
-              ?hidden=${s.session_id !== this.activeId}
-            ></metamong-session>`,
-        )}
+      </nav>
+      <div class="content">
+        <div class="toolbar">
+          <button
+            type="button"
+            class="icon"
+            aria-label="세션 목록"
+            title="세션 목록"
+            aria-expanded=${this.sidebarOpen ? "true" : "false"}
+            @click=${this.toggleSidebar}
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+              <path d="M6 2.5v11" />
+              ${this.sidebarOpen ? svg`<path d="M6 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h3z" fill="currentColor" />` : null}
+            </svg>
+          </button>
+          <span class="spacer"></span>
+          <button
+            type="button"
+            class="icon"
+            aria-label="에이전트 패널"
+            title="에이전트 패널"
+            aria-expanded=${this.panelOpen ? "true" : "false"}
+            @click=${this.togglePanel}
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+              <path d="M10 2.5v11" />
+              ${this.panelOpen ? svg`<path d="M10 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-3z" fill="currentColor" />` : null}
+            </svg>
+          </button>
+        </div>
+        <div class="main">
+          ${this.renderStatus()}
+          ${repeat(
+            this.sessions,
+            (s) => s.session_id,
+            (s) =>
+              html`<metamong-session
+                role="tabpanel"
+                .info=${s}
+                ?active=${s.session_id === this.activeId}
+                .panelOpen=${this.panelOpen}
+                .panelWidth=${this.panelWidth}
+                @panel-resize=${this.resizePanel}
+                ?hidden=${s.session_id !== this.activeId}
+              ></metamong-session>`,
+          )}
+        </div>
       </div>
     `;
   }
@@ -351,6 +468,7 @@ export class MetamongApp extends LitElement {
       @click=${() => (this.activeId = s.session_id)}
       @keydown=${(e: KeyboardEvent) => this.onTabKeydown(e, s.session_id)}
     >
+      <span class="dot ${s.status}"></span>
       <span class="title">${s.title}</span>
       <span class="status ${s.status}">${status}</span>
       <button
