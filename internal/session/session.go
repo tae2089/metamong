@@ -171,13 +171,15 @@ func (s *Session) startServer(ln net.Listener, h http.Handler) {
 }
 
 func (s *Session) startAgent(cfg Config, addr, token string) error {
-	path, err := writeMCPConfig("http://" + addr + "/mcp")
+	mcpCfg, err := MCPConfig("http://" + addr + "/mcp")
 	if err != nil {
 		return err
 	}
-	s.configPath = path
+	if s.configPath, err = writeTempConfig("metamong-mcp-*.json", mcpCfg); err != nil {
+		return err
+	}
 
-	cmd, err := cfg.Launcher.Command(LaunchConfig{MCPConfigPath: path, Token: token, Dir: cfg.Dir})
+	cmd, err := cfg.Launcher.Command(LaunchConfig{MCPConfigPath: s.configPath, Token: token, Dir: cfg.Dir})
 	if err != nil {
 		return fmt.Errorf("build agent command: %w", err)
 	}
@@ -416,20 +418,17 @@ func waitGroup(ctx context.Context, wg *sync.WaitGroup) error {
 	}
 }
 
-func writeMCPConfig(url string) (string, error) {
-	b, err := MCPConfig(url)
+// writeTempConfig writes b to a new temporary file named by pattern (as in
+// os.CreateTemp) and returns its path. The file has mode 0600.
+func writeTempConfig(pattern string, b []byte) (string, error) {
+	f, err := os.CreateTemp("", pattern)
 	if err != nil {
-		return "", err
-	}
-	// CreateTemp creates the file with mode 0600.
-	f, err := os.CreateTemp("", "metamong-mcp-*.json")
-	if err != nil {
-		return "", fmt.Errorf("create mcp config: %w", err)
+		return "", fmt.Errorf("create %s: %w", pattern, err)
 	}
 	_, werr := f.Write(b)
 	if err := errors.Join(werr, f.Close()); err != nil {
 		_ = os.Remove(f.Name()) // best effort; the write error is returned
-		return "", fmt.Errorf("write mcp config: %w", err)
+		return "", fmt.Errorf("write %s: %w", pattern, err)
 	}
 	return f.Name(), nil
 }

@@ -62,10 +62,13 @@ func NewHandler(token string, r Renderer, inputs *Inputs) (http.Handler, error) 
 		func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{MaxRequestBodyBytes: MaxRequestBodyBytes},
 	)
-	return requireToken(token, h), nil
+	return RequireToken(token, h), nil
 }
 
-func requireToken(token string, next http.Handler) http.Handler {
+// RequireToken returns a handler that passes a request to next only when it
+// carries "Authorization: Bearer <token>". Other requests get 401. The
+// header is compared in constant time and never logged.
+func RequireToken(token string, next http.Handler) http.Handler {
 	want := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := []byte(r.Header.Get("Authorization"))
