@@ -8,9 +8,30 @@ import {
   SessionService,
   TerminalService,
 } from "../bindings/github.com/doodlincorp/metamong/internal/desktop";
-import { ChatMessages, SessionChanged, SurfaceChanged, TerminalOutput } from "../bindings/events";
+import {
+  ChatMessages,
+  FormCancel,
+  FormSubmit,
+  InputClosed,
+  SessionChanged,
+  SurfaceChanged,
+  TerminalOutput,
+} from "../bindings/events";
 
 export type SurfaceKind = "a2ui" | "vega-lite";
+
+/** Input state of a request_input form (spec §5.2). */
+export type InputState = "waiting" | "submitted" | "cancelled" | "timeout";
+
+/** How a request_input form ended: an InputState other than waiting. */
+export type InputEnd = Exclude<InputState, "waiting">;
+
+/** One input:closed event. */
+export interface InputClose {
+  surface_id: string;
+  revision: number;
+  status: InputEnd;
+}
 
 /** Mirrors Go surface.Surface. */
 export interface Surface {
@@ -20,6 +41,8 @@ export interface Surface {
   payload: unknown;
   /** Store-assigned; higher is newer. */
   revision: number;
+  /** Only on request_input forms. */
+  input?: InputState;
 }
 
 /** Session states (spec §4.4, §4.5). `closed` means the tab is gone. */
@@ -102,6 +125,41 @@ export async function listSurfaces(sessionId: string): Promise<Surface[]> {
 /** Subscribes to surface changes of every session. */
 export function onSurfaceChanged(cb: (sessionId: string, s: Surface) => void): () => void {
   return Events.On(SurfaceChanged, (ev) => cb(ev.data.session_id, ev.data.surface as Surface));
+}
+
+/** Subscribes to input:closed of every session. */
+export function onInputClosed(cb: (sessionId: string, c: InputClose) => void): () => void {
+  return Events.On(InputClosed, (ev) =>
+    cb(ev.data.session_id, {
+      surface_id: ev.data.surface_id,
+      revision: ev.data.revision,
+      status: ev.data.status as InputEnd,
+    }),
+  );
+}
+
+/** Sends the values of a waiting form (form:submit). */
+export async function submitForm(
+  sessionId: string,
+  surfaceId: string,
+  revision: number,
+  values: Record<string, unknown>,
+): Promise<void> {
+  await Events.Emit(FormSubmit, {
+    session_id: sessionId,
+    surface_id: surfaceId,
+    revision,
+    values,
+  });
+}
+
+/** Cancels a waiting form (form:cancel). */
+export async function cancelForm(
+  sessionId: string,
+  surfaceId: string,
+  revision: number,
+): Promise<void> {
+  await Events.Emit(FormCancel, { session_id: sessionId, surface_id: surfaceId, revision });
 }
 
 /** Subscribes to chat:messages of every session. */

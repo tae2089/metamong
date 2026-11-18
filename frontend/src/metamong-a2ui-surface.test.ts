@@ -42,6 +42,46 @@ async function mount(surfaceId: string, payload: unknown): Promise<MetamongA2uiS
   return el;
 }
 
+/** Every element in the tree, through every shadow root. */
+function deepAll(node: Node, selector: string): Element[] {
+  const out: Element[] = [];
+  const root = (node as Element).shadowRoot;
+  if (root) out.push(...root.querySelectorAll(selector), ...deepAll(root, selector));
+  for (const child of (node as ParentNode).children ?? []) out.push(...deepAll(child, selector));
+  return out;
+}
+
+function formPayload(surfaceId: string) {
+  return [
+    create(surfaceId, [
+      { id: "root", component: "Column", children: ["name", "send"] },
+      { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      {
+        id: "send",
+        component: "Button",
+        child: "sendLabel",
+        action: { event: { name: "submit", context: { name: { "@path": "/name" }, fixed: 1 } } },
+      },
+      { id: "sendLabel", component: "Text", text: "Send" },
+    ]),
+  ];
+}
+
+async function typeAndSend(el: MetamongA2uiSurface, value: string) {
+  const input = deepAll(el, "input")[0] as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  await settle(el);
+  (deepAll(el, "button")[0] as HTMLButtonElement).click();
+  await settle(el);
+}
+
+function collectActions(el: MetamongA2uiSurface): unknown[] {
+  const got: unknown[] = [];
+  el.addEventListener("metamong-action", (e) => got.push((e as CustomEvent).detail));
+  return got;
+}
+
 describe("metamong-a2ui-surface", () => {
   afterEach(() => {
     document.body.replaceChildren();
@@ -182,5 +222,39 @@ describe("metamong-a2ui-surface", () => {
 
     expect(alertText(el)).toBe("");
     expect(visibleText(el)).toContain("fixed");
+  });
+  it("reports a button action with the values typed into the form", async () => {
+    const el = await mount("s", formPayload("s"));
+    const actions = collectActions(el);
+
+    await typeAndSend(el, "Ada");
+
+    expect(actions).toEqual([{ name: "submit", context: { name: "Ada", fixed: 1 } }]);
+  });
+
+  it("does not report a functionCall action", async () => {
+    const payload = formPayload("s");
+    const send = (payload[0].createSurface.components as { id: string; action?: unknown }[]).find(
+      (c) => c.id === "send",
+    );
+    if (send) send.action = { functionCall: { "@call": "required", args: { value: "x" } } };
+    const el = await mount("s", payload);
+    const actions = collectActions(el);
+
+    await typeAndSend(el, "Ada");
+
+    expect(alertText(el)).toBe("");
+    expect(actions).toEqual([]);
+  });
+
+  it("ignores actions while locked", async () => {
+    const el = await mount("s", formPayload("s"));
+    el.locked = true;
+    await settle(el);
+    const actions = collectActions(el);
+
+    await typeAndSend(el, "Ada");
+
+    expect(actions).toEqual([]);
   });
 });

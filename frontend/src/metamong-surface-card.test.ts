@@ -1,0 +1,198 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { InputState, Surface } from "./wails";
+
+const fake = vi.hoisted(() => ({
+  submits: [] as unknown[][],
+  cancels: [] as unknown[][],
+  fail: false,
+}));
+
+vi.mock("./wails", () => ({
+  submitForm: (...args: unknown[]) => {
+    fake.submits.push(args);
+    return fake.fail ? Promise.reject(new Error("emit failed")) : Promise.resolve();
+  },
+  cancelForm: (...args: unknown[]) => {
+    fake.cancels.push(args);
+    return fake.fail ? Promise.reject(new Error("emit failed")) : Promise.resolve();
+  },
+}));
+
+import "./metamong-surface-card";
+import type { MetamongSurfaceCard } from "./metamong-surface-card";
+
+const CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
+const session = "s1";
+
+function form(input: InputState | undefined, revision = 3): Surface {
+  return {
+    id: "deploy",
+    kind: "a2ui",
+    title: "Deploy",
+    revision,
+    input,
+    payload: [
+      {
+        version: "1.0",
+        createSurface: {
+          surfaceId: "deploy",
+          catalogId: CATALOG,
+          components: [
+            { id: "root", component: "Column", children: ["name", "send"] },
+            { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+            {
+              id: "send",
+              component: "Button",
+              child: "sendLabel",
+              action: { event: { name: "submit", context: { name: { "@path": "/name" } } } },
+            },
+            { id: "sendLabel", component: "Text", text: "Send" },
+          ],
+        },
+      },
+    ],
+  };
+}
+
+/** Every element in the tree, through every shadow root. */
+function deepAll(node: Node, selector: string): Element[] {
+  const out: Element[] = [];
+  const root = (node as Element).shadowRoot;
+  if (root) out.push(...root.querySelectorAll(selector), ...deepAll(root, selector));
+  for (const child of (node as ParentNode).children ?? []) out.push(...deepAll(child, selector));
+  return out;
+}
+
+async function settle() {
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+}
+
+async function mount(s: Surface): Promise<MetamongSurfaceCard> {
+  const el = document.createElement("metamong-surface-card");
+  el.sessionId = session;
+  el.surface = s;
+  document.body.append(el);
+  await settle();
+  return el;
+}
+
+function cancelButton(el: MetamongSurfaceCard): HTMLButtonElement | null {
+  return el.shadowRoot?.querySelector("button.cancel") ?? null;
+}
+
+/** Types into the A2UI text field and clicks the A2UI button. */
+async function typeAndSend(el: MetamongSurfaceCard, value: string) {
+  const input = deepAll(el, "input")[0] as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  await settle();
+  const send = deepAll(el, "button").find((b) => b.textContent?.includes("Send"));
+  (send as HTMLButtonElement).click();
+  await settle();
+}
+
+function statusText(el: MetamongSurfaceCard): string {
+  return el.shadowRoot?.querySelector(".input-status")?.textContent?.trim() ?? "";
+}
+
+function isLocked(el: MetamongSurfaceCard): boolean {
+  return el.shadowRoot?.querySelector("metamong-a2ui-surface")?.locked ?? false;
+}
+
+describe("metamong-surface-card form", () => {
+  beforeEach(() => {
+    fake.submits = [];
+    fake.cancels = [];
+    fake.fail = false;
+  });
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("submits the typed values of a waiting form", async () => {
+    const el = await mount(form("waiting"));
+
+    await typeAndSend(el, "api");
+
+    expect(fake.submits).toEqual([[session, "deploy", 3, { name: "api" }]]);
+  });
+
+  it("locks the form after a submit so it is not sent twice", async () => {
+    const el = await mount(form("waiting"));
+
+    await typeAndSend(el, "api");
+    await typeAndSend(el, "again");
+
+    expect(fake.submits).toHaveLength(1);
+    expect(isLocked(el)).toBe(true);
+  });
+
+  it("cancels a waiting form", async () => {
+    const el = await mount(form("waiting"));
+
+    cancelButton(el)?.click();
+    await settle();
+
+    expect(fake.cancels).toEqual([[session, "deploy", 3]]);
+  });
+
+  it.each([
+    ["submitted", "제출됨"],
+    ["cancelled", "취소됨"],
+    ["timeout", "시간 초과"],
+  ] as const)("shows an ended %s form read-only", async (state, label) => {
+    const el = await mount(form(state));
+
+    await typeAndSend(el, "api");
+
+    expect(statusText(el)).toBe(label);
+    expect(isLocked(el)).toBe(true);
+    expect(cancelButton(el)).toBeNull();
+    expect(fake.submits).toEqual([]);
+  });
+
+  it("becomes read-only when the form ends while shown", async () => {
+    const el = await mount(form("waiting"));
+
+    el.surface = { ...form("waiting"), input: "timeout" };
+    await settle();
+
+    expect(statusText(el)).toBe("시간 초과");
+    expect(isLocked(el)).toBe(true);
+    expect(cancelButton(el)).toBeNull();
+  });
+
+  it("unlocks and shows an error when the submit cannot be sent", async () => {
+    fake.fail = true;
+    const el = await mount(form("waiting"));
+
+    await typeAndSend(el, "api");
+
+    expect(el.shadowRoot?.querySelector('[role="alert"]')?.textContent).toContain(
+      "보내지 못했습니다",
+    );
+    expect(isLocked(el)).toBe(false);
+  });
+
+  it("takes a new revision of the same form as a new request", async () => {
+    const el = await mount(form("waiting", 3));
+    await typeAndSend(el, "api");
+
+    el.surface = form("waiting", 4);
+    await settle();
+    await typeAndSend(el, "web");
+
+    expect(fake.submits.map((s) => s[2])).toEqual([3, 4]);
+  });
+
+  it("does not send actions of a render_ui card", async () => {
+    const el = await mount(form(undefined));
+
+    await typeAndSend(el, "api");
+
+    expect(fake.submits).toEqual([]);
+    expect(cancelButton(el)).toBeNull();
+    expect(statusText(el)).toBe("");
+  });
+});

@@ -20,8 +20,9 @@
 - Vite에 e2e 모드를 둔다(`vite --mode e2e`, `frontend/vite.config.ts`). 이 모드에서 `./wails` import(`frontend/src/wails.ts`)를 테스트 대역 `frontend/e2e/fake-wails.ts`로 alias한다. 런타임과 바인딩은 `wails.ts`에서만 import하므로 이 모듈 하나만 바꾸면 된다.
 - 테스트 대역이 하는 일:
   - `Surfaces()` 응답을 제공한다.
-  - 테스트에서 `surface:changed` 이벤트를 발행할 수 있게 한다: `window.__metamong.emit(surface)`, 초기 목록은 `window.__metamong.seed(list)`.
-  - 프론트엔드가 보낸 이벤트(폼 제출, 터미널 입력)를 기록한다 (예정).
+  - 테스트에서 `surface:changed` 이벤트를 발행할 수 있게 한다: `window.__metamong.surface(sessionId, surface)`. 이 surface는 다음 `Surfaces()` 응답에도 들어간다.
+  - 프론트엔드가 보낸 이벤트(폼 제출 · 취소, 터미널 입력)를 `window.__metamong.calls`에 기록한다.
+  - 폼 제출 · 취소와 `window.__metamong.inputClosed(...)`는 Go 저장소처럼 같은 `revision`의 `waiting` 폼만 끝내고 `input:closed`를 보낸다.
 - Playwright(`frontend/playwright.config.ts`)는 이 모드의 dev 서버를 띄우고, 이벤트를 넣은 뒤 화면과 기록을 검사한다. 브라우저는 WKWebView와 같은 엔진인 WebKit이다. 처음 한 번 `npx --prefix frontend playwright install webkit`이 필요하다.
 - 대역은 Go 쪽 계약(이벤트 이름, `surface.Surface` JSON 모양)을 따른다. 계약이 바뀌면 대역도 같은 커밋에서 바꾼다.
 

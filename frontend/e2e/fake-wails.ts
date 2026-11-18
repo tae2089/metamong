@@ -1,11 +1,21 @@
 // Fake of src/wails.ts for e2e. It follows the Go contract (spec §4.5): event
 // payload shapes, session:changed before New returns, closed removes the tab.
 // Tests drive it through window.__metamong and read what the UI called.
-import type { ChatBatch, ChatMessage, SessionInfo, Surface } from "../src/wails";
+import type {
+  ChatBatch,
+  ChatMessage,
+  InputClose,
+  InputEnd,
+  SessionInfo,
+  Surface,
+} from "../src/wails";
 
 export type {
   ChatBatch,
   ChatMessage,
+  InputClose,
+  InputEnd,
+  InputState,
   SessionInfo,
   SessionStatus,
   Surface,
@@ -19,6 +29,8 @@ type Calls = {
   closed: string[];
   reopened: string[];
   errors: { title: string; message: string }[];
+  submits: { sessionId: string; surfaceId: string; revision: number; values: unknown }[];
+  cancels: { sessionId: string; surfaceId: string; revision: number }[];
 };
 
 /** When set, writeTerminal rejects with this message. */
@@ -28,13 +40,36 @@ const sessionListeners = new Set<(s: SessionInfo) => void>();
 const surfaceListeners = new Set<(sessionId: string, s: Surface) => void>();
 const chatListeners = new Set<(sessionId: string, b: ChatBatch) => void>();
 const outputListeners = new Set<(sessionId: string, data: string) => void>();
+const closeListeners = new Set<(sessionId: string, c: InputClose) => void>();
 const sessions: SessionInfo[] = [];
 const surfaces = new Map<string, Surface[]>();
 /** The conversation view per session, kept with the same batch rules as Go. */
 const conversations = new Map<string, ChatMessage[]>();
 let nextId = 1;
 
-const calls: Calls = { writes: [], resizes: [], sent: [], closed: [], reopened: [], errors: [] };
+const calls: Calls = {
+  writes: [],
+  resizes: [],
+  sent: [],
+  closed: [],
+  reopened: [],
+  errors: [],
+  submits: [],
+  cancels: [],
+};
+
+/**
+ * Ends a waiting form like the Go store: only the same revision changes, the
+ * stored input changes first, then input:closed goes out.
+ */
+function closeInput(sessionId: string, surfaceId: string, revision: number, status: InputEnd) {
+  const list = surfaces.get(sessionId) ?? [];
+  const i = list.findIndex((x) => x.id === surfaceId);
+  if (i === -1 || list[i].revision !== revision || list[i].input !== "waiting") return;
+  // Go hands out copies; never change an object the UI already holds.
+  list[i] = { ...list[i], input: status };
+  closeListeners.forEach((cb) => cb(sessionId, { surface_id: surfaceId, revision, status }));
+}
 
 function changed(s: SessionInfo) {
   const i = sessions.findIndex((x) => x.session_id === s.session_id);
@@ -62,6 +97,8 @@ declare global {
       output(sessionId: string, text: string): void;
       /** Makes writeTerminal reject with message; empty restores success. */
       failWrites(message: string): void;
+      /** Ends a waiting form, as a timeout or a closed session does. */
+      inputClosed(sessionId: string, surfaceId: string, revision: number, status: InputEnd): void;
     };
   }
 }
@@ -72,8 +109,8 @@ window.__metamong = {
   surface: (sessionId, s) => {
     const list = surfaces.get(sessionId) ?? [];
     const i = list.findIndex((x) => x.id === s.id);
-    if (i === -1) list.push(s);
-    else list[i] = s;
+    if (i === -1) list.push({ ...s });
+    else list[i] = { ...s };
     surfaces.set(sessionId, list);
     surfaceListeners.forEach((cb) => cb(sessionId, s));
   },
@@ -95,6 +132,7 @@ window.__metamong = {
   failWrites: (message) => {
     writeFailure = message;
   },
+  inputClosed: closeInput,
 };
 
 export async function listSessions(): Promise<SessionInfo[]> {
@@ -137,6 +175,30 @@ export async function listSurfaces(sessionId: string): Promise<Surface[]> {
 export function onSurfaceChanged(cb: (sessionId: string, s: Surface) => void): () => void {
   surfaceListeners.add(cb);
   return () => surfaceListeners.delete(cb);
+}
+
+export function onInputClosed(cb: (sessionId: string, c: InputClose) => void): () => void {
+  closeListeners.add(cb);
+  return () => closeListeners.delete(cb);
+}
+
+export async function submitForm(
+  sessionId: string,
+  surfaceId: string,
+  revision: number,
+  values: Record<string, unknown>,
+): Promise<void> {
+  calls.submits.push({ sessionId, surfaceId, revision, values });
+  closeInput(sessionId, surfaceId, revision, "submitted");
+}
+
+export async function cancelForm(
+  sessionId: string,
+  surfaceId: string,
+  revision: number,
+): Promise<void> {
+  calls.cancels.push({ sessionId, surfaceId, revision });
+  closeInput(sessionId, surfaceId, revision, "cancelled");
 }
 
 export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): () => void {

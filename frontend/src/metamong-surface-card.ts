@@ -1,13 +1,35 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, type PropertyValues } from "lit";
 import "./metamong-a2ui-surface";
+import type { SurfaceAction } from "./metamong-a2ui-surface";
 import "./metamong-vega-chart";
-import type { Surface } from "./wails";
+import { cancelForm, submitForm, type InputEnd, type Surface } from "./wails";
 
-/** One canvas card. Renders the payload by kind. */
+const ENDED_LABEL: Record<InputEnd, string> = {
+  submitted: "제출됨",
+  cancelled: "취소됨",
+  timeout: "시간 초과",
+};
+
+/**
+ * One canvas card. Renders the payload by kind. A request_input form takes
+ * input only while its input state is waiting (spec §5.2): a button action
+ * sends form:submit, the cancel button sends form:cancel, and an ended form
+ * is read-only with its result shown.
+ */
 export class MetamongSurfaceCard extends LitElement {
-  static override properties = { surface: { attribute: false } };
+  static override properties = {
+    sessionId: { attribute: false },
+    surface: { attribute: false },
+    sending: { state: true },
+    sendError: { state: true },
+  };
 
+  /** The session that owns the surface; form events carry it. */
+  declare sessionId: string;
   declare surface: Surface;
+  /** A submit or cancel of the current revision is on its way. */
+  declare sending: boolean;
+  declare sendError: string;
 
   static override styles = css`
     :host {
@@ -17,17 +39,64 @@ export class MetamongSurfaceCard extends LitElement {
       padding: 12px;
       background: #11131c;
     }
-    h2 {
+    header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       margin: 0 0 8px;
+    }
+    h2 {
+      margin: 0;
       font-size: 14px;
+      flex: 1;
+    }
+    .input-status {
+      font-size: 12px;
+      opacity: 0.7;
+    }
+    .error {
+      color: #ff8a8a;
+      font-size: 12px;
+      margin: 8px 0 0;
     }
   `;
 
+  constructor() {
+    super();
+    this.sessionId = "";
+    this.sending = false;
+    this.sendError = "";
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>) {
+    // A new revision is a new request; the old one's send state does not apply.
+    const old = changed.get("surface");
+    if (old !== undefined && old.revision !== this.surface.revision) {
+      this.sending = false;
+      this.sendError = "";
+    }
+  }
+
   override render() {
     return html`
-      <h2>${this.surface.title || this.surface.id}</h2>
+      <header>
+        <h2>${this.surface.title || this.surface.id}</h2>
+        ${this.renderInputControls()}
+      </header>
       ${this.renderBody()}
+      ${this.sendError ? html`<p class="error" role="alert">${this.sendError}</p>` : null}
     `;
+  }
+
+  private renderInputControls() {
+    const input = this.surface.input;
+    if (input === undefined) return null;
+    if (input !== "waiting") {
+      return html`<span class="input-status">${ENDED_LABEL[input]}</span>`;
+    }
+    return html`<button class="cancel" ?disabled=${this.sending} @click=${this.onCancel}>
+      취소
+    </button>`;
   }
 
   private renderBody() {
@@ -37,7 +106,41 @@ export class MetamongSurfaceCard extends LitElement {
     return html`<metamong-a2ui-surface
       .surfaceId=${this.surface.id}
       .payload=${this.surface.payload}
+      .locked=${this.isLocked()}
+      @metamong-action=${this.onAction}
     ></metamong-a2ui-surface>`;
+  }
+
+  /** A form is open only while waiting and not already sent. */
+  private isLocked(): boolean {
+    const input = this.surface.input;
+    return input !== undefined && (input !== "waiting" || this.sending);
+  }
+
+  private onAction = (e: CustomEvent<SurfaceAction>) => {
+    if (this.surface.input !== "waiting" || this.sending) return;
+    const { id, revision } = this.surface;
+    void this.send(() => submitForm(this.sessionId, id, revision, e.detail.context));
+  };
+
+  private onCancel = () => {
+    if (this.surface.input !== "waiting" || this.sending) return;
+    const { id, revision } = this.surface;
+    void this.send(() => cancelForm(this.sessionId, id, revision));
+  };
+
+  private async send(emit: () => Promise<void>) {
+    const revision = this.surface.revision;
+    this.sending = true;
+    this.sendError = "";
+    try {
+      await emit();
+    } catch (err) {
+      // A newer revision already reset the send state.
+      if (this.surface.revision !== revision) return;
+      this.sending = false;
+      this.sendError = `폼을 보내지 못했습니다: ${err instanceof Error ? err.message : String(err)}`;
+    }
   }
 }
 

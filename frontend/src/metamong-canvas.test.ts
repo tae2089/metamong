@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Surface } from "./wails";
+import type { InputClose, InputEnd, InputState, Surface } from "./wails";
 
 type Listener = (sessionId: string, s: Surface) => void;
+type CloseListener = (sessionId: string, c: InputClose) => void;
 const fake = vi.hoisted(() => ({
   load: (() => Promise.resolve([])) as (sessionId: string) => Promise<Surface[]>,
   listeners: new Set<(sessionId: string, s: Surface) => void>(),
+  closeListeners: new Set<(sessionId: string, c: InputClose) => void>(),
+  cancels: [] as unknown[][],
 }));
 
 vi.mock("./wails", () => ({
@@ -12,6 +15,15 @@ vi.mock("./wails", () => ({
   onSurfaceChanged: (cb: Listener) => {
     fake.listeners.add(cb);
     return () => fake.listeners.delete(cb);
+  },
+  onInputClosed: (cb: CloseListener) => {
+    fake.closeListeners.add(cb);
+    return () => fake.closeListeners.delete(cb);
+  },
+  submitForm: () => Promise.resolve(),
+  cancelForm: (...args: unknown[]) => {
+    fake.cancels.push(args);
+    return Promise.resolve();
   },
 }));
 
@@ -22,7 +34,23 @@ function surface(id: string, title: string, revision: number): Surface {
   return { id, kind: "vega-lite", title, payload: {}, revision };
 }
 
+function formSurface(id: string, revision: number, input: InputState): Surface {
+  return { ...surface(id, id, revision), input };
+}
+
 const session = "s1";
+
+function close(surfaceId: string, revision: number, status: InputEnd, sessionId = session) {
+  fake.closeListeners.forEach((cb) => cb(sessionId, { surface_id: surfaceId, revision, status }));
+}
+
+/** The input result each card shows, in card order ("" while waiting or not a form). */
+async function cardStatuses(el: MetamongCanvas): Promise<string[]> {
+  await el.updateComplete;
+  const cards = [...(el.shadowRoot?.querySelectorAll("metamong-surface-card") ?? [])];
+  await Promise.all(cards.map((c) => c.updateComplete));
+  return cards.map((c) => c.shadowRoot?.querySelector(".input-status")?.textContent?.trim() ?? "");
+}
 
 function seed(list: Surface[]) {
   fake.load = (id) => Promise.resolve(id === session ? list : []);
@@ -62,6 +90,8 @@ describe("metamong-canvas", () => {
   beforeEach(() => {
     seed([]);
     fake.listeners.clear();
+    fake.closeListeners.clear();
+    fake.cancels = [];
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -139,5 +169,86 @@ describe("metamong-canvas", () => {
     el.remove();
 
     expect(fake.listeners.size).toBe(0);
+    expect(fake.closeListeners.size).toBe(0);
+  });
+
+  it("ends a shown form when its request closes", async () => {
+    seed([formSurface("a", 3, "waiting")]);
+    const el = await mount();
+
+    close("a", 3, "submitted");
+
+    expect(await cardStatuses(el)).toEqual(["제출됨"]);
+  });
+
+  it("ignores a close for another revision of the form", async () => {
+    seed([formSurface("a", 4, "waiting")]);
+    const el = await mount();
+
+    close("a", 3, "cancelled");
+
+    expect(await cardStatuses(el)).toEqual([""]);
+  });
+
+  it("keeps a newer form waiting after a close of an older revision", async () => {
+    const el = await mount();
+
+    close("a", 3, "cancelled");
+    emit(formSurface("a", 4, "waiting"));
+
+    expect(await cardStatuses(el)).toEqual([""]);
+  });
+
+  it("ignores a close from another session", async () => {
+    seed([formSurface("a", 3, "waiting")]);
+    const el = await mount();
+
+    close("a", 3, "cancelled", "s2");
+
+    expect(await cardStatuses(el)).toEqual([""]);
+  });
+
+  it("applies a close that arrived before the form", async () => {
+    const el = await mount();
+
+    close("a", 3, "timeout");
+    emit(formSurface("a", 3, "waiting"));
+
+    expect(await cardStatuses(el)).toEqual(["시간 초과"]);
+  });
+
+  it("applies a close that arrived while the list was loading", async () => {
+    let resolve: (list: Surface[]) => void = () => undefined;
+    fake.load = () => new Promise((r) => (resolve = r));
+    const el = attach();
+
+    close("a", 3, "cancelled");
+    resolve([formSurface("a", 3, "waiting")]);
+    await vi.waitFor(() => expect(text(el)).not.toContain("Loading"));
+
+    expect(await cardStatuses(el)).toEqual(["취소됨"]);
+  });
+
+  it("keeps the ended state over a waiting copy of the same revision", async () => {
+    let resolve: (list: Surface[]) => void = () => undefined;
+    fake.load = () => new Promise((r) => (resolve = r));
+    const el = attach();
+
+    emit(formSurface("a", 3, "waiting"));
+    resolve([formSurface("a", 3, "submitted")]);
+    await vi.waitFor(() => expect(text(el)).not.toContain("Loading"));
+
+    expect(await cardStatuses(el)).toEqual(["제출됨"]);
+  });
+
+  it("cancels a form in its own session", async () => {
+    seed([formSurface("a", 3, "waiting")]);
+    const el = await mount();
+    await cardStatuses(el);
+
+    const card = el.shadowRoot?.querySelector("metamong-surface-card");
+    card?.shadowRoot?.querySelector<HTMLButtonElement>("button.cancel")?.click();
+
+    expect(fake.cancels).toEqual([[session, "a", 3]]);
   });
 });

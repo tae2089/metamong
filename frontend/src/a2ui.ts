@@ -4,6 +4,7 @@
  */
 import {
   MessageProcessor,
+  type ActionListener,
   STRICT_VALIDATION,
   basicCatalog,
   type SurfaceGroupModel,
@@ -30,7 +31,11 @@ export type Built =
  * Runs the whole message list through a fresh processor. The processor keeps
  * messages that came before a failing one, so any error discards everything.
  */
-export function buildSurface(surfaceId: string, payload: unknown): Built {
+export function buildSurface(
+  surfaceId: string,
+  payload: unknown,
+  onAction?: ActionListener,
+): Built {
   if (!Array.isArray(payload)) {
     return { error: "A2UI payload는 메시지 목록(배열)이어야 합니다" };
   }
@@ -41,7 +46,7 @@ export function buildSurface(surfaceId: string, payload: unknown): Built {
     };
   }
 
-  const processor = new MessageProcessor<LitComponentApi>([catalog], undefined, {
+  const processor = new MessageProcessor<LitComponentApi>([catalog], onAction, {
     validationConfig: STRICT_VALIDATION,
   });
   const errors = processor.processMessagesWithErrors(payload);
