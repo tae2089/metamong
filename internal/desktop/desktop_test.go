@@ -433,6 +433,27 @@ func TestSessions_New_AtMostEightRunning(t *testing.T) {
 	}
 }
 
+func TestSessions_New_ClosedStartCountsUntilItEnds(t *testing.T) {
+	e := newEnv(t, waitScript)
+	entered, release := e.gated()
+	defer release()
+	started := e.newAsync()
+	wait(t, "agent launch", entered)
+	if err := e.ctrl.Sessions().Close(startingID(t, e)); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	for range desktop.MaxSessions - 1 {
+		e.newSession(t)
+	}
+
+	if _, err := e.ctrl.Sessions().New(); !errors.Is(err, desktop.ErrTooManySessions) {
+		t.Errorf("New() with a closed start still running error = %v, want ErrTooManySessions", err)
+	}
+	release()
+	wait(t, "abandoned New", started)
+	e.newSession(t)
+}
+
 func TestSessions_UnknownSession(t *testing.T) {
 	e := newEnv(t, "exec cat")
 	e.newSession(t)

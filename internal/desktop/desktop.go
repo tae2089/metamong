@@ -201,6 +201,9 @@ type Controller struct {
 	closed bool
 	tabs   map[string]*tab
 	seq    int
+	// abandoned counts starts of tabs closed while starting. They still
+	// count toward MaxSessions until the start ends.
+	abandoned int
 }
 
 // tab is one session as the frontend sees it. Its id, store, and follower
@@ -212,6 +215,9 @@ type tab struct {
 	renderer *canvas.Renderer
 	follower *transcript.Follower
 	stop     context.CancelFunc
+	// done is closed when the tab is closed. Whoever closed it then owns
+	// closing its session.
+	done <-chan struct{}
 
 	// resizeMu orders terminal size changes so the last stored size is the
 	// last one applied. Lock it before Controller.mu.
@@ -228,6 +234,9 @@ type tab struct {
 	inputs *mcpserver.Inputs
 	// starting means an agent start runs. Reopen waits until it ends.
 	starting bool
+	// abandoned means the tab closed while starting and counts in
+	// Controller.abandoned.
+	abandoned bool
 	// live means the agent is starting or running. Live tabs count toward
 	// MaxSessions.
 	live bool
@@ -414,6 +423,7 @@ func (c *Controller) addTab(id string, warnings []string) *tab {
 		store:    store,
 		renderer: canvas.NewRenderer(id, store, c.emit),
 		stop:     stop,
+		done:     ctx.Done(),
 		title:    DefaultTitle,
 		warnings: warnings,
 		live:     true,
@@ -444,7 +454,7 @@ func (c *Controller) beginStart(t *tab) startPlan {
 // liveCount returns how many tabs are starting or running. Call it with
 // c.mu held.
 func (c *Controller) liveCount() int {
-	n := 0
+	n := c.abandoned
 	for _, t := range c.tabs {
 		if t.live {
 			n++
@@ -460,6 +470,10 @@ func (c *Controller) start(t *tab, p startPlan) error {
 	defer func() {
 		c.mu.Lock()
 		t.starting = false
+		if t.abandoned {
+			t.abandoned = false
+			c.abandoned--
+		}
 		c.mu.Unlock()
 	}()
 	s := sinks{c: c, t: t, gen: p.gen}
@@ -488,7 +502,6 @@ func (c *Controller) start(t *tab, p startPlan) error {
 // stopped waiting.
 func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inputs, p startPlan) error {
 	t.resizeMu.Lock()
-	defer t.resizeMu.Unlock()
 	c.mu.Lock()
 	if c.closed || t.closed {
 		closedErr := ErrClosed
@@ -496,6 +509,7 @@ func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inp
 			closedErr = fmt.Errorf("%w: %q closed while starting", ErrUnknownSession, t.id)
 		}
 		c.mu.Unlock()
+		t.resizeMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), abandonedCloseTimeout)
 		defer cancel()
 		if err := sess.Close(ctx); err != nil {
@@ -507,6 +521,7 @@ func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inp
 	lateCols, lateRows := t.cols, t.rows
 	c.wg.Go(func() { c.watch(t, sess) })
 	c.mu.Unlock()
+	defer t.resizeMu.Unlock()
 
 	if lateCols == p.cols && lateRows == p.rows {
 		return nil
@@ -521,9 +536,14 @@ func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inp
 }
 
 // watch runs the cleanup of spec §4.3 when the agent exits by itself. The
-// tab stays, so the user can reopen or close it.
+// tab stays, so the user can reopen or close it. When the tab closes first,
+// the closer owns the session, so watch ends even if the agent never exits.
 func (c *Controller) watch(t *tab, sess *session.Session) {
-	<-sess.Exited()
+	select {
+	case <-sess.Exited():
+	case <-t.done:
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
 	defer cancel()
 	if err := sess.Close(ctx); err != nil {
@@ -599,6 +619,10 @@ func (c *Controller) closeSession(sessionID string) error {
 	}
 	t.closed = true
 	delete(c.tabs, sessionID)
+	if t.starting {
+		t.abandoned = true
+		c.abandoned++
+	}
 	sess := t.sess
 	// The tab was still in c.tabs, so Close has not run yet. Close waits for
 	// this close too.
@@ -692,7 +716,6 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 	if msgs == nil {
 		msgs = []transcript.Message{}
 	}
-	c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
 
 	c.mu.Lock()
 	if t.closed {
@@ -710,6 +733,7 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 	}
 	changed := t.title != before
 	c.mu.Unlock()
+	c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
 	if changed {
 		c.publish(t)
 	}
