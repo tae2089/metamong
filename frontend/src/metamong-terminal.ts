@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 // Static vendor stylesheet shipped with xterm.js, not agent data. Shadow DOM
 // blocks global CSS, so it is inlined into this component's styles.
 import xtermCss from "@xterm/xterm/css/xterm.css?inline";
+import { cssTokens } from "./styles";
 import { onTerminalOutput, resizeTerminal, writeTerminal } from "./wails";
 
 function decode(base64: string): Uint8Array {
@@ -44,7 +45,7 @@ export class MetamongTerminal extends LitElement {
         display: block;
         min-height: 0;
         height: 100%;
-        background: #000;
+        background: var(--mm-pane);
         position: relative;
       }
       .error {
@@ -55,8 +56,8 @@ export class MetamongTerminal extends LitElement {
         z-index: 10;
         margin: 0;
         padding: 6px 10px;
-        background: #4a1f1f;
-        color: #ff8a8a;
+        background: var(--mm-danger-bg);
+        color: var(--mm-danger);
         font-size: 12px;
       }
       .screen {
@@ -109,7 +110,17 @@ export class MetamongTerminal extends LitElement {
   private open() {
     const screen = this.renderRoot.querySelector<HTMLElement>(".screen");
     if (!screen || this.term) return;
-    const term = new Terminal({ cursorBlink: true, fontSize: 13 });
+    const token = cssTokens(this);
+    const term = new Terminal({
+      cursorBlink: true,
+      fontSize: 13,
+      theme: {
+        background: token("--mm-pane"),
+        foreground: token("--mm-text"),
+        cursor: token("--mm-accent"),
+        selectionBackground: token("--mm-accent-soft"),
+      },
+    });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(screen);

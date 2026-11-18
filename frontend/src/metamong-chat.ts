@@ -1,5 +1,6 @@
 import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { controls } from "./styles";
 import {
   listMessages,
   onChatMessages,
@@ -39,86 +40,91 @@ export class MetamongChat extends LitElement {
   /** True when a replace batch arrived during the latest load. */
   private replacedDuringLoad = false;
 
-  static override styles = css`
-    :host {
-      display: grid;
-      grid-template-rows: auto 1fr auto;
-      min-height: 0;
-      height: 100%;
-    }
-    .blocked {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      padding: 8px 16px;
-      background: #3a2f12;
-      color: #ffd98a;
-    }
-    ol {
-      list-style: none;
-      margin: 0;
-      padding: 16px;
-      overflow-y: auto;
-      display: grid;
-      gap: 8px;
-      align-content: start;
-    }
-    li {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      padding: 8px 12px;
-      border-radius: 8px;
-      max-width: 80%;
-    }
-    li.user {
-      justify-self: end;
-      background: #24304d;
-    }
-    li.assistant {
-      justify-self: start;
-      background: #1a1d29;
-    }
-    li.tool {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-size: 12px;
-      opacity: 0.6;
-      padding: 0 12px;
-      background: transparent;
-    }
-    li.tool::before {
-      content: "⚙ ";
-    }
-    li.tool.failed {
-      color: #ff8a8a;
-      opacity: 1;
-    }
-    form {
-      display: grid;
-      gap: 4px;
-      padding: 12px 16px;
-      border-top: 1px solid #2a2d3a;
-    }
-    textarea {
-      resize: none;
-      min-height: 40px;
-      font: inherit;
-      color: inherit;
-      background: #11131c;
-      border: 1px solid #2a2d3a;
-      border-radius: 6px;
-      padding: 8px;
-    }
-    .error {
-      color: #ff8a8a;
-      font-size: 12px;
-    }
-    .load {
-      margin: 0;
-      padding: 8px 16px;
-    }
-  `;
+  static override styles = [
+    controls,
+    css`
+      :host {
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        min-height: 0;
+        height: 100%;
+      }
+      .blocked {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 16px;
+        background: var(--mm-warn-bg);
+        color: var(--mm-warn);
+      }
+      ol {
+        list-style: none;
+        margin: 0;
+        padding: 16px;
+        overflow-y: auto;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      li {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        padding: 8px 12px;
+        border-radius: var(--mm-radius);
+        max-width: 85%;
+      }
+      li.user {
+        justify-self: end;
+        background: var(--mm-accent-soft);
+      }
+      li.assistant {
+        justify-self: start;
+        background: var(--mm-surface);
+      }
+      li.tool {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 12px;
+        color: var(--mm-muted);
+        padding: 0 12px;
+        background: transparent;
+      }
+      li.tool::before {
+        content: "⚙ ";
+      }
+      li.tool.failed {
+        color: var(--mm-danger);
+      }
+      form {
+        display: grid;
+        gap: 4px;
+        padding: 8px 12px 12px;
+      }
+      textarea {
+        resize: none;
+        min-height: 40px;
+        font: inherit;
+        color: inherit;
+        background: var(--mm-surface);
+        border: 1px solid var(--mm-border-strong);
+        border-radius: var(--mm-radius);
+        padding: 10px 12px;
+      }
+      textarea:focus {
+        outline: none;
+        border-color: var(--mm-accent);
+      }
+      .error {
+        color: var(--mm-danger);
+        font-size: 12px;
+      }
+      .load {
+        margin: 0;
+        padding: 8px 16px;
+      }
+    `,
+  ];
 
   constructor() {
     super();

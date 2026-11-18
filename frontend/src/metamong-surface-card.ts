@@ -36,10 +36,10 @@ export class MetamongSurfaceCard extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      border: 1px solid #2a2d3a;
-      border-radius: 8px;
-      padding: 12px;
-      background: #11131c;
+      border: 1px solid var(--mm-border);
+      border-radius: var(--mm-radius);
+      padding: 14px 16px;
+      background: var(--mm-surface);
     }
     header {
       display: flex;
@@ -54,10 +54,10 @@ export class MetamongSurfaceCard extends LitElement {
     }
     .input-status {
       font-size: 12px;
-      opacity: 0.7;
+      color: var(--mm-muted);
     }
     .error {
-      color: #ff8a8a;
+      color: var(--mm-danger);
       font-size: 12px;
       margin: 8px 0 0;
     }

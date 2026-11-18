@@ -37,7 +37,7 @@ export class MetamongA2uiSurface extends LitElement {
       display: block;
     }
     .error {
-      color: #ff8a8a;
+      color: var(--mm-danger);
       font-size: 12px;
       margin: 0;
       white-space: pre-wrap;

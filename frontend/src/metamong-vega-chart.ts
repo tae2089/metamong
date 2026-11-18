@@ -1,5 +1,6 @@
 import { LitElement, css, html } from "lit";
 import type { Result } from "vega-embed";
+import { cssTokens } from "./styles";
 import { prepareSpec } from "./vega";
 
 /** Vega is large, so it loads with the first chart, not with the app. */
@@ -12,6 +13,28 @@ function refusingLoader(vegaLoader: typeof import("vega").loader) {
   l.load = refuse;
   l.sanitize = refuse;
   return l;
+}
+
+/** Chart colours from the --mm-* tokens (docs/frontend.md), on a transparent background. */
+function themeConfig(host: Element) {
+  const token = cssTokens(host);
+  const text = token("--mm-text");
+  const muted = token("--mm-muted");
+  const line = token("--mm-border-strong");
+  return {
+    background: "transparent",
+    view: { stroke: line },
+    axis: {
+      domainColor: line,
+      gridColor: token("--mm-border"),
+      tickColor: line,
+      labelColor: muted,
+      titleColor: text,
+    },
+    legend: { labelColor: muted, titleColor: text },
+    title: { color: text },
+    header: { labelColor: muted, titleColor: text },
+  };
 }
 
 /** Draws one Vega-Lite spec with vega-embed. Errors stay inside this element. */
@@ -35,7 +58,7 @@ export class MetamongVegaChart extends LitElement {
       overflow-x: auto;
     }
     .error {
-      color: #ff8a8a;
+      color: var(--mm-danger);
       font-size: 12px;
       margin: 0;
     }
@@ -97,6 +120,8 @@ export class MetamongVegaChart extends LitElement {
         actions: false,
         renderer: "svg",
         loader: refusingLoader(loader),
+        // The app theme; the spec's own config still wins.
+        config: themeConfig(this),
       });
       if (seq !== this.seq) {
         result.finalize();

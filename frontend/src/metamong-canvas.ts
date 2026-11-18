@@ -52,10 +52,10 @@ export class MetamongCanvas extends LitElement {
       align-content: start;
     }
     .empty {
-      opacity: 0.6;
+      color: var(--mm-muted);
     }
     .error {
-      color: #ff8a8a;
+      color: var(--mm-danger);
     }
   `;
 
