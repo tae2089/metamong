@@ -13,6 +13,7 @@ import (
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/desktop"
 	"github.com/doodlincorp/metamong/internal/session"
+	"github.com/doodlincorp/metamong/internal/sessionstore"
 	"github.com/doodlincorp/metamong/internal/workdir"
 )
 
@@ -63,7 +64,11 @@ func main() {
 		},
 	})
 
-	ctrl = desktop.NewController(desktop.Config{Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir})
+	saved, records := openSaved()
+	ctrl = desktop.NewController(desktop.Config{Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved})
+	if err := ctrl.Restore(records); err != nil {
+		slog.Warn("restore saved sessions", "err", err)
+	}
 	// The bound services take no path, argument, or environment variable from
 	// the WebView. The Renderer and form results stay in Go
 	// (docs/architecture.md §3).
@@ -110,4 +115,26 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// openSaved opens the saved session directory and reads its sessions (spec
+// §4.8). When the directory cannot be found or is unsafe it logs a warning
+// and returns a nil Saver, so the app runs without saving. When some files
+// cannot be read it logs a warning and keeps saving.
+func openSaved() (desktop.Saver, []sessionstore.Record) {
+	path, err := sessionstore.DefaultPath()
+	if err != nil {
+		slog.Warn("sessions are not saved", "err", err)
+		return nil, nil
+	}
+	d, err := sessionstore.Open(path)
+	if err != nil {
+		slog.Warn("sessions are not saved", "err", err)
+		return nil, nil
+	}
+	records, err := d.Load()
+	if err != nil {
+		slog.Warn("skipped saved sessions", "err", err)
+	}
+	return d, records
 }

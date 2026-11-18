@@ -142,6 +142,44 @@ func NewStore() *Store {
 	return &Store{byID: make(map[string]Surface)}
 }
 
+// RestoreStore returns a Store that holds saved surfaces in their order with
+// their revisions (spec §4.8). Each surface must pass Validate, have a
+// revision, and an ID that is not repeated. A waiting form comes back
+// cancelled, because no request waits for it after a restore. The next
+// Upsert gets a revision above every saved one.
+func RestoreStore(saved []Surface) (*Store, error) {
+	st := NewStore()
+	for i, s := range saved {
+		// Validate rejects an ended input on a new render, but a saved form
+		// may have ended, so check a copy without it.
+		check := s
+		switch s.Input {
+		case "", InputWaiting:
+		case InputSubmitted, InputCancelled, InputTimeout:
+			check.Input = ""
+		default:
+			return nil, fmt.Errorf("%w: surface %d: unknown input %q", ErrInvalidSurface, i, s.Input)
+		}
+		if err := check.Validate(); err != nil {
+			return nil, fmt.Errorf("surface %d: %w", i, err)
+		}
+		if s.Revision == 0 {
+			return nil, fmt.Errorf("%w: surface %d: revision is required", ErrInvalidSurface, i)
+		}
+		if _, dup := st.byID[s.ID]; dup {
+			return nil, fmt.Errorf("%w: surface %d: id %q repeats", ErrInvalidSurface, i, s.ID)
+		}
+		if s.Input == InputWaiting {
+			s.Input = InputCancelled
+		}
+		s.Payload = slices.Clone(s.Payload)
+		st.byID[s.ID] = s
+		st.order = append(st.order, s.ID)
+		st.revision = max(st.revision, s.Revision)
+	}
+	return st, nil
+}
+
 // Upsert stores s and returns a copy of the stored surface with its new
 // Revision. A known ID keeps its position and gets the new content.
 func (st *Store) Upsert(s Surface) (Surface, Status, error) {

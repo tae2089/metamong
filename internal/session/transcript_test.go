@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -252,5 +253,34 @@ func TestSession_Hooks_ConcurrentSamePathReportedOnce(t *testing.T) {
 
 	if got := sink.take(); len(got) != 1 {
 		t.Errorf("transcript paths = %q, want one", got)
+	}
+}
+
+func TestAdmitTranscript(t *testing.T) {
+	projects := claudeConfigDir(t)
+	outsideFile := filepath.Join(t.TempDir(), "x.jsonl")
+	if err := os.WriteFile(outsideFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(projects, "a.jsonl")
+
+	got, err := session.AdmitTranscript(inside)
+	if err != nil || got != inside {
+		t.Fatalf("AdmitTranscript(inside) = %q, %v; want %q, nil", got, err, inside)
+	}
+	for name, p := range map[string]string{
+		"relative":         "projects/a.jsonl",
+		"wrong extension":  filepath.Join(projects, "a.json"),
+		"outside projects": outsideFile,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := session.AdmitTranscript(p)
+			if !errors.Is(err, session.ErrTranscriptRejected) {
+				t.Fatalf("AdmitTranscript() error = %v, want ErrTranscriptRejected", err)
+			}
+			if strings.Contains(err.Error(), p) {
+				t.Fatalf("error %q holds the path", err)
+			}
+		})
 	}
 }

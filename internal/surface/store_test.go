@@ -325,3 +325,67 @@ func TestSurface_JSON_InputOnlyForForms(t *testing.T) {
 		t.Errorf("form surface JSON = %s, want input waiting", f)
 	}
 }
+
+func TestRestoreStore_KeepsOrderRevisionsAndEndedInputs(t *testing.T) {
+	saved := []surface.Surface{
+		{ID: "b", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"mark":"bar"}`), Revision: 5},
+		{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`), Revision: 2, Input: surface.InputSubmitted},
+	}
+
+	store, err := surface.RestoreStore(saved)
+	if err != nil {
+		t.Fatalf("RestoreStore() error = %v", err)
+	}
+
+	got := store.List()
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
+		t.Fatalf("List() = %+v, want order b, a", got)
+	}
+	if got[0].Revision != 5 || got[1].Revision != 2 || got[1].Input != surface.InputSubmitted {
+		t.Fatalf("List() = %+v, want saved revisions and input", got)
+	}
+	next, _, err := store.Upsert(vegaLite(t, "next"))
+	if err != nil {
+		t.Fatalf("Upsert() error = %v", err)
+	}
+	if next.Revision != 6 {
+		t.Fatalf("Upsert() revision = %d, want 6 after the highest saved revision", next.Revision)
+	}
+}
+
+func TestRestoreStore_WaitingFormComesBackCancelled(t *testing.T) {
+	saved := []surface.Surface{
+		{ID: "form", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`), Revision: 1, Input: surface.InputWaiting},
+	}
+
+	store, err := surface.RestoreStore(saved)
+	if err != nil {
+		t.Fatalf("RestoreStore() error = %v", err)
+	}
+
+	if got := store.List()[0].Input; got != surface.InputCancelled {
+		t.Fatalf("Input = %q, want %q", got, surface.InputCancelled)
+	}
+	if store.CloseInput("form", 1, surface.InputSubmitted) {
+		t.Fatal("CloseInput() = true for a restored form, want false")
+	}
+}
+
+func TestRestoreStore_RejectsBadSurfaces(t *testing.T) {
+	ok := surface.Surface{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`), Revision: 1}
+	tests := map[string][]surface.Surface{
+		"invalid payload": {{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`{`), Revision: 1}},
+		"chart with url":  {{ID: "a", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"data":{"url":"x"}}`), Revision: 1}},
+		"duplicate id":    {ok, {ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`), Revision: 2}},
+		"zero revision":   {{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)}},
+		"unknown input":   {{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`), Revision: 1, Input: "done"}},
+	}
+	for name, saved := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := surface.RestoreStore(saved)
+			if !errors.Is(err, surface.ErrInvalidSurface) {
+				t.Fatalf("RestoreStore() error = %v, want ErrInvalidSurface", err)
+			}
+		})
+	}
+}

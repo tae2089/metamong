@@ -13,6 +13,7 @@
 - 토큰은 세션마다 `crypto/rand`로 새로 만든다. 32바이트 이상이다. `math/rand`를 쓰지 않는다.
 - 자식 프로세스에는 환경변수 `METAMONG_MCP_TOKEN`으로만 넘긴다.
 - 임시 MCP 설정 파일에는 토큰 값 대신 `${METAMONG_MCP_TOKEN}` 참조만 적는다. Hook 설정 파일(`--settings`)도 `$METAMONG_MCP_TOKEN` 참조와 `allowedEnvVars`만 적는다. 두 파일 모두 권한은 `0600`이고, 세션 종료 때 삭제한다.
+- 세션 저장 파일(spec §4.8)에는 토큰 · 포트를 넣지 않는다. Agent가 그린 payload가 들어가므로 폴더는 `0700`, 파일은 `0600`이고, agent 작업 폴더(`~/.metamong`) 밖인 사용자 설정 폴더에 둔다. 되살릴 때 surface는 다시 검사하고, transcript 경로도 spec §4.6 조건으로 다시 검사한다.
 - 토큰 환경변수 이름에 Claude Code가 자격 증명으로 다루는 이름(`ANTHROPIC_AUTH_TOKEN` 등)을 쓰지 않는다.
 - 토큰 값은 로그, 에러 메시지, 도구 결과, 이벤트 데이터, 패닉 메시지에 넣지 않는다. 요청 헤더를 통째로 로그에 남기지 않는다.
 

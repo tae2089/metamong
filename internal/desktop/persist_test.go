@@ -1,0 +1,375 @@
+package desktop_test
+
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/doodlincorp/metamong/internal/canvas"
+	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/doodlincorp/metamong/internal/session"
+	"github.com/doodlincorp/metamong/internal/sessionstore"
+	"github.com/doodlincorp/metamong/internal/surface"
+)
+
+const (
+	savedA = "0123456789abcdef0123456789abcdef"
+	savedB = "fedcba9876543210fedcba9876543210"
+)
+
+// newSavedEnv is newEnv with a session directory. A second env on the same
+// directory acts as the app started again.
+func newSavedEnv(t *testing.T, script string, dir *sessionstore.Dir) *env {
+	t.Helper()
+	e := &env{dir: t.TempDir(), emit: newEmitter(), launcher: &launcher{script: script}}
+	e.ctrl = desktop.NewController(desktop.Config{Launcher: e.launcher, Emitter: e.emit, Dir: e.dir, Saver: dir})
+	t.Cleanup(func() {
+		if err := e.ctrl.Close(closeCtx(t)); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return e
+}
+
+func openSessions(t *testing.T) *sessionstore.Dir {
+	t.Helper()
+	d, err := sessionstore.Open(filepath.Join(t.TempDir(), "sessions"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	return d
+}
+
+func load(t *testing.T, d *sessionstore.Dir) []sessionstore.Record {
+	t.Helper()
+	records, err := d.Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	return records
+}
+
+// waitSaved waits until the file of id satisfies match.
+func waitSaved(t *testing.T, d *sessionstore.Dir, id, what string, match func(sessionstore.Record) bool) sessionstore.Record {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		for _, r := range load(t, d) {
+			if r.SessionID == id && match(r) {
+				return r
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session %s never saved %s; saved %+v", id, what, load(t, d))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func renderChart(t *testing.T, cs *mcp.ClientSession, mark string) {
+	t.Helper()
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_ui", Arguments: map[string]any{
+		"surface_id": "chart", "kind": "vega-lite", "payload": map[string]any{"mark": mark},
+	}})
+	if err != nil || res.IsError {
+		t.Fatalf("render_ui = %+v, %v", res, err)
+	}
+}
+
+func TestSave_NewSessionIsSaved(t *testing.T) {
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+
+	id := e.newSession(t)
+
+	records := load(t, d)
+	if len(records) != 1 || records[0].SessionID != id || records[0].Title != desktop.DefaultTitle {
+		t.Fatalf("saved = %+v, want %s with the default title", records, id)
+	}
+	if records[0].Created.IsZero() || len(records[0].Surfaces) != 0 {
+		t.Errorf("saved = %+v, want a created time and no surfaces", records[0])
+	}
+}
+
+func TestSave_RenderTitleAndTranscriptAreSaved(t *testing.T) {
+	projects := claudeConfigDir(t)
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+	id := e.newSession(t)
+	cs := connect(t, e.launcher.last(t))
+
+	renderChart(t, cs, "bar")
+	renderChart(t, cs, "line")
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000003.jsonl")
+	writeTranscript(t, path, userLine("u1", "show sales"))
+	e.postPromptHook(t, path)
+
+	r := waitSaved(t, d, id, "title and transcript", func(r sessionstore.Record) bool {
+		return r.Title == "show sales" && r.Transcript == path
+	})
+	if len(r.Surfaces) != 1 || r.Surfaces[0].ID != "chart" || string(r.Surfaces[0].Payload) != `{"mark":"line"}` {
+		t.Errorf("saved surfaces = %+v, want the latest chart", r.Surfaces)
+	}
+}
+
+func TestSave_CloseDeletesButAppExitKeeps(t *testing.T) {
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+	closed := e.newSession(t)
+	kept := e.newSession(t)
+
+	if err := e.ctrl.Sessions().Close(closed); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("Controller.Close() error = %v", err)
+	}
+
+	records := load(t, d)
+	if len(records) != 1 || records[0].SessionID != kept {
+		t.Errorf("saved = %+v, want only %s", records, kept)
+	}
+}
+
+func TestSave_EndedFormIsSaved(t *testing.T) {
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+	id := e.newSession(t)
+	done := requestInput(t, connect(t, e.launcher.last(t)))
+	form := e.emit.waitFor(t, "surface:changed", func(ev event) bool {
+		return ev.name == canvas.EventSurfaceChanged
+	}).data.(canvas.SurfaceChanged).Surface
+
+	if err := e.ctrl.Submit(desktop.FormSubmit{SessionID: id, SurfaceID: form.ID, Revision: form.Revision, Values: map[string]any{"env": "prod"}}); err != nil {
+		t.Fatalf("Submit() error = %v", err)
+	}
+	inputResult(t, done)
+	e.emit.waitFor(t, "input:closed", func(ev event) bool { return ev.name == desktop.EventInputClosed })
+
+	waitSaved(t, d, id, "the form as submitted", func(r sessionstore.Record) bool {
+		return len(r.Surfaces) == 1 && r.Surfaces[0].Input == surface.InputSubmitted
+	})
+}
+
+func TestSave_CloseWhileRenderingLeavesNoFile(t *testing.T) {
+	for range 5 {
+		d := openSessions(t)
+		e := newSavedEnv(t, "exec cat", d)
+		id := e.newSession(t)
+		cs := connect(t, e.launcher.last(t))
+
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for {
+				res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_ui", Arguments: map[string]any{
+					"surface_id": "chart", "kind": "vega-lite", "payload": map[string]any{"mark": "bar"},
+				}})
+				if err != nil || res.IsError {
+					return
+				}
+			}
+		}()
+		time.Sleep(20 * time.Millisecond)
+		if err := e.ctrl.Sessions().Close(id); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		<-stopped
+
+		if records := load(t, d); len(records) != 0 {
+			t.Fatalf("saved = %+v after Close, want none", records)
+		}
+	}
+}
+
+func TestSave_FailedStartDeletes(t *testing.T) {
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+	e.launcher.err = errors.New("no claude")
+
+	if _, err := e.ctrl.Sessions().New(); err == nil {
+		t.Fatal("New() error = nil, want the start failure")
+	}
+
+	if records := load(t, d); len(records) != 0 {
+		t.Errorf("saved = %+v, want none", records)
+	}
+}
+
+func savedRecord(id string, created time.Time, surfaces ...surface.Surface) sessionstore.Record {
+	return sessionstore.Record{SessionID: id, Title: "saved " + id[:4], Created: created, Surfaces: surfaces}
+}
+
+func TestRestore_ComesBackExitedWithCanvas(t *testing.T) {
+	now := time.Now()
+	chart := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"mark":"bar"}`), Revision: 4}
+	form := surface.Surface{ID: "form", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`), Revision: 5, Input: surface.InputWaiting}
+	e := newSavedEnv(t, "exec cat", openSessions(t))
+
+	err := e.ctrl.Restore([]sessionstore.Record{
+		savedRecord(savedB, now.Add(time.Minute)),
+		savedRecord(savedA, now, chart, form),
+	})
+	if err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	list := e.ctrl.Sessions().List()
+	if len(list) != 2 || list[0].SessionID != savedB || list[1].SessionID != savedA {
+		t.Fatalf("List() = %+v, want %s then %s in the given order", list, savedB, savedA)
+	}
+	for _, info := range list {
+		if info.Status != session.StatusExited || info.Title != "saved "+info.SessionID[:4] || info.Warnings == nil || len(info.Warnings) != 0 {
+			t.Errorf("restored %+v, want exited, the saved title, and no warnings", info)
+		}
+	}
+	got, err := canvas.NewService(e.ctrl).Surfaces(savedA)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("Surfaces() = %+v, %v; want 2", got, err)
+	}
+	if got[0].Revision != 4 || got[1].Input != surface.InputCancelled {
+		t.Errorf("Surfaces() = %+v, want the saved revision and the form cancelled", got)
+	}
+	if n := len(e.launcher.launched()); n != 0 {
+		t.Errorf("agent launched %d times, want 0", n)
+	}
+}
+
+func TestRestore_KeepsTitleRulesOfANewSession(t *testing.T) {
+	long := savedRecord(savedA, time.Now())
+	long.Title = strings.Repeat("가", desktop.TitleRunes+5)
+	broken := savedRecord(savedB, time.Now().Add(time.Minute))
+	broken.Title = "bad \xff title"
+	e := newSavedEnv(t, "exec cat", openSessions(t))
+
+	if err := e.ctrl.Restore([]sessionstore.Record{long, broken}); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	list := e.ctrl.Sessions().List()
+	if len(list) != 2 {
+		t.Fatalf("List() = %+v, want 2 sessions", list)
+	}
+	if want := strings.Repeat("가", desktop.TitleRunes); list[0].Title != want {
+		t.Errorf("long title = %q, want the first %d runes", list[0].Title, desktop.TitleRunes)
+	}
+	if list[1].Title != desktop.DefaultTitle {
+		t.Errorf("invalid UTF-8 title = %q, want %q", list[1].Title, desktop.DefaultTitle)
+	}
+}
+
+func TestRestore_SkipsBadRecords(t *testing.T) {
+	bad := surface.Surface{ID: "x", Kind: "html", Payload: json.RawMessage(`{}`), Revision: 1}
+	e := newSavedEnv(t, "exec cat", openSessions(t))
+
+	err := e.ctrl.Restore([]sessionstore.Record{
+		savedRecord(savedA, time.Now()),
+		savedRecord(savedA, time.Now()),
+		savedRecord(savedB, time.Now(), bad),
+		savedRecord("../../escape", time.Now()),
+	})
+
+	if err == nil {
+		t.Error("Restore() error = nil, want the skipped records reported")
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].SessionID != savedA {
+		t.Errorf("List() = %+v, want only %s", list, savedA)
+	}
+}
+
+func TestRestore_ReopenResumesSavedTranscript(t *testing.T) {
+	projects := claudeConfigDir(t)
+	uuid := "c0ffee00-0000-4000-8000-000000000004"
+	inside := filepath.Join(projects, uuid+".jsonl")
+	writeTranscript(t, inside, userLine("u1", "hello again"))
+	outside := filepath.Join(t.TempDir(), uuid+".jsonl")
+	writeTranscript(t, outside, userLine("u1", "not mine"))
+
+	tests := []struct {
+		name, path, wantResume string
+		wantErr                bool
+	}{
+		{"admitted", inside, uuid, false},
+		{"outside the projects dir", outside, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newSavedEnv(t, waitScript, openSessions(t))
+			r := savedRecord(savedA, time.Now())
+			r.Transcript = tt.path
+
+			if err := e.ctrl.Restore([]sessionstore.Record{r}); (err != nil) != tt.wantErr {
+				t.Fatalf("Restore() error = %v, want error %v", err, tt.wantErr)
+			}
+			if err := e.ctrl.Sessions().Reopen(savedA); err != nil {
+				t.Fatalf("Reopen() error = %v", err)
+			}
+
+			if got := e.launcher.last(t).Resume; got != tt.wantResume {
+				t.Errorf("Resume = %q, want %q", got, tt.wantResume)
+			}
+		})
+	}
+}
+
+func TestRestore_ReadsChatFromSavedTranscript(t *testing.T) {
+	projects := claudeConfigDir(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000005.jsonl")
+	writeTranscript(t, path, userLine("u1", "hello again"), assistantLine("a2", "hi"))
+	e := newSavedEnv(t, "exec cat", openSessions(t))
+	r := savedRecord(savedA, time.Now())
+	r.Transcript = path
+
+	if err := e.ctrl.Restore([]sessionstore.Record{r}); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	e.emit.waitFor(t, "chat:messages", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ok && m.SessionID == savedA && len(m.Messages) == 2
+	})
+}
+
+func TestRestore_SavedSessionsSurviveARestart(t *testing.T) {
+	d := openSessions(t)
+	first := newSavedEnv(t, "exec cat", d)
+	id := first.newSession(t)
+	renderChart(t, connect(t, first.launcher.last(t)), "bar")
+	if err := first.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	second := newSavedEnv(t, "exec cat", d)
+	if err := second.ctrl.Restore(load(t, d)); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	got, err := canvas.NewService(second.ctrl).Surfaces(id)
+	if err != nil || len(got) != 1 || string(got[0].Payload) != `{"mark":"bar"}` {
+		t.Errorf("Surfaces() after restart = %+v, %v; want the chart", got, err)
+	}
+}
+
+func TestRestore_RestoredSessionCanBeClosed(t *testing.T) {
+	d := openSessions(t)
+	if err := d.Save(savedRecord(savedA, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	e := newSavedEnv(t, "exec cat", d)
+	if err := e.ctrl.Restore(load(t, d)); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	if err := e.ctrl.Sessions().Close(savedA); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	if records := load(t, d); len(records) != 0 {
+		t.Errorf("saved = %+v, want none", records)
+	}
+}

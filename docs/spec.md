@@ -71,7 +71,7 @@
 - **PTY**: 터미널 입출력, 화면 크기 변경, 프로세스 종료를 처리한다. MVP 구현체는 `creack/pty`다. PTY 출력은 16ms `time.Ticker`마다 묶어서 프론트엔드로 보내고, 묶음이 256KiB를 넘으면 주기를 기다리지 않고 바로 보낸다. 이벤트 payload는 base64다. 묶음 경계에서 잘린 UTF-8 문자가 JSON 인코딩 중 U+FFFD로 바뀌지 않게 하기 위해서다. 묶지 않으면 대량 출력에서 UI가 수백 ms 멈추고, Wails 창 이벤트 큐(64개)가 차서 Emit이 막힌다(§10 spike 결과, wailsapp/wails#6170 참고).
 - **MCP server**: `go-sdk`의 `mcp.NewStreamableHTTPHandler`로 `render_ui`와 `request_input` 도구를 제공한다. 토큰 검증 middleware로 감싸고, 요청마다 토큰을 상수 시간 비교로 검증한다. 서버 이름은 `metamong`이다. 그래서 도구 이름은 `mcp__metamong__render_ui`, `mcp__metamong__request_input`이 된다.
 - **Hook endpoint**: 같은 서버의 `/hooks/<event>` 경로로 Claude Code hook 요청을 받아 agent 상태를 정한다(§4.4). MCP와 같은 토큰 검증을 거친다.
-- **SurfaceStore**: `surface_id`별 최신 payload와 생성 순서를 메모리에 보관한다. 앱을 재시작하면 비워진다.
+- **SurfaceStore**: `surface_id`별 최신 payload와 생성 순서를 메모리에 보관한다. 앱을 재시작해도 세션 저장(§4.8)으로 되살린다.
 - **Canvas**: Lit Web Component로 만든다. Surface를 카드로 표시한다. A2UI는 `@a2ui/lit`와 `@a2ui/web_core`의 `MessageProcessor`로 그린다. `MessageProcessor`는 `STRICT_VALIDATION`으로 만든다. 기본 검증은 모르는 컴포넌트도 통과시키기 때문이다. `kind: "vega-lite"` 카드는 `vega-embed`로 직접 그린다. A2UI 화면 안의 차트는 `@a2ui/catalog-vegachart`로 그린다. 이 패키지는 npm에 없어서(2026-11-18 기준) `github.com/a2ui-project/a2ui@0d3ebdcd` 소스를 `frontend/src/vendor/vegachart/`에 복사하고 legacy 데코레이터를 `static properties`로 바꿔 쓴다. 출처 커밋과 라이선스는 그 디렉터리에 기록한다. npm에 배포되면 그 패키지로 바꾸는 것을 검토한다.
 
 ### 4.2 세션 시작 흐름
@@ -264,9 +264,24 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
 - 새로 연 세션의 탭이 활성 탭이 된다. 활성 탭을 닫으면 오른쪽 탭, 없으면 왼쪽 탭이 활성 탭이 된다.
 - 캔버스는 창의 주 영역이고, 대화 화면 · 터미널은 오른쪽 agent 패널에 둔다. 사용자는 패널 너비를 끌어서 바꾸고, 패널을 접어 캔버스를 넓게 볼 수 있다. 접어도 세션은 계속 동작한다.
 - 탭마다 대화 화면, 터미널, 캔버스를 따로 둔다. 활성 탭이 아닌 세션의 터미널 출력과 대화 메시지도 받아 둔다. 탭을 바꿨을 때 빠진 내용이 없어야 한다.
-- `Reopen`은 이번 앱 실행에서 `exited`가 된 세션에만 쓸 수 있다. 같은 탭과 `session_id`, 캔버스를 유지하고 `~/.metamong`에서 agent를 새로 띄운다. 새 토큰과 새 MCP 서버를 쓴다. 마지막으로 받은 transcript 파일 이름(확장자 뺀 부분)이 UUID 꼴이면 `--resume <그 값>`을 §4.2 명령에 붙인다. 아니면 새 대화로 시작한다.
-- 앱을 끝내면 모든 세션을 §4.3대로 끝낸다. 세션 목록은 앱 재시작 뒤에 남지 않는다. transcript 파일은 Claude Code의 것이라 메타몽이 지우지 않는다.
+- `Reopen`은 `exited` 세션에만 쓸 수 있다. 앱 재시작으로 되살린 세션(§4.8)도 `exited`다. 같은 탭과 `session_id`, 캔버스를 유지하고 `~/.metamong`에서 agent를 새로 띄운다. 새 토큰과 새 MCP 서버를 쓴다. 마지막으로 받은 transcript 파일 이름(확장자 뺀 부분)이 UUID 꼴이면 `--resume <그 값>`을 §4.2 명령에 붙인다. 아니면 새 대화로 시작한다.
+- 앱을 끝내면 모든 세션을 §4.3대로 끝낸다. 세션 목록과 캔버스는 §4.8대로 저장해 두었다가 다음 실행 때 되살린다. transcript 파일은 Claude Code의 것이라 메타몽이 지우지 않는다.
 - 앱을 끝내는 중에 부른 `SessionService` 메서드가 그 때문에 실패하면, 거부된 Promise의 `cause`가 `{"code": "closed"}`다. 프론트엔드는 이 오류에 오류 창을 띄우지 않는다. 앱이 곧 닫히기 때문이다.
+
+### 4.8 세션 저장
+
+- 세션마다 파일 하나를 `<사용자 설정 폴더>/metamong/sessions/<session_id>.json`에 둔다. 사용자 설정 폴더는 Go `os.UserConfigDir()`의 값이다(macOS는 `~/Library/Application Support`). Agent 작업 폴더(`~/.metamong`) 밖에 두어 agent가 저장 파일을 바꾸지 못하게 한다.
+- 폴더는 권한 `0700`으로 만들고, 파일은 `0600`으로 쓴다. 폴더가 심볼릭 링크이거나, 디렉터리가 아니거나, 소유자가 현재 사용자가 아니거나, group · other 쓰기 권한이 있으면 저장하지도 불러오지도 않고 경고 로그를 남긴다. 앱과 세션은 계속 동작한다.
+- 파일에는 `session_id`, 제목, 만든 시각, 마지막으로 받은 transcript 경로(§4.6), SurfaceStore의 surface 전부(생성 순서, `revision`, `input` 포함)를 넣는다. 토큰, 포트, 터미널 출력, 대화 메시지는 넣지 않는다. 대화는 transcript에서 다시 읽는다.
+- 세션을 만들 때, surface가 바뀔 때(`render_ui`, `request_input`, 입력 끝남), 제목이 바뀔 때, 새 transcript 경로를 받을 때 쓴다. 같은 폴더의 임시 파일에 쓰고 이름을 바꿔 통째로 바꾼다. 쓰기에 실패하면 경고 로그만 남기고 세션은 계속한다.
+- `Close`로 닫은 세션과 시작에 실패해 사라진 세션의 파일은 지운다. 지우기에 실패하면 경고 로그만 남긴다. 남은 파일은 다음 실행 때 세션으로 되살아난다. 앱을 끝낼 때는 지우지 않는다.
+- 앱을 시작하면 모든 파일을 읽어 만든 시각 순서로 세션을 되살린다. 되살린 세션은 아래와 같다.
+  - 상태는 `exited`이고 agent를 띄우지 않는다. 사용자가 "다시 열기"(`Reopen`)를 누르면 §4.7대로 `--resume`으로 이어간다.
+  - 실행 중이 아니므로 §4.7의 8개 제한에 세지 않는다. `warnings`는 빈 배열이다.
+  - 제목은 저장한 값의 앞 40자다. UTF-8이 아니거나 비었으면 "새 세션"이다.
+  - 캔버스는 저장한 surface로 바로 보인다. `input`이 `waiting`인 폼은 기다리는 요청이 없으므로 `cancelled`로 바꾼다.
+  - transcript 경로는 §4.6의 조건으로 다시 검사한다. 통과하면 대화를 다시 읽고, 아니면 경로를 버리고 경고 로그를 남긴다. 로그에 경로 값은 남기지 않는다.
+- 읽을 수 없는 파일(JSON 오류, 파일 이름과 `session_id`가 다름, surface 검사(§5.1) 실패, 같은 `surface_id`가 두 번 나옴)은 건너뛰고 경고 로그를 남긴다. 그 파일은 지우지 않는다.
 
 ## 5. MCP 도구 계약
 
@@ -352,7 +367,7 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 - 임시 MCP 설정 파일은 권한 `0600`으로 만들고, 세션 종료 때 삭제한다. 이 파일에는 토큰 값 없이 `${METAMONG_MCP_TOKEN}` 참조만 들어간다. 임시 hook 설정 파일도 같다. 이 파일은 `$METAMONG_MCP_TOKEN` 참조만 담는다.
 - Hook 경로(`/hooks/<event>`)도 MCP와 같은 토큰 검증을 거친다. 요청 본문에서는 `transcript_path`만 꺼내고 로그에 남기지 않는다(§4.4).
 - transcript 경로는 §4.6의 조건을 통과한 것만 연다. 대화 화면에는 글과 도구 이름만 보낸다.
-- `SessionService`는 agent를 띄울 수 있다. 경로를 받지 않고 작업 폴더는 `~/.metamong`으로 고정이다. 폴더 검사와 설정 파일 경고는 §4.2를 따른다. 다시 열기는 이번 실행에서 끝난 세션 ID만 받는다. 명령줄과 환경변수는 Go만 만든다.
+- `SessionService`는 agent를 띄울 수 있다. 경로를 받지 않고 작업 폴더는 `~/.metamong`으로 고정이다. 폴더 검사와 설정 파일 경고는 §4.2를 따른다. 다시 열기는 `exited` 세션 ID만 받는다. 명령줄과 환경변수는 Go만 만든다.
 - 토큰 환경변수 이름에 Claude Code가 자격 증명으로 취급하는 이름을 쓰지 않는다. 예: `ANTHROPIC_AUTH_TOKEN`. 이런 이름은 원격 `headers`에서 빈 값으로 처리된다.
 - 메타몽 MCP 서버가 사용자의 다른 MCP 서버와 함께 로드되므로, 서버 이름 `metamong`이 기존 설정과 겹치지 않는지 실행 전에 확인한다.
 
@@ -371,14 +386,14 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 ### 제외
 
 - HTML/JS 등 코드 실행 렌더링
-- 앱 재시작 뒤 세션 목록 복원, 지난 대화 기록(history) 화면
+- 지난 대화 기록(history) 화면. 닫은 세션은 되살리지 않는다(§4.8)
 - 대화 화면에서 모델 · 권한 모드 고르기. 필요하면 터미널의 `/model` 등을 쓴다
 - 대화 화면의 실시간 글자 스트리밍. transcript에 쓰인 단위로만 보인다
 - 대화 화면에서 권한 확인에 답하기. 터미널에서 답한다
 - 작업 폴더 고르기. 작업 폴더 밖 파일을 읽거나 쓰면 Claude Code가 권한을 묻는다
 - Claude Code 외 agent
 - Linux, Windows
-- 앱 재시작 후 캔버스 이력 보존
+- 캔버스 변경 이력(이전 `revision`) 보존. 최신 상태만 저장한다(§4.8)
 - 코드 서명과 공증 자동화 (필요하면 별도 작업으로 정한다)
 
 ### 확장 지점

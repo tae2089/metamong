@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -102,6 +103,20 @@ func (r *transcriptReporter) stop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopped = true
+}
+
+// ErrTranscriptRejected means a transcript path fails spec §4.6.
+var ErrTranscriptRejected = errors.New("transcript path rejected")
+
+// AdmitTranscript checks a transcript path saved earlier against spec §4.6
+// again and returns its resolved path. The error wraps ErrTranscriptRejected
+// and holds no part of p.
+func AdmitTranscript(p string) (string, error) {
+	resolved, reason := admitTranscriptPath(p, claudeProjectsDir())
+	if reason != "" {
+		return "", fmt.Errorf("%w: %s", ErrTranscriptRejected, reason)
+	}
+	return resolved, nil
 }
 
 // admitTranscriptPath checks p against spec §4.6 and returns its resolved

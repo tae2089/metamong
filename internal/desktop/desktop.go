@@ -27,6 +27,7 @@ import (
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
+	"github.com/doodlincorp/metamong/internal/sessionstore"
 	"github.com/doodlincorp/metamong/internal/surface"
 	"github.com/doodlincorp/metamong/internal/transcript"
 	"github.com/doodlincorp/metamong/internal/workdir"
@@ -91,6 +92,8 @@ var (
 	ErrInvalidSize = errors.New("invalid terminal size")
 	// ErrInvalidText means Send got text it cannot send (spec §4.6).
 	ErrInvalidText = errors.New("invalid text")
+	// ErrRestore means a saved session cannot be restored (spec §4.8).
+	ErrRestore = errors.New("cannot restore session")
 )
 
 const (
@@ -188,6 +191,15 @@ type Config struct {
 	// Dir is the agent's working directory. Each start prepares it with
 	// workdir.Prepare.
 	Dir string
+	// Saver keeps sessions across app restarts (spec §4.8). Nil saves
+	// nothing.
+	Saver Saver
+}
+
+// Saver writes and removes saved sessions. *sessionstore.Dir is one.
+type Saver interface {
+	Save(r sessionstore.Record) error
+	Delete(sessionID string) error
 }
 
 // Controller owns the app's sessions. It is not bound to the frontend.
@@ -195,6 +207,7 @@ type Controller struct {
 	launcher session.AgentLauncher
 	emit     Emitter
 	dir      string
+	saver    Saver
 	term     *TerminalService
 	sessions *SessionService
 
@@ -206,6 +219,11 @@ type Controller struct {
 	// emitMu orders session:changed events so the last event of a session
 	// carries its last state. Lock it before mu.
 	emitMu sync.Mutex
+
+	// saveMu orders writes of session files, so the last write of a session
+	// carries its last state and no write follows its delete. Lock it before
+	// mu.
+	saveMu sync.Mutex
 
 	mu     sync.Mutex
 	closed bool
@@ -233,11 +251,15 @@ type tab struct {
 	// last one applied. Lock it before Controller.mu.
 	resizeMu sync.Mutex
 
+	created        time.Time
 	title          string
 	titled         bool
 	status         session.Status
 	warnings       []string
 	lastTranscript string
+	// saveQueued is true while a background save of t waits to read its
+	// state, so a burst of changes writes the file once.
+	saveQueued bool
 	// messages is the conversation view built from the batches sent so far
 	// (spec §4.6), so a view that mounts late can load it.
 	messages []transcript.Message
@@ -264,7 +286,7 @@ type tab struct {
 // NewController returns a Controller that starts agents with cfg.Launcher in
 // cfg.Dir and sends events through cfg.Emitter.
 func NewController(cfg Config) *Controller {
-	c := &Controller{launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, tabs: map[string]*tab{}}
+	c := &Controller{launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, saver: cfg.Saver, tabs: map[string]*tab{}}
 	c.term = &TerminalService{c: c}
 	c.sessions = &SessionService{c: c}
 	return c
@@ -445,9 +467,11 @@ func (c *Controller) newSession() (string, error) {
 		return "", fmt.Errorf("%w: %d running", ErrTooManySessions, MaxSessions)
 	}
 	t := c.addTab(id, surface.NewStore(), warnings)
+	t.created = time.Now()
 	start := c.beginStart(t)
 	c.mu.Unlock()
 
+	c.save(t)
 	c.publish(t)
 	if err := c.start(t, start); err != nil {
 		c.remove(t)
@@ -456,7 +480,7 @@ func (c *Controller) newSession() (string, error) {
 	return id, nil
 }
 
-// addTab creates a live tab that shows store and starts its transcript
+// addTab creates a tab that shows store and starts its transcript
 // follower. Call it with c.mu held and c.closed false.
 func (c *Controller) addTab(id string, store *surface.Store, warnings []string) *tab {
 	ctx, stop := context.WithCancel(context.Background())
@@ -524,7 +548,7 @@ func (c *Controller) start(t *tab, p startPlan) error {
 	inputs := mcpserver.NewInputs(s)
 	sess, err := session.Start(session.Config{
 		Launcher:   c.launcher,
-		Renderer:   t.renderer,
+		Renderer:   s,
 		Inputs:     inputs,
 		Output:     s,
 		Status:     s,
@@ -604,6 +628,7 @@ func (c *Controller) remove(t *tab) {
 	}
 	c.mu.Unlock()
 	t.stop()
+	c.forget(t)
 	c.publish(t)
 }
 
@@ -676,6 +701,7 @@ func (c *Controller) closeSession(sessionID string) error {
 	defer c.wg.Done()
 
 	t.stop()
+	c.forget(t)
 	c.publish(t)
 	if sess == nil {
 		// A running start sees t.closed and stops its own session.
@@ -781,8 +807,129 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 	c.mu.Unlock()
 	c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
 	if changed {
+		c.saveLater(t)
 		c.publish(t)
 	}
+}
+
+// save writes the current state of t to its session file (spec §4.8). It
+// writes nothing for a closed tab. A failed write is logged, and the session
+// goes on.
+func (c *Controller) save(t *tab) {
+	if c.saver == nil {
+		return
+	}
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
+	c.mu.Lock()
+	if t.closed {
+		c.mu.Unlock()
+		return
+	}
+	t.saveQueued = false
+	r := sessionstore.Record{SessionID: t.id, Title: t.title, Created: t.created, Transcript: t.lastTranscript}
+	c.mu.Unlock()
+	r.Surfaces = t.store.List()
+	if err := c.saver.Save(r); err != nil {
+		slog.Warn("save session failed", "session_id", t.id, "error", err)
+	}
+}
+
+// saveLater saves t on a goroutine tracked by c.wg, so callers that hold
+// a lock or answer the agent do not wait for the disk. A save that is queued
+// and has not read the state yet covers this change too. The state is read
+// when the save runs, so the file ends with the latest state.
+func (c *Controller) saveLater(t *tab) {
+	if c.saver == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || t.closed || t.saveQueued {
+		return
+	}
+	t.saveQueued = true
+	c.wg.Go(func() { c.save(t) })
+}
+
+// forget deletes the session file of t. Call it after t is marked closed, so
+// no later save writes the file again.
+func (c *Controller) forget(t *tab) {
+	if c.saver == nil {
+		return
+	}
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
+	if err := c.saver.Delete(t.id); err != nil {
+		slog.Warn("delete saved session failed", "session_id", t.id, "error", err)
+	}
+}
+
+// savedIDPattern is the form of session IDs newSession creates. It matches
+// sessionstore's own check, which guards file names; this one keeps a bad
+// record from becoming a tab.
+var savedIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Restore adds saved sessions as exited tabs in the given order and starts
+// no agent (spec §4.8). It skips a record it cannot restore, drops a saved
+// transcript path that fails spec §4.6, and reports both in the error.
+func (c *Controller) Restore(records []sessionstore.Record) error {
+	var errs []error
+	for _, r := range records {
+		if err := c.restore(r); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *Controller) restore(r sessionstore.Record) error {
+	if !savedIDPattern.MatchString(r.SessionID) {
+		return fmt.Errorf("%w: bad session id", ErrRestore)
+	}
+	store, err := surface.RestoreStore(r.Surfaces)
+	if err != nil {
+		return fmt.Errorf("%w: session %s: %w", ErrRestore, r.SessionID, err)
+	}
+	var path string
+	var dropped error
+	if r.Transcript != "" {
+		if path, err = session.AdmitTranscript(r.Transcript); err != nil {
+			dropped = fmt.Errorf("session %s: drop saved transcript: %w", r.SessionID, err)
+		}
+	}
+
+	c.mu.Lock()
+	switch {
+	case c.closed:
+		c.mu.Unlock()
+		return ErrClosed
+	case c.tabs[r.SessionID] != nil:
+		c.mu.Unlock()
+		return fmt.Errorf("%w: session %s repeats", ErrRestore, r.SessionID)
+	}
+	t := c.addTab(r.SessionID, store, []string{})
+	t.live = false
+	t.status = session.StatusExited
+	t.created = r.Created
+	switch {
+	case !utf8.ValidString(r.Title):
+		slog.Warn("saved session title is not valid UTF-8; using the default title", "session", r.SessionID)
+	case r.Title != "":
+		title := r.Title
+		if runes := []rune(title); len(runes) > TitleRunes {
+			title = string(runes[:TitleRunes])
+		}
+		t.title, t.titled = title, title != DefaultTitle
+	}
+	t.lastTranscript = path
+	c.mu.Unlock()
+
+	if path != "" {
+		t.follower.SetPath(path)
+	}
+	c.publish(t)
+	return dropped
 }
 
 // applyBatch returns view with one batch applied: a replacing batch becomes
@@ -898,12 +1045,25 @@ func (s sinks) TranscriptPath(_, path string) {
 	t.lastTranscript = path
 	c.mu.Unlock()
 	t.follower.SetPath(path)
+	c.saveLater(t)
+}
+
+// Render draws a surface on the tab's canvas and saves the session.
+func (s sinks) Render(sf surface.Surface) (surface.Surface, surface.Status, error) {
+	out, st, err := s.t.renderer.Render(sf)
+	if err != nil {
+		return out, st, err
+	}
+	s.c.saveLater(s.t)
+	return out, st, nil
 }
 
 func (s sinks) InputClosed(ic mcpserver.InputClosed) {
 	// End the stored form first, so a reload after input:closed shows it
 	// ended. A replaced form keeps its new state (spec §5.2).
-	s.t.store.CloseInput(ic.SurfaceID, ic.Revision, surface.InputState(ic.Status))
+	if s.t.store.CloseInput(ic.SurfaceID, ic.Revision, surface.InputState(ic.Status)) {
+		s.c.saveLater(s.t)
+	}
 	s.c.emit.Emit(EventInputClosed, InputClosed{
 		SessionID: s.t.id,
 		SurfaceID: ic.SurfaceID,
