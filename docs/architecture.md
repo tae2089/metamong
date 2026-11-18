@@ -11,6 +11,7 @@
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
 | `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |
 | `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스(항상 대화형, spec D15), 토큰, MCP 서버 시작 · 종료, 임시 MCP 설정 · hook 설정 파일, 터미널 출력 묶음, hook으로 받는 agent 상태(spec §4.4) | 있음 |
+| `internal/transcript` | transcript 파일 따라 읽기(`Follower`)와 대화 메시지로 바꾸기(spec §4.6). 다른 내부 패키지를 import하지 않는다 | 있음 |
 | `internal/desktop` | 앱과 세션 연결(spec §4.5). 세션 하나의 시작 · 종료(`Controller`), 바인딩용 `TerminalService`, 세션 · 입력 알림을 프론트엔드 이벤트로 바꾸는 어댑터. Wails를 import하지 않는다 | 있음 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
 
@@ -92,6 +93,7 @@ main
 ```
 
 - `surface`는 다른 내부 패키지를 import하지 않는다.
+- `transcript`는 다른 내부 패키지를 import하지 않는다. 세션과의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다(예정).
 - `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
 - `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `/hooks/` 경로도 같은 서버에 두고 `mcpserver.RequireToken`으로 감싼다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
