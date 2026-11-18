@@ -81,6 +81,23 @@ test("the conversation view shows messages and sends typed text", async ({ page 
   ]);
 });
 
+test("a conversation view that mounts late shows the earlier messages", async ({ page }) => {
+  await page.goto("/");
+  // The batch is sent before the session's tab, and so its view, exists.
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        { id: "u1", role: "user", kind: "text", text: "이전 질문", tool_name: "", is_error: false },
+      ],
+    }),
+  );
+  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "대화" }).click();
+
+  await expect(page.getByText("이전 질문")).toBeVisible();
+});
+
 test("a failed terminal write is shown until a write succeeds", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "새 세션" }).click();

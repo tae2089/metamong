@@ -228,6 +228,9 @@ type tab struct {
 	status         session.Status
 	warnings       []string
 	lastTranscript string
+	// messages is the conversation view built from the batches sent so far
+	// (spec §4.6), so a view that mounts late can load it.
+	messages []transcript.Message
 	// gen counts agent starts. Sinks of an older start are ignored.
 	gen    int
 	sess   *session.Session
@@ -722,6 +725,7 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 		c.mu.Unlock()
 		return
 	}
+	t.messages = applyBatch(t.messages, b.Replace, msgs)
 	before := t.title
 	if b.Replace {
 		t.title, t.titled = DefaultTitle, false
@@ -737,6 +741,36 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 	if changed {
 		c.publish(t)
 	}
+}
+
+// applyBatch returns view with one batch applied: a replacing batch becomes
+// the whole view; otherwise a known ID is updated in place and a new ID is
+// appended (spec §4.6).
+func applyBatch(view []transcript.Message, replace bool, msgs []transcript.Message) []transcript.Message {
+	if replace {
+		return slices.Clone(msgs)
+	}
+	for _, m := range msgs {
+		if i := slices.IndexFunc(view, func(v transcript.Message) bool { return v.ID == m.ID }); i >= 0 {
+			view[i] = m
+		} else {
+			view = append(view, m)
+		}
+	}
+	return view
+}
+
+// messages returns a copy of the session's conversation view.
+func (c *Controller) messages(id string) ([]transcript.Message, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.tabs[id]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, id)
+	}
+	out := make([]transcript.Message, len(t.messages))
+	copy(out, t.messages)
+	return out, nil
 }
 
 func firstUserText(msgs []transcript.Message) (string, bool) {
@@ -852,6 +886,11 @@ func (s *SessionService) Close(sessionID string) error { return s.c.closeSession
 
 // List returns the open sessions in the order they were created.
 func (s *SessionService) List() []SessionInfo { return s.c.list() }
+
+// Messages returns the session's current conversation view (spec §4.6).
+func (s *SessionService) Messages(sessionID string) ([]transcript.Message, error) {
+	return s.c.messages(sessionID)
+}
 
 // Send pastes text into the session's terminal and submits it (spec §4.6).
 // It strips ESC so the text cannot end the paste early.

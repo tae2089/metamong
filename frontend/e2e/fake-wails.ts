@@ -1,7 +1,7 @@
 // Fake of src/wails.ts for e2e. It follows the Go contract (spec §4.5): event
 // payload shapes, session:changed before New returns, closed removes the tab.
 // Tests drive it through window.__metamong and read what the UI called.
-import type { ChatBatch, SessionInfo, Surface } from "../src/wails";
+import type { ChatBatch, ChatMessage, SessionInfo, Surface } from "../src/wails";
 
 export type {
   ChatBatch,
@@ -30,6 +30,8 @@ const chatListeners = new Set<(sessionId: string, b: ChatBatch) => void>();
 const outputListeners = new Set<(sessionId: string, data: string) => void>();
 const sessions: SessionInfo[] = [];
 const surfaces = new Map<string, Surface[]>();
+/** The conversation view per session, kept with the same batch rules as Go. */
+const conversations = new Map<string, ChatMessage[]>();
 let nextId = 1;
 
 const calls: Calls = { writes: [], resizes: [], sent: [], closed: [], reopened: [], errors: [] };
@@ -75,7 +77,16 @@ window.__metamong = {
     surfaces.set(sessionId, list);
     surfaceListeners.forEach((cb) => cb(sessionId, s));
   },
-  chat: (sessionId, b) => chatListeners.forEach((cb) => cb(sessionId, b)),
+  chat: (sessionId, b) => {
+    const view = b.replace ? [] : [...(conversations.get(sessionId) ?? [])];
+    for (const m of b.messages) {
+      const i = view.findIndex((x) => x.id === m.id);
+      if (i === -1) view.push(m);
+      else view[i] = m;
+    }
+    conversations.set(sessionId, view);
+    chatListeners.forEach((cb) => cb(sessionId, b));
+  },
   output: (sessionId, text) => {
     const bytes = new TextEncoder().encode(text);
     const data = btoa(String.fromCharCode(...bytes));
@@ -113,6 +124,10 @@ export async function closeSession(sessionId: string): Promise<void> {
 
 export async function sendMessage(sessionId: string, text: string): Promise<void> {
   calls.sent.push({ sessionId, text });
+}
+
+export async function listMessages(sessionId: string): Promise<ChatMessage[]> {
+  return [...(conversations.get(sessionId) ?? [])];
 }
 
 export async function listSurfaces(sessionId: string): Promise<Surface[]> {

@@ -475,6 +475,9 @@ func TestSessions_UnknownSession(t *testing.T) {
 	if _, err := e.ctrl.Store("nope"); !errors.Is(err, desktop.ErrUnknownSession) {
 		t.Errorf("Store(unknown) error = %v, want ErrUnknownSession", err)
 	}
+	if _, err := s.Messages("nope"); !errors.Is(err, desktop.ErrUnknownSession) {
+		t.Errorf("Messages(unknown) error = %v, want ErrUnknownSession", err)
+	}
 }
 
 func TestSessions_WriteAndSend_FailAfterExit(t *testing.T) {
@@ -730,6 +733,58 @@ func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
 	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].Title != wantTitle {
 		t.Errorf("List() = %+v, want title %q", list, wantTitle)
 	}
+}
+
+func messageIDs(msgs []transcript.Message) []string {
+	ids := make([]string, len(msgs))
+	for i, m := range msgs {
+		ids[i] = m.ID
+	}
+	return ids
+}
+
+func TestSessions_Messages_KeepsTheCurrentConversation(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	s := e.ctrl.Sessions()
+
+	if msgs, err := s.Messages(id); err != nil || msgs == nil || len(msgs) != 0 {
+		t.Fatalf("Messages(new session) = %v, %v; want an empty non-nil slice", msgs, err)
+	}
+
+	first := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000001.jsonl")
+	writeTranscript(t, first, userLine("u1", "hello"), assistantLine("a1", "hi"))
+	e.postPromptHook(t, first)
+	waitMessages := func(want ...string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			msgs, err := s.Messages(id)
+			if err != nil {
+				t.Fatalf("Messages: %v", err)
+			}
+			got := messageIDs(msgs)
+			if slices.Equal(got, want) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Messages IDs = %v, want %v", got, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitMessages("u1:0", "a1:0")
+
+	// A growing file sends an appending batch.
+	writeTranscript(t, first, userLine("u1", "hello"), assistantLine("a1", "hi"), userLine("u2", "more"))
+	waitMessages("u1:0", "a1:0", "u2:0")
+
+	// A new transcript replaces the conversation.
+	second := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000002.jsonl")
+	writeTranscript(t, second, userLine("u9", "other"))
+	e.postPromptHook(t, second)
+	waitMessages("u9:0")
 }
 
 func TestSessions_Reopen_ResumesLastTranscript(t *testing.T) {

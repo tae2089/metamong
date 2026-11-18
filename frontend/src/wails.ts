@@ -89,6 +89,11 @@ export async function sendMessage(sessionId: string, text: string): Promise<void
   return SessionService.Send(sessionId, text);
 }
 
+/** Returns the current conversation view of one session (spec §4.6). */
+export async function listMessages(sessionId: string): Promise<ChatMessage[]> {
+  return ((await SessionService.Messages(sessionId)) ?? []) as ChatMessage[];
+}
+
 /** Returns the surfaces of one session in store order. */
 export async function listSurfaces(sessionId: string): Promise<Surface[]> {
   return ((await CanvasService.Surfaces(sessionId)) ?? []) as Surface[];

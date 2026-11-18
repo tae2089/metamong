@@ -6,12 +6,18 @@ const fake = vi.hoisted(() => ({
   listeners: new Set<(sessionId: string, b: ChatBatch) => void>(),
   sent: [] as { sessionId: string; text: string }[],
   send: (() => Promise.resolve()) as (sessionId: string, text: string) => Promise<void>,
+  list: (() => Promise.resolve([])) as (sessionId: string) => Promise<ChatMessage[]>,
+  listed: [] as string[],
 }));
 
 vi.mock("./wails", () => ({
   onChatMessages: (cb: Listener) => {
     fake.listeners.add(cb);
     return () => fake.listeners.delete(cb);
+  },
+  listMessages: (sessionId: string) => {
+    fake.listed.push(sessionId);
+    return fake.list(sessionId);
   },
   sendMessage: (sessionId: string, text: string) => {
     fake.sent.push({ sessionId, text });
@@ -81,6 +87,8 @@ describe("metamong-chat", () => {
     fake.listeners.clear();
     fake.sent = [];
     fake.send = () => Promise.resolve();
+    fake.list = () => Promise.resolve([]);
+    fake.listed = [];
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -102,6 +110,53 @@ describe("metamong-chat", () => {
     emit([text("u9", "user", "new")], true);
 
     expect(await shown(el)).toEqual(["new"]);
+  });
+
+  it("shows the current conversation when it mounts", async () => {
+    fake.list = () =>
+      Promise.resolve([text("u1", "user", "earlier"), text("a1", "assistant", "reply")]);
+
+    const el = await mount();
+
+    expect(fake.listed).toEqual([session]);
+    await vi.waitFor(async () => expect(await shown(el)).toEqual(["earlier", "reply"]));
+  });
+
+  it("prefers messages that arrive while the conversation loads", async () => {
+    let resolve!: (m: ChatMessage[]) => void;
+    fake.list = () => new Promise((r) => (resolve = r));
+    const el = await mount();
+
+    emit([text("a1", "assistant", "newer"), text("a2", "assistant", "only by event")]);
+    resolve([text("u1", "user", "earlier"), text("a1", "assistant", "older")]);
+
+    await vi.waitFor(async () =>
+      expect(await shown(el)).toEqual(["earlier", "newer", "only by event"]),
+    );
+  });
+
+  it("drops the loaded conversation when a replace batch arrives first", async () => {
+    let resolve!: (m: ChatMessage[]) => void;
+    fake.list = () => new Promise((r) => (resolve = r));
+    const el = await mount();
+
+    emit([text("u9", "user", "new conversation")], true);
+    resolve([text("u1", "user", "old conversation")]);
+    await Promise.resolve();
+
+    await vi.waitFor(async () => expect(await shown(el)).toEqual(["new conversation"]));
+  });
+
+  it("shows a load failure and still applies messages", async () => {
+    fake.list = () => Promise.reject(new Error("boom"));
+    const el = await mount();
+
+    emit([text("a1", "assistant", "live")]);
+
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("[role=alert]")?.textContent).toContain("boom"),
+    );
+    expect(await shown(el)).toEqual(["live"]);
   });
 
   it("ignores messages of other sessions", async () => {

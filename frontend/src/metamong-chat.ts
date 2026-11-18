@@ -1,6 +1,7 @@
 import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import {
+  listMessages,
   onChatMessages,
   sendMessage,
   type ChatBatch,
@@ -20,6 +21,7 @@ export class MetamongChat extends LitElement {
     draft: { state: true },
     sendError: { state: true },
     sending: { state: true },
+    loadError: { state: true },
   };
 
   /** The session this view belongs to. Set before connecting. */
@@ -29,7 +31,13 @@ export class MetamongChat extends LitElement {
   declare draft: string;
   declare sendError: string;
   declare sending: boolean;
+  /** Why the current conversation could not be loaded; empty otherwise. */
+  declare loadError: string;
   private unsubscribe?: () => void;
+  /** Counts loads so only the latest one applies its result. */
+  private loadSeq = 0;
+  /** True when a replace batch arrived during the latest load. */
+  private replacedDuringLoad = false;
 
   static override styles = css`
     :host {
@@ -100,6 +108,10 @@ export class MetamongChat extends LitElement {
       color: #ff8a8a;
       font-size: 12px;
     }
+    .load {
+      margin: 0;
+      padding: 8px 16px;
+    }
   `;
 
   constructor() {
@@ -110,6 +122,7 @@ export class MetamongChat extends LitElement {
     this.draft = "";
     this.sendError = "";
     this.sending = false;
+    this.loadError = "";
   }
 
   override connectedCallback() {
@@ -117,6 +130,7 @@ export class MetamongChat extends LitElement {
     this.unsubscribe = onChatMessages((sessionId, batch) => {
       if (sessionId === this.sessionId) this.apply(batch);
     });
+    void this.load();
   }
 
   override disconnectedCallback() {
@@ -125,8 +139,36 @@ export class MetamongChat extends LitElement {
     super.disconnectedCallback();
   }
 
+  /**
+   * Loads the current conversation (spec §4.6). Batches that arrive during
+   * the load are newer than the loaded list.
+   */
+  private async load() {
+    const seq = ++this.loadSeq;
+    this.replacedDuringLoad = false;
+    let list: ChatMessage[];
+    try {
+      list = await listMessages(this.sessionId);
+    } catch (err) {
+      if (seq !== this.loadSeq || !this.isConnected) return;
+      this.loadError = err instanceof Error ? err.message : String(err);
+      return;
+    }
+    if (seq !== this.loadSeq || !this.isConnected) return;
+    this.loadError = "";
+    if (this.replacedDuringLoad) return;
+    // The list keeps its order. Messages that only arrived by batch go after it.
+    const seen = new Map(this.messages.map((m) => [m.id, m]));
+    const ids = new Set(list.map((m) => m.id));
+    this.messages = [
+      ...list.map((m) => seen.get(m.id) ?? m),
+      ...this.messages.filter((m) => !ids.has(m.id)),
+    ];
+  }
+
   private apply(batch: ChatBatch) {
     if (batch.replace) {
+      this.replacedDuringLoad = true;
       this.messages = [...batch.messages];
       return;
     }
@@ -177,15 +219,24 @@ export class MetamongChat extends LitElement {
 
   override render() {
     return html`
-      ${
-        this.status === "blocked"
-          ? html`<div class="blocked" role="status">
-              <span>터미널에서 확인이 필요합니다</span>
-              <button type="button" @click=${this.showTerminal}>터미널로 이동</button>
-            </div>`
-          : // Keeps the first grid row filled so the list stays in the 1fr row.
-            html`<div></div>`
-      }
+      <!-- One element in the first grid row so the list stays in the 1fr row. -->
+      <div>
+        ${
+          this.status === "blocked"
+            ? html`<div class="blocked" role="status">
+                <span>터미널에서 확인이 필요합니다</span>
+                <button type="button" @click=${this.showTerminal}>터미널로 이동</button>
+              </div>`
+            : null
+        }
+        ${
+          this.loadError
+            ? html`<p class="error load" role="alert">
+                대화를 불러오지 못했습니다. 앞 메시지가 빠졌을 수 있습니다: ${this.loadError}
+              </p>`
+            : null
+        }
+      </div>
       <ol>
         ${repeat(
           this.messages,

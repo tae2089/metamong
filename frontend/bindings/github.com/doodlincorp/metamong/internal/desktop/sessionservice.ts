@@ -14,6 +14,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as transcript$0 from "../transcript/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -28,6 +32,13 @@ export function Close(sessionID: string): $CancellablePromise<void> {
  */
 export function List(): $CancellablePromise<$models.SessionInfo[] | null> {
     return $Call.ByID(2098918728);
+}
+
+/**
+ * Messages returns the session's current conversation view (spec §4.6).
+ */
+export function Messages(sessionID: string): $CancellablePromise<transcript$0.Message[] | null> {
+    return $Call.ByID(2837849196, sessionID);
 }
 
 /**

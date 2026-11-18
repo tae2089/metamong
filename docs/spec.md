@@ -201,6 +201,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.Close(session_id)` | 세션 ID | 세션을 끝내고(§4.3) 탭을 없앤다 |
 | `SessionService.Send(session_id, text)` | 입력창의 글(UTF-8, 64KiB 이하) | §4.6의 입력 규칙으로 그 세션 PTY에 쓴다 |
 | `SessionService.List()` | 없음 | 열린 세션 목록(`session:changed` payload 배열) |
+| `SessionService.Messages(session_id)` | 세션 ID | 그 세션 대화 화면의 지금 메시지 배열(§4.6). 모르는 세션이면 오류 |
 
 - `form:submit` · `form:cancel`의 `session_id` · `surface_id` · `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼) 무시하고 로그만 남긴다. 프론트엔드는 결과를 `input:closed`로 안다.
 - 모르는 `session_id`나 이미 끝난 세션에 쓰면 `Write`와 `Send`는 오류를 돌려주고 아무것도 하지 않는다. `Resize`는 시작 중인 세션이면 크기를 기억했다가 첫 크기로 쓴다.
@@ -241,6 +242,7 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
 - 메시지 모양: `{"id", "role", "kind", "text", "tool_name", "is_error"}`. `id`는 transcript 줄의 `uuid`와 블록 순서로 만든다.
 - `uuid`가 없는 줄은 건너뛴다.
 - `replace`가 거짓인 묶음에서 이미 받은 `id`의 메시지는 그 자리에서 바꾸고, 새 `id`는 끝에 붙인다. `is_error`가 바뀐 도구 메시지는 같은 `id`로 다시 보낸다.
+- 앱은 탭마다 보낸 묶음을 위 규칙대로 쌓아 둔다. 대화 화면은 붙을 때(WebView 새로 고침 포함) `chat:messages`를 먼저 구독하고 `SessionService.Messages`로 지금 메시지를 받는다. 받는 동안 온 묶음이 더 새롭다. `replace`가 참인 묶음이 왔으면 받은 목록을 버린다. 아니면 받은 목록 순서를 따르되 같은 `id`는 묶음의 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다.
 - 도구 입력과 도구 결과 본문, `thinking` 블록은 프론트엔드로 보내지 않는다.
 - 프론트엔드는 `text`를 글자로만 그린다. HTML로 해석하지 않는다(§6).
 
