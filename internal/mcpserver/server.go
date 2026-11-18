@@ -1,0 +1,128 @@
+// Package mcpserver serves the Metamong MCP tools over streamable HTTP.
+//
+// Every request must carry "Authorization: Bearer <token>". The token is
+// compared in constant time and never logged.
+package mcpserver
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/doodlincorp/metamong/internal/surface"
+)
+
+// ServerName is the MCP server name. Tool names seen by the agent are
+// "mcp__<ServerName>__<tool>", which --allowedTools must match.
+const ServerName = "metamong"
+
+// MaxRequestBodyBytes limits one HTTP request body. Larger requests get 413.
+const MaxRequestBodyBytes = 8 << 20
+
+// ErrEmptyToken is returned by NewHandler when the token is empty.
+var ErrEmptyToken = errors.New("mcp token is empty")
+
+// ErrNilRenderer is returned by NewHandler when the renderer is nil.
+var ErrNilRenderer = errors.New("mcp renderer is nil")
+
+// Renderer applies a render request to the canvas.
+type Renderer interface {
+	Render(s surface.Surface) (surface.Status, error)
+}
+
+// NewHandler returns an HTTP handler that serves the MCP tools to clients
+// that present token.
+func NewHandler(token string, r Renderer) (http.Handler, error) {
+	if token == "" {
+		return nil, ErrEmptyToken
+	}
+	if r == nil {
+		return nil, ErrNilRenderer
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: "0.1.0"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: "render_ui", Description: renderUIDescription}, renderUI(r))
+
+	h := mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{MaxRequestBodyBytes: MaxRequestBodyBytes},
+	)
+	return requireToken(token, h), nil
+}
+
+func requireToken(token string, next http.Handler) http.Handler {
+	want := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := []byte(r.Header.Get("Authorization"))
+		if subtle.ConstantTimeCompare(got, want) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+const renderUIDescription = `Draw or update one card (surface) on the Metamong canvas. Returns right after drawing.
+
+kind "vega-lite": payload is a Vega-Lite spec object. Inline data only; external URLs are blocked.
+
+kind "a2ui": payload is the full A2UI v1.0 message list for the surface:
+- First message is createSurface, then updateComponents and updateDataModel.
+- surfaceId in the messages must equal surface_id.
+- Every message has "version": "1.0" (not "v1.0").
+- Component ids are identifiers only (letters, digits, underscore). Hyphens such as "submit-label" are rejected.
+- If any message fails validation, none of the list is applied.
+
+Calling again with the same surface_id replaces that card. For A2UI the old surface is deleted and recreated, so form values typed so far are lost.`
+
+type renderUIInput struct {
+	SurfaceID string `json:"surface_id" jsonschema:"card identifier; the same value replaces the existing card"`
+	Kind      string `json:"kind" jsonschema:"payload format: a2ui or vega-lite"`
+	Title     string `json:"title,omitempty" jsonschema:"card title shown as plain text"`
+	Payload   any    `json:"payload" jsonschema:"A2UI v1.0 message list (kind a2ui) or Vega-Lite spec object (kind vega-lite)"`
+}
+
+type renderUIOutput struct {
+	SurfaceID string         `json:"surface_id"`
+	Status    surface.Status `json:"status"`
+}
+
+func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
+	return func(_ context.Context, _ *mcp.CallToolRequest, in renderUIInput) (*mcp.CallToolResult, renderUIOutput, error) {
+		// A nil payload stays empty: json.Marshal(nil) is "null", which would
+		// pass the "payload is required" check.
+		var payload json.RawMessage
+		if in.Payload != nil {
+			b, err := json.Marshal(in.Payload)
+			if err != nil {
+				return nil, renderUIOutput{}, fmt.Errorf("%w: encode payload: %w", surface.ErrInvalidSurface, err)
+			}
+			payload = b
+		}
+		status, err := r.Render(surface.Surface{
+			ID:      in.SurfaceID,
+			Kind:    surface.Kind(in.Kind),
+			Title:   in.Title,
+			Payload: payload,
+		})
+		if err != nil {
+			return nil, renderUIOutput{}, toolError(err)
+		}
+		return nil, renderUIOutput{SurfaceID: in.SurfaceID, Status: status}, nil
+	}
+}
+
+// toolError keeps the cause of a validation error so the agent can fix the
+// call, and hides details of any other error.
+func toolError(err error) error {
+	if errors.Is(err, surface.ErrInvalidSurface) {
+		return err
+	}
+	slog.Error("render_ui failed", "err", err)
+	return errors.New("render failed: internal error")
+}

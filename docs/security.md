@@ -27,7 +27,7 @@
 
 agent payload는 **신뢰하지 않는 입력**이다.
 
-- 크기 제한을 둔다. 요청 본문은 `http.MaxBytesReader`로 제한한다. 값은 구현 때 정한다 (예정).
+- 크기 제한을 둔다. 요청 본문은 8 MiB(`mcpserver.MaxRequestBodyBytes`)까지다. go-sdk의 `StreamableHTTPOptions.MaxRequestBodyBytes`가 읽는 동안 `http.MaxBytesReader`로 막고, 넘으면 413을 돌려준다.
 - 백엔드는 JSON 문법, `kind`, 필수 필드를 검증한다. 현재 `surface.Surface.Validate`가 이 일을 한다.
 - 프론트엔드는 payload를 A2UI 렌더러(`@a2ui/lit`)와 vega-embed로만 그린다.
   - `innerHTML`, `unsafeHTML`, `unsafeSVG`, `eval`, `new Function`을 쓰지 않는다.

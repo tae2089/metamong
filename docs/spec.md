@@ -133,7 +133,7 @@
 | `surface_id` | string | 예 | Surface 식별자. 같은 값이면 기존 카드를 갱신한다 |
 | `kind` | `"a2ui"` \| `"vega-lite"` | 예 | Payload 형식 |
 | `title` | string | 아니요 | 카드 제목 |
-| `payload` | object | 예 | A2UI JSON 또는 Vega-Lite spec |
+| `payload` | array \| object | 예 | A2UI 메시지 목록(array) 또는 Vega-Lite spec(object) |
 
 `kind`가 `"a2ui"`이면 `payload`는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다. 첫 메시지는 `createSurface`이고, 이어서 `updateComponents`와 `updateDataModel`을 쓴다. 메타몽은 `surface_id`를 A2UI의 `surfaceId`로 그대로 쓴다.
 
@@ -159,7 +159,7 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 | --- | --- | --- | --- |
 | `surface_id` | string | 예 | 폼을 띄울 surface 식별자 |
 | `title` | string | 아니요 | 카드 제목 |
-| `payload` | object | 예 | 입력 컴포넌트를 포함한 A2UI JSON |
+| `payload` | array | 예 | 입력 컴포넌트를 포함한 A2UI v1.0 메시지 목록(§5.1과 같은 규칙) |
 | `timeout_seconds` | integer | 아니요 | 대기 제한 시간. 기본값은 3300초(55분)다. Claude Code 서버별 `timeout`(1시간)보다 짧게 잡아서 메타몽이 먼저 `timeout` 결과를 돌려준다 |
 
 결과:
@@ -179,6 +179,8 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 
 - 토큰이 없거나 틀린 요청은 거부한다.
 - 토큰 값은 로그에 남기지 않는다.
+- 요청 본문은 8 MiB까지다. 넘으면 HTTP 413으로 거부한다.
+- 입력 스키마 위반(필수 필드 누락, 타입 오류)과 payload 검증 실패는 원인을 적은 오류 결과(`isError`)로 돌려준다. 예상하지 못한 내부 오류도 오류 결과지만, 경로 같은 내부 정보는 적지 않는다.
 - Payload 안의 스크립트, 임의 HTML, 외부 URL 로딩은 렌더링하지 않는다.
 - 도구 설명에 `surface_id` 사용 규칙을 적는다. 예: "같은 화면을 갱신할 때는 같은 `surface_id`를 다시 쓴다."
 

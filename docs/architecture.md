@@ -9,7 +9,7 @@
 | `main.go` | Wails 앱 조립. 서비스 생성, 바인딩, 창 생성. 로직을 두지 않는다 | 있음 |
 | `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
-| `internal/mcpserver` | MCP Streamable HTTP 서버. `render_ui`, `request_input` 도구. 토큰 middleware | 예정 |
+| `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` 도구. `request_input`은 예정 | 일부 있음 |
 | `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스, 토큰, 임시 MCP 설정 파일 | 예정 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
 
@@ -64,14 +64,14 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 ```
 main
   -> internal/session      (예정)
-  -> internal/mcpserver    (예정)
+  -> internal/mcpserver
   -> internal/canvas
   -> internal/surface
 ```
 
 - `surface`는 다른 내부 패키지를 import하지 않는다.
 - `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
-- `mcpserver`는 `canvas.Renderer`(또는 그 인터페이스)를 받는다. `session`을 import하지 않는다 (예정).
+- `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
 - `session`은 `mcpserver`를 시작 · 종료할 수 있다 (예정).
 - `github.com/wailsapp/wails/v3`는 `main`과, 필요하면 `session`의 이벤트 어댑터에서만 import한다.
 
