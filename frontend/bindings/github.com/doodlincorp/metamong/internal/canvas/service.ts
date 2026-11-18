@@ -8,21 +8,17 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as surface$0 from "../surface/models.js";
 
 /**
- * Surfaces returns all surfaces in creation order. The frontend calls it on load.
+ * Surfaces returns the surfaces of one session in creation order. The
+ * frontend calls it on load. It returns the lookup error for a session that
+ * stores does not know.
  */
-export function Surfaces(): $CancellablePromise<surface$0.Surface[]> {
-    return $Call.ByID(3301955052).then(($result: any) => {
-        return $$createType1($result);
-    });
+export function Surfaces(sessionID: string): $CancellablePromise<surface$0.Surface[] | null> {
+    return $Call.ByID(3301955052, sessionID);
 }
-
-// Private type creation functions
-const $$createType0 = surface$0.Surface.createFrom;
-const $$createType1 = $Create.Array($$createType0);

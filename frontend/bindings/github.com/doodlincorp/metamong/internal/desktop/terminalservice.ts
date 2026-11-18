@@ -3,25 +3,25 @@
 
 /**
  * TerminalService is bound to the frontend. Every exported method is callable
- * from the WebView, so it only writes to and resizes the current PTY.
+ * from the WebView, so it only writes to and resizes a session's PTY.
  * @module
  */
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 /**
- * Resize changes the terminal size. Before the session starts, it sets the
- * session's first size.
+ * Resize changes the session's terminal size. While the session starts or
+ * has exited, it sets the size the next start uses.
  */
-export function Resize(cols: number, rows: number): $CancellablePromise<void> {
-    return $Call.ByID(4156293770, cols, rows);
+export function Resize(sessionID: string, cols: number, rows: number): $CancellablePromise<void> {
+    return $Call.ByID(4156293770, sessionID, cols, rows);
 }
 
 /**
- * Write sends user input to the agent's terminal.
+ * Write sends user input to the session's terminal.
  */
-export function Write(data: string): $CancellablePromise<void> {
-    return $Call.ByID(34124337, data);
+export function Write(sessionID: string, data: string): $CancellablePromise<void> {
+    return $Call.ByID(34124337, sessionID, data);
 }

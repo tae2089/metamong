@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const AgentStatus = "agent:status";
 
 /**
+ * Name of the custom event "chat:messages".
+ */
+export const ChatMessages = "chat:messages";
+
+/**
  * Name of the custom event "form:cancel".
  */
 export const FormCancel = "form:cancel";
@@ -27,6 +32,11 @@ export const FormSubmit = "form:submit";
  * Name of the custom event "input:closed".
  */
 export const InputClosed = "input:closed";
+
+/**
+ * Name of the custom event "session:changed".
+ */
+export const SessionChanged = "session:changed";
 
 /**
  * Name of the custom event "surface:changed".

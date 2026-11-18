@@ -12,7 +12,8 @@
 | `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |
 | `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스(항상 대화형, spec D15), 토큰, MCP 서버 시작 · 종료, 임시 MCP 설정 · hook 설정 파일, 터미널 출력 묶음, hook으로 받는 agent 상태(spec §4.4) | 있음 |
 | `internal/transcript` | transcript 파일 따라 읽기(`Follower`)와 대화 메시지로 바꾸기(spec §4.6). 다른 내부 패키지를 import하지 않는다 | 있음 |
-| `internal/desktop` | 앱과 세션 연결(spec §4.5). 세션 하나의 시작 · 종료(`Controller`), 바인딩용 `TerminalService`, 세션 · 입력 알림을 프론트엔드 이벤트로 바꾸는 어댑터. Wails를 import하지 않는다 | 있음 |
+| `internal/workdir` | Agent 작업 폴더 `~/.metamong` 준비와 검사(spec §4.2). 다른 내부 패키지를 import하지 않는다 | 있음 |
+| `internal/desktop` | 앱과 세션 연결(spec §4.5, §4.7). 여러 세션(탭)의 시작 · 다시 열기 · 종료(`Controller`), 세션별 SurfaceStore와 transcript 읽기, 바인딩용 `TerminalService` · `SessionService`, 세션 · 입력 · 대화 알림을 프론트엔드 이벤트로 바꾸는 어댑터. Wails를 import하지 않는다 | 있음 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
 
 ## 2. 데이터 흐름
@@ -74,8 +75,9 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 | `canvas.Service` | 프론트엔드에 바인딩 | 읽기 전용. 상태를 바꾸는 메서드를 추가하지 않는다 |
 | `canvas.Renderer` | 백엔드(MCP 서버) | 바인딩하지 않는다. surface를 바꾸는 유일한 경로 |
 | 폼 제출 · 취소 | 프론트엔드 -> 백엔드 | `form:submit` · `form:cancel` 이벤트로만 받는다. Wails가 등록된 payload 타입으로 디코드한다. `Inputs`가 surface_id와 revision으로 대기 중 요청과 대조한다 |
-| `desktop.TerminalService` | 프론트엔드에 바인딩 | `Write` · `Resize`만 둔다. 현재 세션 PTY에만 쓴다. 크기는 1–65535만 받는다 |
-| `desktop.Controller` | `main` | 바인딩하지 않는다. 세션 시작 · 종료는 앱 수명 훅에서만 부른다 |
+| `desktop.TerminalService` | 프론트엔드에 바인딩 | `Write` · `Resize`만 둔다. `session_id`로 고른 세션 PTY에만 쓴다. 크기는 1–65535만 받는다 |
+| `desktop.SessionService` | 프론트엔드에 바인딩 | `New` · `Reopen` · `Close` · `List` · `Send`만 둔다. 경로 · 명령줄 인자 · 환경변수를 받지 않는다. `Send`는 64KiB 이하 글만 받는다 |
+| `desktop.Controller` | `main` | 바인딩하지 않는다. 앱 종료(`Close`)와 폼 제출 · 취소 연결에만 쓴다 |
 
 검사 방법: `main.go`의 `application.NewService(...)` 인자에 `Renderer`, `desktop.Controller`, `session.Session`이 들어가면 안 된다.
 
@@ -86,6 +88,7 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 ```
 main
   -> internal/desktop
+  -> internal/workdir, internal/transcript
   -> internal/session
   -> internal/mcpserver
   -> internal/canvas
@@ -93,11 +96,11 @@ main
 ```
 
 - `surface`는 다른 내부 패키지를 import하지 않는다.
-- `transcript`는 다른 내부 패키지를 import하지 않는다. 세션과의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다(예정).
+- `transcript`와 `workdir`는 다른 내부 패키지를 import하지 않는다. 세션과의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다.
 - `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
 - `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `/hooks/` 경로도 같은 서버에 두고 `mcpserver.RequireToken`으로 감싼다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
-- `desktop`은 `session` · `mcpserver`를 import한다. 프론트엔드로 가는 이벤트는 `Emitter` 인터페이스로 보낸다.
+- `desktop`은 `session` · `mcpserver` · `canvas` · `surface` · `transcript` · `workdir`를 import한다. 프론트엔드로 가는 이벤트는 `Emitter` 인터페이스로 보낸다.
 - `github.com/wailsapp/wails/v3`는 `main`에서만 import한다.
 
 ## 5. 확장 지점

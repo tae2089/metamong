@@ -1,23 +1,35 @@
-// Package desktop joins one agent session to the desktop app (spec §4.5).
+// Package desktop joins agent sessions to the desktop app (spec §4.5, §4.7).
 //
 // It does not import Wails. main passes the Wails event manager in as an
-// Emitter, binds only TerminalService, and calls the Controller from app
-// lifecycle hooks and frontend event listeners. Session control is never
-// bound, so the WebView cannot start or stop the agent.
+// Emitter, binds SessionService and TerminalService, and calls the
+// Controller from app lifecycle hooks and frontend event listeners. No bound
+// method takes a path, a command line argument, or an environment variable
+// from the WebView (spec §6).
 package desktop
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
+	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
+	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/doodlincorp/metamong/internal/transcript"
+	"github.com/doodlincorp/metamong/internal/workdir"
 )
 
 // Event names (spec §4.5).
@@ -26,29 +38,77 @@ const (
 	EventTerminalOutput = "terminal:output"
 	// EventAgentStatus carries AgentStatus to the frontend.
 	EventAgentStatus = "agent:status"
-	// EventInputClosed carries mcpserver.InputClosed to the frontend.
+	// EventInputClosed carries InputClosed to the frontend.
 	EventInputClosed = "input:closed"
+	// EventChatMessages carries ChatMessages to the frontend.
+	EventChatMessages = "chat:messages"
+	// EventSessionChanged carries SessionInfo to the frontend.
+	EventSessionChanged = "session:changed"
 	// EventFormSubmit carries FormSubmit from the frontend.
 	EventFormSubmit = "form:submit"
 	// EventFormCancel carries FormCancel from the frontend.
 	EventFormCancel = "form:cancel"
 )
 
+// Session statuses that only the desktop reports, next to the agent
+// statuses of spec §4.4.
+const (
+	// StatusIdle is the status after the agent starts and before its first
+	// status report.
+	StatusIdle session.Status = "idle"
+	// StatusClosed is the last status of a session the user or the app
+	// closed. The session is gone after it.
+	StatusClosed session.Status = "closed"
+)
+
+const (
+	// MaxSessions is how many sessions may run at once (spec §4.7).
+	MaxSessions = 8
+	// MaxSendBytes is the largest text Send accepts (spec §4.5).
+	MaxSendBytes = 64 << 10
+	// TitleRunes is how many characters of the first user message make the
+	// tab title (spec §4.7).
+	TitleRunes = 40
+	// DefaultTitle is the tab title before the first user message.
+	DefaultTitle = "새 세션"
+)
+
 var (
-	// ErrNoSession means no agent session is running yet.
-	ErrNoSession = errors.New("no agent session")
-	// ErrAlreadyStarted means Start was already called. The app runs one
-	// session (spec §4.2).
-	ErrAlreadyStarted = errors.New("agent session already started")
+	// ErrUnknownSession means no open session has the given session_id.
+	ErrUnknownSession = errors.New("unknown session")
+	// ErrNotRunning means the session's agent is starting or has exited.
+	ErrNotRunning = errors.New("session not running")
+	// ErrNotExited means Reopen was called for a session that has not
+	// exited.
+	ErrNotExited = errors.New("session has not exited")
+	// ErrTooManySessions means MaxSessions sessions already run.
+	ErrTooManySessions = errors.New("too many running sessions")
 	// ErrClosed means Close was called, so no session can start.
 	ErrClosed = errors.New("desktop controller closed")
 	// ErrInvalidSize means a terminal size is outside 1-65535.
 	ErrInvalidSize = errors.New("invalid terminal size")
+	// ErrInvalidText means Send got text it cannot send (spec §4.6).
+	ErrInvalidText = errors.New("invalid text")
 )
 
-// abandonedCloseTimeout bounds stopping a session that finished starting
-// after Close was called.
-const abandonedCloseTimeout = 10 * time.Second
+const (
+	sessionIDBytes = 16
+	// sessionCloseTimeout bounds closing one session. It covers the agent
+	// kill timeout plus server shutdown.
+	sessionCloseTimeout = 15 * time.Second
+	// abandonedCloseTimeout bounds stopping a session that finished starting
+	// after its tab or the controller was closed.
+	abandonedCloseTimeout = 10 * time.Second
+)
+
+// Bracketed paste markers. Send wraps text in them so the agent reads it as
+// one paste, not as typed keys (spec §4.6).
+const (
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
+)
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Emitter sends an event to the frontend. The Wails event manager satisfies
 // it.
@@ -69,8 +129,36 @@ type AgentStatus struct {
 	Status    session.Status `json:"status"`
 }
 
+// InputClosed is the input:closed payload.
+type InputClosed struct {
+	SessionID string                `json:"session_id"`
+	SurfaceID string                `json:"surface_id"`
+	Revision  uint64                `json:"revision"`
+	Status    mcpserver.InputStatus `json:"status"`
+}
+
+// ChatMessages is the chat:messages payload.
+type ChatMessages struct {
+	SessionID string `json:"session_id"`
+	// Replace means Messages replace the whole conversation view.
+	Replace  bool                 `json:"replace"`
+	Messages []transcript.Message `json:"messages"`
+}
+
+// SessionInfo is the session:changed payload and one SessionService.List
+// entry.
+type SessionInfo struct {
+	SessionID string         `json:"session_id"`
+	Title     string         `json:"title"`
+	Status    session.Status `json:"status"`
+	// Warnings are the settings files found in the working directory when
+	// the session last started (spec §4.2). They are never nil.
+	Warnings []string `json:"warnings"`
+}
+
 // FormSubmit is the form:submit payload.
 type FormSubmit struct {
+	SessionID string         `json:"session_id"`
 	SurfaceID string         `json:"surface_id"`
 	Revision  uint64         `json:"revision"`
 	Values    map[string]any `json:"values"`
@@ -78,123 +166,106 @@ type FormSubmit struct {
 
 // FormCancel is the form:cancel payload.
 type FormCancel struct {
+	SessionID string `json:"session_id"`
 	SurfaceID string `json:"surface_id"`
 	Revision  uint64 `json:"revision"`
 }
 
-// Controller owns the app's one agent session. It is not bound to the
-// frontend.
+// Config holds what NewController needs.
+type Config struct {
+	Launcher session.AgentLauncher
+	Emitter  Emitter
+	// Dir is the agent's working directory. Each start prepares it with
+	// workdir.Prepare.
+	Dir string
+}
+
+// Controller owns the app's sessions. It is not bound to the frontend.
 type Controller struct {
 	launcher session.AgentLauncher
-	renderer mcpserver.Renderer
-	events   events
+	emit     Emitter
+	dir      string
 	term     *TerminalService
+	sessions *SessionService
+
+	// wg tracks transcript followers, exit watchers, agent starts, and
+	// single-session closes. Add to it only with mu held and closed false,
+	// so no Add races Close's wait.
+	wg sync.WaitGroup
+
+	// emitMu orders session:changed events so the last event of a session
+	// carries its last state. Lock it before mu.
+	emitMu sync.Mutex
+
+	mu     sync.Mutex
+	closed bool
+	tabs   map[string]*tab
+	seq    int
+}
+
+// tab is one session as the frontend sees it. Its id, store, and follower
+// stay the same across Reopen. Fields below mu are guarded by Controller.mu.
+type tab struct {
+	id       string
+	seq      int
+	store    *surface.Store
+	renderer *canvas.Renderer
+	follower *transcript.Follower
+	stop     context.CancelFunc
 
 	// resizeMu orders terminal size changes so the last stored size is the
-	// last one applied. Lock it before mu.
+	// last one applied. Lock it before Controller.mu.
 	resizeMu sync.Mutex
 
-	mu sync.Mutex
-	// starting is closed when the running Start call ends. It is nil when
-	// no Start call is running.
-	starting chan struct{}
-	started  bool
-	closed   bool
-	sess     *session.Session
-	inputs   *mcpserver.Inputs
+	title          string
+	titled         bool
+	status         session.Status
+	warnings       []string
+	lastTranscript string
+	// gen counts agent starts. Sinks of an older start are ignored.
+	gen    int
+	sess   *session.Session
+	inputs *mcpserver.Inputs
+	// starting means an agent start runs. Reopen waits until it ends.
+	starting bool
+	// live means the agent is starting or running. Live tabs count toward
+	// MaxSessions.
+	live bool
 	// cols and rows are the last size the frontend asked for. Zero means
 	// none yet.
 	cols, rows uint16
+	// closed means the tab is gone. closedSent means session:changed with
+	// StatusClosed was sent.
+	closed, closedSent bool
 }
 
-// NewController returns a Controller that starts the agent with launcher and
-// sends its events through emitter.
-func NewController(launcher session.AgentLauncher, renderer mcpserver.Renderer, emitter Emitter) *Controller {
-	c := &Controller{launcher: launcher, renderer: renderer, events: events{emit: emitter}}
+// NewController returns a Controller that starts agents with cfg.Launcher in
+// cfg.Dir and sends events through cfg.Emitter.
+func NewController(cfg Config) *Controller {
+	c := &Controller{launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, tabs: map[string]*tab{}}
 	c.term = &TerminalService{c: c}
+	c.sessions = &SessionService{c: c}
 	return c
 }
 
 // Terminal returns the service to bind for terminal input.
 func (c *Controller) Terminal() *TerminalService { return c.term }
 
-// Start runs the agent in dir. It can succeed only once, and never after
-// Close. If Close is called while Start runs, Start returns ErrClosed.
-func (c *Controller) Start(dir string) error {
-	c.mu.Lock()
-	switch {
-	case c.closed:
-		c.mu.Unlock()
-		return ErrClosed
-	case c.started:
-		c.mu.Unlock()
-		return ErrAlreadyStarted
-	}
-	c.started = true
-	done := make(chan struct{})
-	c.starting = done
-	cols, rows := c.cols, c.rows
-	c.mu.Unlock()
+// Sessions returns the service to bind for session control.
+func (c *Controller) Sessions() *SessionService { return c.sessions }
 
-	inputs := mcpserver.NewInputs(c.events)
-	sess, err := session.Start(session.Config{
-		Launcher: c.launcher,
-		Renderer: c.renderer,
-		Inputs:   inputs,
-		Output:   c.events,
-		Status:   c.events,
-		Dir:      dir,
-		Cols:     cols,
-		Rows:     rows,
-	})
-	// Close waits for done, so it sees the session only once attach ends.
-	defer func() {
-		c.mu.Lock()
-		c.starting = nil
-		c.mu.Unlock()
-		close(done)
-	}()
+// Store returns the surface store of a session. It satisfies canvas.Stores.
+func (c *Controller) Store(sessionID string) (*surface.Store, error) {
+	t, err := c.lookup(sessionID)
 	if err != nil {
-		return fmt.Errorf("start agent session: %w", err)
+		return nil, err
 	}
-	return c.attach(sess, inputs, cols, rows)
-}
-
-// attach makes sess the current session and applies any size the frontend
-// asked for while it started. If Close was called meanwhile, it stops sess
-// and returns ErrClosed, because Close may have stopped waiting.
-func (c *Controller) attach(sess *session.Session, inputs *mcpserver.Inputs, cols, rows uint16) error {
-	c.resizeMu.Lock()
-	defer c.resizeMu.Unlock()
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), abandonedCloseTimeout)
-		defer cancel()
-		if err := sess.Close(ctx); err != nil {
-			return fmt.Errorf("%w: close agent session: %w", ErrClosed, err)
-		}
-		return ErrClosed
-	}
-	c.sess, c.inputs = sess, inputs
-	lateCols, lateRows := c.cols, c.rows
-	c.mu.Unlock()
-
-	if lateCols == cols && lateRows == rows {
-		return nil
-	}
-	// Best effort (spec §4.2): the session is already usable, so a failed
-	// late size is not a start failure. The PTY keeps its first size until the
-	// frontend's next Resize.
-	if err := sess.Resize(lateCols, lateRows); err != nil {
-		slog.Warn("apply terminal size", "cols", lateCols, "rows", lateRows, "err", err)
-	}
-	return nil
+	return t.store, nil
 }
 
 // Submit ends the pending request_input call for the form as submitted.
 func (c *Controller) Submit(f FormSubmit) error {
-	in, err := c.currentInputs()
+	in, err := c.inputs(f.SessionID)
 	if err != nil {
 		return err
 	}
@@ -203,110 +274,626 @@ func (c *Controller) Submit(f FormSubmit) error {
 
 // Cancel ends the pending request_input call for the form as cancelled.
 func (c *Controller) Cancel(f FormCancel) error {
-	in, err := c.currentInputs()
+	in, err := c.inputs(f.SessionID)
 	if err != nil {
 		return err
 	}
 	return in.Cancel(f.SurfaceID, f.Revision)
 }
 
-func (c *Controller) currentInputs() (*mcpserver.Inputs, error) {
+func (c *Controller) inputs(sessionID string) (*mcpserver.Inputs, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.inputs == nil {
-		return nil, ErrNoSession
+	t, ok := c.tabs[sessionID]
+	switch {
+	case !ok:
+		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+	case t.inputs == nil:
+		return nil, fmt.Errorf("%w: %q", ErrNotRunning, sessionID)
 	}
-	return c.inputs, nil
+	return t.inputs, nil
 }
 
-// Close stops the session (spec §4.3) and keeps any later Start from
-// running. It waits for a running Start call first. If ctx ends before that
-// call does, the call stops its own session. Close without a session returns
-// nil.
+func (c *Controller) lookup(sessionID string) (*tab, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.tabs[sessionID]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+	}
+	return t, nil
+}
+
+// Close stops every session (spec §4.3, §4.7) and keeps any later New from
+// running. It closes running sessions in parallel, then waits for running
+// starts, single-session closes, and session goroutines. A start that ends
+// after Close stops its own session, even when ctx ended first.
 func (c *Controller) Close(ctx context.Context) error {
 	c.mu.Lock()
 	c.closed = true
-	starting := c.starting
-	c.mu.Unlock()
-
-	if starting != nil {
-		select {
-		case <-starting:
-		case <-ctx.Done():
-			return fmt.Errorf("wait for session start: %w", ctx.Err())
+	tabs := make([]*tab, 0, len(c.tabs))
+	sessions := make(map[*tab]*session.Session, len(c.tabs))
+	for _, t := range c.tabs {
+		t.closed = true
+		tabs = append(tabs, t)
+		if t.sess != nil {
+			sessions[t] = t.sess
 		}
 	}
-	c.mu.Lock()
-	sess := c.sess
+	clear(c.tabs)
 	c.mu.Unlock()
-	if sess == nil {
+
+	for _, t := range tabs {
+		t.stop()
+		c.publish(t)
+	}
+
+	var (
+		errMu sync.Mutex
+		errs  []error
+		wg    sync.WaitGroup
+	)
+	for t, sess := range sessions {
+		wg.Go(func() {
+			if err := sess.Close(ctx); err != nil {
+				errMu.Lock()
+				errs = append(errs, fmt.Errorf("close session %s: %w", t.id, err))
+				errMu.Unlock()
+			}
+		})
+	}
+	// Session.Close lets a second caller wait for the first one, past its own
+	// ctx. A watch or a single-session close may be that first caller, so the
+	// wait here is bounded by ctx too. On timeout errs is not read, because
+	// the close goroutines may still append to it.
+	if err := waitGroup(ctx, &wg); err != nil {
+		return err
+	}
+	return errors.Join(append(errs, waitGroup(ctx, &c.wg))...)
+}
+
+// waitGroup waits for wg or for ctx to end. When ctx ends first, the
+// goroutine that waits for wg stays until wg is done. That is safe because
+// every goroutine in wg ends within its own close timeout.
+func waitGroup(ctx context.Context, wg *sync.WaitGroup) error {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for session goroutines: %w", ctx.Err())
+	}
+}
+
+// newSession prepares the working directory, adds a tab, and starts its
+// agent.
+func (c *Controller) newSession() (string, error) {
+	warnings, err := workdir.Prepare(c.dir)
+	if err != nil {
+		return "", fmt.Errorf("prepare agent working directory: %w", err)
+	}
+	id, err := randomHex(sessionIDBytes)
+	if err != nil {
+		return "", fmt.Errorf("create session id: %w", err)
+	}
+
+	c.mu.Lock()
+	switch {
+	case c.closed:
+		c.mu.Unlock()
+		return "", ErrClosed
+	case c.liveCount() >= MaxSessions:
+		c.mu.Unlock()
+		return "", fmt.Errorf("%w: %d running", ErrTooManySessions, MaxSessions)
+	}
+	t := c.addTab(id, warnings)
+	start := c.beginStart(t)
+	c.mu.Unlock()
+
+	c.publish(t)
+	if err := c.start(t, start); err != nil {
+		c.remove(t)
+		return "", err
+	}
+	return id, nil
+}
+
+// addTab creates a live tab and starts its transcript follower. Call it with
+// c.mu held and c.closed false.
+func (c *Controller) addTab(id string, warnings []string) *tab {
+	store := surface.NewStore()
+	ctx, stop := context.WithCancel(context.Background())
+	c.seq++
+	t := &tab{
+		id:       id,
+		seq:      c.seq,
+		store:    store,
+		renderer: canvas.NewRenderer(id, store, c.emit),
+		stop:     stop,
+		title:    DefaultTitle,
+		warnings: warnings,
+		live:     true,
+	}
+	t.follower = transcript.NewFollower(transcript.PollInterval, func(b transcript.Batch) { c.chat(t, b) })
+	c.tabs[id] = t
+	c.wg.Go(func() { t.follower.Run(ctx) })
+	return t
+}
+
+// startPlan is what one agent start needs, taken under c.mu.
+type startPlan struct {
+	gen        int
+	resume     string
+	cols, rows uint16
+}
+
+// beginStart marks t as starting and adds the start to c.wg. Call it with
+// c.mu held and c.closed false. The caller must run c.start next.
+func (c *Controller) beginStart(t *tab) startPlan {
+	t.gen++
+	t.status = StatusIdle
+	t.starting = true
+	c.wg.Add(1)
+	return startPlan{gen: t.gen, resume: resumeID(t.lastTranscript), cols: t.cols, rows: t.rows}
+}
+
+// liveCount returns how many tabs are starting or running. Call it with
+// c.mu held.
+func (c *Controller) liveCount() int {
+	n := 0
+	for _, t := range c.tabs {
+		if t.live {
+			n++
+		}
+	}
+	return n
+}
+
+// start runs the agent for t and attaches it. On failure t has no session.
+// It ends the c.wg entry that beginStart added.
+func (c *Controller) start(t *tab, p startPlan) error {
+	defer c.wg.Done()
+	defer func() {
+		c.mu.Lock()
+		t.starting = false
+		c.mu.Unlock()
+	}()
+	s := sinks{c: c, t: t, gen: p.gen}
+	inputs := mcpserver.NewInputs(s)
+	sess, err := session.Start(session.Config{
+		Launcher:   c.launcher,
+		Renderer:   t.renderer,
+		Inputs:     inputs,
+		Output:     s,
+		Status:     s,
+		Transcript: s,
+		Dir:        c.dir,
+		Resume:     p.resume,
+		Cols:       p.cols,
+		Rows:       p.rows,
+	})
+	if err != nil {
+		return fmt.Errorf("start agent session: %w", err)
+	}
+	return c.attach(t, sess, inputs, p)
+}
+
+// attach makes sess the session of t, applies any size the frontend asked
+// for while it started, and watches for the agent to exit. If t or the
+// controller was closed meanwhile, it stops sess, because Close may have
+// stopped waiting.
+func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inputs, p startPlan) error {
+	t.resizeMu.Lock()
+	defer t.resizeMu.Unlock()
+	c.mu.Lock()
+	if c.closed || t.closed {
+		closedErr := ErrClosed
+		if !c.closed {
+			closedErr = fmt.Errorf("%w: %q closed while starting", ErrUnknownSession, t.id)
+		}
+		c.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), abandonedCloseTimeout)
+		defer cancel()
+		if err := sess.Close(ctx); err != nil {
+			return fmt.Errorf("%w: close agent session: %w", closedErr, err)
+		}
+		return closedErr
+	}
+	t.sess, t.inputs = sess, inputs
+	lateCols, lateRows := t.cols, t.rows
+	c.wg.Go(func() { c.watch(t, sess) })
+	c.mu.Unlock()
+
+	if lateCols == p.cols && lateRows == p.rows {
 		return nil
 	}
-	if err := sess.Close(ctx); err != nil {
-		return fmt.Errorf("close agent session: %w", err)
+	// Best effort (spec §4.2): the session is already usable, so a failed
+	// late size is not a start failure. The PTY keeps its first size until the
+	// frontend's next Resize.
+	if err := sess.Resize(lateCols, lateRows); err != nil {
+		slog.Warn("apply terminal size", "session_id", t.id, "cols", lateCols, "rows", lateRows, "err", err)
 	}
 	return nil
 }
 
-func (c *Controller) session() (*session.Session, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.sess == nil {
-		return nil, ErrNoSession
+// watch runs the cleanup of spec §4.3 when the agent exits by itself. The
+// tab stays, so the user can reopen or close it.
+func (c *Controller) watch(t *tab, sess *session.Session) {
+	<-sess.Exited()
+	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
+	defer cancel()
+	if err := sess.Close(ctx); err != nil {
+		slog.Error("clean up exited session", "session_id", t.id, "err", err)
 	}
-	return c.sess, nil
 }
 
-// TerminalService is bound to the frontend. Every exported method is callable
-// from the WebView, so it only writes to and resizes the current PTY.
-type TerminalService struct {
-	c *Controller
+// remove drops t after a failed New and reports it closed.
+func (c *Controller) remove(t *tab) {
+	c.mu.Lock()
+	t.closed = true
+	if c.tabs[t.id] == t {
+		delete(c.tabs, t.id)
+	}
+	c.mu.Unlock()
+	t.stop()
+	c.publish(t)
 }
 
-// Write sends user input to the agent's terminal.
-func (t *TerminalService) Write(data string) error {
-	sess, err := t.c.session()
-	if err != nil {
+// reopen starts a new agent for an exited tab (spec §4.7).
+func (c *Controller) reopen(sessionID string) error {
+	if _, err := c.lookup(sessionID); err != nil {
 		return err
 	}
-	return sess.Write([]byte(data))
+	warnings, err := workdir.Prepare(c.dir)
+	if err != nil {
+		return fmt.Errorf("prepare agent working directory: %w", err)
+	}
+
+	c.mu.Lock()
+	t, ok := c.tabs[sessionID]
+	switch {
+	case c.closed:
+		c.mu.Unlock()
+		return ErrClosed
+	case !ok:
+		c.mu.Unlock()
+		return fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+	case t.live || t.starting:
+		c.mu.Unlock()
+		return fmt.Errorf("%w: %q", ErrNotExited, sessionID)
+	case c.liveCount() >= MaxSessions:
+		c.mu.Unlock()
+		return fmt.Errorf("%w: %d running", ErrTooManySessions, MaxSessions)
+	}
+	t.live = true
+	t.warnings = warnings
+	t.sess, t.inputs = nil, nil
+	start := c.beginStart(t)
+	c.mu.Unlock()
+
+	c.publish(t)
+	if err := c.start(t, start); err != nil {
+		c.mu.Lock()
+		if t.gen == start.gen {
+			t.live = false
+			t.status = session.StatusExited
+		}
+		c.mu.Unlock()
+		c.publish(t)
+		return err
+	}
+	return nil
 }
 
-// Resize changes the terminal size. Before the session starts, it sets the
-// session's first size.
-func (t *TerminalService) Resize(cols, rows int) error {
-	if cols < 1 || cols > math.MaxUint16 || rows < 1 || rows > math.MaxUint16 {
-		return fmt.Errorf("%w: %dx%d", ErrInvalidSize, cols, rows)
-	}
-	c := t.c
-	c.resizeMu.Lock()
-	defer c.resizeMu.Unlock()
+// closeSession ends one session and removes its tab.
+func (c *Controller) closeSession(sessionID string) error {
 	c.mu.Lock()
-	c.cols, c.rows = uint16(cols), uint16(rows)
-	sess := c.sess
+	t, ok := c.tabs[sessionID]
+	if !ok {
+		c.mu.Unlock()
+		return fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+	}
+	t.closed = true
+	delete(c.tabs, sessionID)
+	sess := t.sess
+	// The tab was still in c.tabs, so Close has not run yet. Close waits for
+	// this close too.
+	c.wg.Add(1)
 	c.mu.Unlock()
+	defer c.wg.Done()
+
+	t.stop()
+	c.publish(t)
 	if sess == nil {
+		// A running start sees t.closed and stops its own session.
 		return nil
 	}
-	return sess.Resize(uint16(cols), uint16(rows))
+	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
+	defer cancel()
+	if err := sess.Close(ctx); err != nil {
+		return fmt.Errorf("close session %s: %w", sessionID, err)
+	}
+	return nil
 }
 
-// events turns session and input notifications into frontend events.
-type events struct {
-	emit Emitter
+// running returns the session of a running tab.
+func (c *Controller) running(sessionID string) (*session.Session, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.tabs[sessionID]
+	switch {
+	case !ok:
+		return nil, fmt.Errorf("%w: %q", ErrUnknownSession, sessionID)
+	case !t.live || t.sess == nil:
+		return nil, fmt.Errorf("%w: %q", ErrNotRunning, sessionID)
+	}
+	return t.sess, nil
 }
 
-func (e events) TerminalOutput(sessionID string, data []byte) {
-	e.emit.Emit(EventTerminalOutput, TerminalOutput{
-		SessionID: sessionID,
+func write(sess *session.Session, p string) error {
+	if err := sess.Write([]byte(p)); err != nil {
+		if errors.Is(err, session.ErrClosed) {
+			return fmt.Errorf("%w: %w", ErrNotRunning, err)
+		}
+		return err
+	}
+	return nil
+}
+
+// list returns the open sessions in the order they were created.
+func (c *Controller) list() []SessionInfo {
+	c.mu.Lock()
+	tabs := make([]*tab, 0, len(c.tabs))
+	for _, t := range c.tabs {
+		tabs = append(tabs, t)
+	}
+	slices.SortFunc(tabs, func(a, b *tab) int { return a.seq - b.seq })
+	infos := make([]SessionInfo, 0, len(tabs))
+	for _, t := range tabs {
+		infos = append(infos, t.info())
+	}
+	c.mu.Unlock()
+	return infos
+}
+
+// info returns the session:changed payload of t. Call it with c.mu held.
+func (t *tab) info() SessionInfo {
+	st := t.status
+	if t.closed {
+		st = StatusClosed
+	}
+	return SessionInfo{SessionID: t.id, Title: t.title, Status: st, Warnings: slices.Clone(t.warnings)}
+}
+
+// publish sends the current state of t as session:changed. After the closed
+// state is sent once, it sends nothing more for t.
+func (c *Controller) publish(t *tab) {
+	c.emitMu.Lock()
+	defer c.emitMu.Unlock()
+	c.mu.Lock()
+	if t.closedSent {
+		c.mu.Unlock()
+		return
+	}
+	t.closedSent = t.closed
+	info := t.info()
+	c.mu.Unlock()
+	c.emit.Emit(EventSessionChanged, info)
+}
+
+// chat sends a transcript batch and updates the tab title from the first
+// user message (spec §4.7). It runs on the follower's goroutine.
+func (c *Controller) chat(t *tab, b transcript.Batch) {
+	msgs := b.Messages
+	if msgs == nil {
+		msgs = []transcript.Message{}
+	}
+	c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
+
+	c.mu.Lock()
+	if t.closed {
+		c.mu.Unlock()
+		return
+	}
+	before := t.title
+	if b.Replace {
+		t.title, t.titled = DefaultTitle, false
+	}
+	if !t.titled {
+		if title, ok := firstUserText(msgs); ok {
+			t.title, t.titled = title, true
+		}
+	}
+	changed := t.title != before
+	c.mu.Unlock()
+	if changed {
+		c.publish(t)
+	}
+}
+
+func firstUserText(msgs []transcript.Message) (string, bool) {
+	for _, m := range msgs {
+		if m.Role != transcript.RoleUser || m.Kind != transcript.KindText {
+			continue
+		}
+		text := strings.TrimSpace(m.Text)
+		if text == "" {
+			continue
+		}
+		if r := []rune(text); len(r) > TitleRunes {
+			text = string(r[:TitleRunes])
+		}
+		return text, true
+	}
+	return "", false
+}
+
+// resumeID returns the conversation to resume from the last transcript path:
+// its file name without the extension, when that is a UUID (spec §4.7).
+func resumeID(path string) string {
+	if path == "" {
+		return ""
+	}
+	base := filepath.Base(path)
+	id := strings.TrimSuffix(base, filepath.Ext(base))
+	if !uuidPattern.MatchString(id) {
+		return ""
+	}
+	return id
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// sinks turns one agent start's notifications into frontend events tagged
+// with the tab's session_id. Status and transcript reports of an older start
+// or a closed tab are dropped.
+type sinks struct {
+	c   *Controller
+	t   *tab
+	gen int
+}
+
+func (s sinks) TerminalOutput(_ string, data []byte) {
+	s.c.emit.Emit(EventTerminalOutput, TerminalOutput{
+		SessionID: s.t.id,
 		Data:      base64.StdEncoding.EncodeToString(data),
 	})
 }
 
-func (e events) AgentStatus(sessionID string, st session.Status) {
-	e.emit.Emit(EventAgentStatus, AgentStatus{SessionID: sessionID, Status: st})
+// AgentStatus is called while the session holds its status lock, so it
+// must not call back into the session.
+func (s sinks) AgentStatus(_ string, st session.Status) {
+	c, t := s.c, s.t
+	c.mu.Lock()
+	if t.closed || t.gen != s.gen {
+		c.mu.Unlock()
+		return
+	}
+	t.status = st
+	if st == session.StatusExited {
+		t.live = false
+	}
+	c.mu.Unlock()
+	c.emit.Emit(EventAgentStatus, AgentStatus{SessionID: t.id, Status: st})
+	c.publish(t)
 }
 
-func (e events) InputClosed(c mcpserver.InputClosed) {
-	e.emit.Emit(EventInputClosed, c)
+func (s sinks) TranscriptPath(_, path string) {
+	c, t := s.c, s.t
+	c.mu.Lock()
+	if t.closed || t.gen != s.gen {
+		c.mu.Unlock()
+		return
+	}
+	t.lastTranscript = path
+	c.mu.Unlock()
+	t.follower.SetPath(path)
+}
+
+func (s sinks) InputClosed(ic mcpserver.InputClosed) {
+	s.c.emit.Emit(EventInputClosed, InputClosed{
+		SessionID: s.t.id,
+		SurfaceID: ic.SurfaceID,
+		Revision:  ic.Revision,
+		Status:    ic.Status,
+	})
+}
+
+// SessionService is bound to the frontend. Every exported method is callable
+// from the WebView, so none takes a path, a command line argument, or an
+// environment variable.
+type SessionService struct {
+	c *Controller
+}
+
+// New starts a session in the agent working directory and returns its
+// session_id.
+func (s *SessionService) New() (string, error) { return s.c.newSession() }
+
+// Reopen starts a new agent for an exited session (spec §4.7).
+func (s *SessionService) Reopen(sessionID string) error { return s.c.reopen(sessionID) }
+
+// Close ends a session (spec §4.3) and removes its tab.
+func (s *SessionService) Close(sessionID string) error { return s.c.closeSession(sessionID) }
+
+// List returns the open sessions in the order they were created.
+func (s *SessionService) List() []SessionInfo { return s.c.list() }
+
+// Send pastes text into the session's terminal and submits it (spec §4.6).
+// It strips ESC so the text cannot end the paste early.
+func (s *SessionService) Send(sessionID, text string) error {
+	sess, err := s.c.running(sessionID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !utf8.ValidString(text):
+		return fmt.Errorf("%w: not UTF-8", ErrInvalidText)
+	case len(text) > MaxSendBytes:
+		return fmt.Errorf("%w: longer than %d bytes", ErrInvalidText, MaxSendBytes)
+	}
+	text = strings.ReplaceAll(text, "\x1b", "")
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%w: empty", ErrInvalidText)
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\r")
+	text = strings.ReplaceAll(text, "\n", "\r")
+	if err := write(sess, pasteStart+text+pasteEnd); err != nil {
+		return err
+	}
+	return write(sess, "\r")
+}
+
+// TerminalService is bound to the frontend. Every exported method is callable
+// from the WebView, so it only writes to and resizes a session's PTY.
+type TerminalService struct {
+	c *Controller
+}
+
+// Write sends user input to the session's terminal.
+func (t *TerminalService) Write(sessionID, data string) error {
+	sess, err := t.c.running(sessionID)
+	if err != nil {
+		return err
+	}
+	return write(sess, data)
+}
+
+// Resize changes the session's terminal size. While the session starts or
+// has exited, it sets the size the next start uses.
+func (t *TerminalService) Resize(sessionID string, cols, rows int) error {
+	if cols < 1 || cols > math.MaxUint16 || rows < 1 || rows > math.MaxUint16 {
+		return fmt.Errorf("%w: %dx%d", ErrInvalidSize, cols, rows)
+	}
+	tb, err := t.c.lookup(sessionID)
+	if err != nil {
+		return err
+	}
+	c := t.c
+	tb.resizeMu.Lock()
+	defer tb.resizeMu.Unlock()
+	c.mu.Lock()
+	tb.cols, tb.rows = uint16(cols), uint16(rows)
+	var sess *session.Session
+	if tb.live {
+		sess = tb.sess
+	}
+	c.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	if err := sess.Resize(uint16(cols), uint16(rows)); err != nil && !errors.Is(err, session.ErrClosed) {
+		return err
+	}
+	return nil
 }

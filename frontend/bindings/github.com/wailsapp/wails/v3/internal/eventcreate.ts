@@ -6,33 +6,4 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as desktop$0 from "../../../../doodlincorp/metamong/internal/desktop/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as mcpserver$0 from "../../../../doodlincorp/metamong/internal/mcpserver/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as surface$0 from "../../../../doodlincorp/metamong/internal/surface/models.js";
-
-function configure() {
-    Object.freeze(Object.assign($Create.Events, {
-        "agent:status": $$createType0,
-        "form:cancel": $$createType1,
-        "form:submit": $$createType2,
-        "input:closed": $$createType3,
-        "surface:changed": $$createType4,
-        "terminal:output": $$createType5,
-    }));
-}
-
-// Private type creation functions
-const $$createType0 = desktop$0.AgentStatus.createFrom;
-const $$createType1 = desktop$0.FormCancel.createFrom;
-const $$createType2 = desktop$0.FormSubmit.createFrom;
-const $$createType3 = mcpserver$0.InputClosed.createFrom;
-const $$createType4 = surface$0.Surface.createFrom;
-const $$createType5 = desktop$0.TerminalOutput.createFrom;
-
-configure();
+Object.freeze($Create.Events);

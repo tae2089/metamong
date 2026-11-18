@@ -7,22 +7,21 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as canvas$0 from "../../../../doodlincorp/metamong/internal/canvas/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as desktop$0 from "../../../../doodlincorp/metamong/internal/desktop/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import type * as mcpserver$0 from "../../../../doodlincorp/metamong/internal/mcpserver/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import type * as surface$0 from "../../../../doodlincorp/metamong/internal/surface/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "agent:status": desktop$0.AgentStatus;
+            "chat:messages": desktop$0.ChatMessages;
             "form:cancel": desktop$0.FormCancel;
             "form:submit": desktop$0.FormSubmit;
-            "input:closed": mcpserver$0.InputClosed;
-            "surface:changed": surface$0.Surface;
+            "input:closed": desktop$0.InputClosed;
+            "session:changed": desktop$0.SessionInfo;
+            "surface:changed": canvas$0.SurfaceChanged;
             "terminal:output": desktop$0.TerminalOutput;
         }
     }

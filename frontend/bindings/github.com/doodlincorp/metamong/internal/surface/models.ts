@@ -3,10 +3,6 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Create as $Create } from "@wailsio/runtime";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as json$0 from "../../../../../encoding/json/models.js";
 
 /**
@@ -32,7 +28,7 @@ export enum Kind {
 /**
  * Surface is one card on the canvas.
  */
-export class Surface {
+export interface Surface {
     "id": string;
     "kind": Kind;
     "title"?: string;
@@ -44,30 +40,4 @@ export class Surface {
      * arrive out of order or after a snapshot never roll a card back.
      */
     "revision": number;
-
-    /** Creates a new Surface instance. */
-    constructor($$source: Partial<Surface> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("kind" in $$source)) {
-            this["kind"] = Kind.$zero;
-        }
-        if (!("payload" in $$source)) {
-            this["payload"] = null;
-        }
-        if (!("revision" in $$source)) {
-            this["revision"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Surface instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Surface {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new Surface($$parsedSource as Partial<Surface>);
-    }
 }

@@ -3,135 +3,88 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Create as $Create } from "@wailsio/runtime";
-
+import * as mcpserver$0 from "../mcpserver/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as session$0 from "../session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as transcript$0 from "../transcript/models.js";
 
 /**
  * AgentStatus is the agent:status payload.
  */
-export class AgentStatus {
+export interface AgentStatus {
     "session_id": string;
     "status": session$0.Status;
+}
 
-    /** Creates a new AgentStatus instance. */
-    constructor($$source: Partial<AgentStatus> = {}) {
-        if (!("session_id" in $$source)) {
-            this["session_id"] = "";
-        }
-        if (!("status" in $$source)) {
-            this["status"] = session$0.Status.$zero;
-        }
-
-        Object.assign(this, $$source);
-    }
+/**
+ * ChatMessages is the chat:messages payload.
+ */
+export interface ChatMessages {
+    "session_id": string;
 
     /**
-     * Creates a new AgentStatus instance from a string or object.
+     * Replace means Messages replace the whole conversation view.
      */
-    static createFrom($$source: any = {}): AgentStatus {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new AgentStatus($$parsedSource as Partial<AgentStatus>);
-    }
+    "replace": boolean;
+    "messages": transcript$0.Message[] | null;
 }
 
 /**
  * FormCancel is the form:cancel payload.
  */
-export class FormCancel {
+export interface FormCancel {
+    "session_id": string;
     "surface_id": string;
     "revision": number;
-
-    /** Creates a new FormCancel instance. */
-    constructor($$source: Partial<FormCancel> = {}) {
-        if (!("surface_id" in $$source)) {
-            this["surface_id"] = "";
-        }
-        if (!("revision" in $$source)) {
-            this["revision"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new FormCancel instance from a string or object.
-     */
-    static createFrom($$source: any = {}): FormCancel {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new FormCancel($$parsedSource as Partial<FormCancel>);
-    }
 }
 
 /**
  * FormSubmit is the form:submit payload.
  */
-export class FormSubmit {
+export interface FormSubmit {
+    "session_id": string;
     "surface_id": string;
     "revision": number;
-    "values": { [_ in string]?: any };
+    "values": { [_ in string]?: any } | null;
+}
 
-    /** Creates a new FormSubmit instance. */
-    constructor($$source: Partial<FormSubmit> = {}) {
-        if (!("surface_id" in $$source)) {
-            this["surface_id"] = "";
-        }
-        if (!("revision" in $$source)) {
-            this["revision"] = 0;
-        }
-        if (!("values" in $$source)) {
-            this["values"] = {};
-        }
+/**
+ * InputClosed is the input:closed payload.
+ */
+export interface InputClosed {
+    "session_id": string;
+    "surface_id": string;
+    "revision": number;
+    "status": mcpserver$0.InputStatus;
+}
 
-        Object.assign(this, $$source);
-    }
+/**
+ * SessionInfo is the session:changed payload and one SessionService.List
+ * entry.
+ */
+export interface SessionInfo {
+    "session_id": string;
+    "title": string;
+    "status": session$0.Status;
 
     /**
-     * Creates a new FormSubmit instance from a string or object.
+     * Warnings are the settings files found in the working directory when
+     * the session last started (spec §4.2). They are never nil.
      */
-    static createFrom($$source: any = {}): FormSubmit {
-        const $$createField2_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("values" in $$parsedSource) {
-            $$parsedSource["values"] = $$createField2_0($$parsedSource["values"]);
-        }
-        return new FormSubmit($$parsedSource as Partial<FormSubmit>);
-    }
+    "warnings": string[] | null;
 }
 
 /**
  * TerminalOutput is the terminal:output payload.
  */
-export class TerminalOutput {
+export interface TerminalOutput {
     "session_id": string;
 
     /**
      * Data is the PTY output in standard base64.
      */
     "data": string;
-
-    /** Creates a new TerminalOutput instance. */
-    constructor($$source: Partial<TerminalOutput> = {}) {
-        if (!("session_id" in $$source)) {
-            this["session_id"] = "";
-        }
-        if (!("data" in $$source)) {
-            this["data"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new TerminalOutput instance from a string or object.
-     */
-    static createFrom($$source: any = {}): TerminalOutput {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new TerminalOutput($$parsedSource as Partial<TerminalOutput>);
-    }
 }
-
-// Private type creation functions
-const $$createType0 = $Create.Map($Create.Any, $Create.Any);

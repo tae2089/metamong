@@ -5,9 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +22,12 @@ import (
 	"github.com/doodlincorp/metamong/internal/desktop"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
-	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/doodlincorp/metamong/internal/transcript"
+	"github.com/doodlincorp/metamong/internal/workdir"
 )
+
+// waitScript keeps the fake agent running until a line is written to it.
+const waitScript = "echo ready; read _; echo bye"
 
 type event struct {
 	name string
@@ -78,64 +85,103 @@ func (e *emitter) waitFor(t *testing.T, what string, match func(event) bool) eve
 	}
 }
 
-// terminalText waits until the decoded terminal output contains want.
-func (e *emitter) terminalText(t *testing.T, want string) {
+// output returns the decoded terminal output of one session.
+func (e *emitter) output(t *testing.T, id string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, ev := range e.events() {
+		if ev.name != desktop.EventTerminalOutput {
+			continue
+		}
+		out, ok := ev.data.(desktop.TerminalOutput)
+		if !ok {
+			t.Fatalf("terminal:output data = %T, want desktop.TerminalOutput", ev.data)
+		}
+		if out.SessionID != id {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(out.Data)
+		if err != nil {
+			t.Fatalf("terminal:output data is not base64: %v", err)
+		}
+		b.Write(raw)
+	}
+	return b.String()
+}
+
+// terminalText waits until the terminal output of session id contains want.
+func (e *emitter) terminalText(t *testing.T, id, want string) {
 	t.Helper()
 	e.waitFor(t, "terminal:output with "+want, func(event) bool {
-		var b strings.Builder
-		for _, ev := range e.events() {
-			if ev.name != desktop.EventTerminalOutput {
-				continue
-			}
-			out, ok := ev.data.(desktop.TerminalOutput)
-			if !ok {
-				t.Fatalf("terminal:output data = %T, want desktop.TerminalOutput", ev.data)
-			}
-			raw, err := base64.StdEncoding.DecodeString(out.Data)
-			if err != nil {
-				t.Fatalf("terminal:output data is not base64: %v", err)
-			}
-			b.Write(raw)
-		}
-		return strings.Contains(b.String(), want)
+		return strings.Contains(e.output(t, id), want)
 	})
+}
+
+// sessionChanged waits for a session:changed event of id that satisfies match.
+func (e *emitter) sessionChanged(t *testing.T, id, what string, match func(desktop.SessionInfo) bool) desktop.SessionInfo {
+	t.Helper()
+	return e.waitFor(t, "session:changed "+what, func(ev event) bool {
+		info, ok := ev.data.(desktop.SessionInfo)
+		return ev.name == desktop.EventSessionChanged && ok && info.SessionID == id && match(info)
+	}).data.(desktop.SessionInfo)
+}
+
+func (e *emitter) waitStatus(t *testing.T, id string, want session.Status) {
+	t.Helper()
+	e.sessionChanged(t, id, string(want), func(i desktop.SessionInfo) bool { return i.Status == want })
 }
 
 // launcher runs a shell in place of the agent. Real claude is never started
 // (spec D15).
 type launcher struct {
 	script string
-	// gate, when set, holds Command until it is closed. entered is closed
-	// when Command is first called.
+	// err, when set, fails Command.
+	err error
+	// gate, when set, holds launch number gateAt (1-based) inside Command
+	// until it is closed. entered is closed when that launch reaches Command.
 	gate    chan struct{}
+	gateAt  int
 	entered chan struct{}
 
-	mu    sync.Mutex
-	calls int
-	got   session.LaunchConfig
+	mu   sync.Mutex
+	runs []session.LaunchConfig
 }
 
 func (l *launcher) Command(c session.LaunchConfig) (*exec.Cmd, error) {
 	l.mu.Lock()
-	l.calls++
-	l.got = c
+	l.runs = append(l.runs, c)
+	held := len(l.runs) == l.gateAt
 	l.mu.Unlock()
-	if l.gate != nil {
+	if l.gate != nil && held {
 		close(l.entered)
 		<-l.gate
+	}
+	if l.err != nil {
+		return nil, l.err
 	}
 	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", l.script)
 	cmd.Dir = c.Dir
 	return cmd, nil
 }
 
-func (l *launcher) launched() (session.LaunchConfig, int) {
+// launched returns every launch so far, oldest first.
+func (l *launcher) launched() []session.LaunchConfig {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.got, l.calls
+	return slices.Clone(l.runs)
+}
+
+func (l *launcher) last(t *testing.T) session.LaunchConfig {
+	t.Helper()
+	runs := l.launched()
+	if len(runs) == 0 {
+		t.Fatal("agent never launched")
+	}
+	return runs[len(runs)-1]
 }
 
 type env struct {
+	dir      string
 	emit     *emitter
 	launcher *launcher
 	ctrl     *desktop.Controller
@@ -143,8 +189,8 @@ type env struct {
 
 func newEnv(t *testing.T, script string) *env {
 	t.Helper()
-	e := &env{emit: newEmitter(), launcher: &launcher{script: script}}
-	e.ctrl = desktop.NewController(e.launcher, canvas.NewRenderer(surface.NewStore(), e.emit), e.emit)
+	e := &env{dir: t.TempDir(), emit: newEmitter(), launcher: &launcher{script: script}}
+	e.ctrl = desktop.NewController(desktop.Config{Launcher: e.launcher, Emitter: e.emit, Dir: e.dir})
 	t.Cleanup(func() {
 		if err := e.ctrl.Close(closeCtx(t)); err != nil {
 			t.Errorf("Close() error = %v", err)
@@ -153,19 +199,53 @@ func newEnv(t *testing.T, script string) *env {
 	return e
 }
 
-// gated makes the launcher hold Start inside Command until release is called.
-func (e *env) gated() (entered <-chan struct{}, release func()) {
+func (e *env) newSession(t *testing.T) string {
+	t.Helper()
+	id, err := e.ctrl.Sessions().New()
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if id == "" {
+		t.Fatal("New() returned an empty session_id")
+	}
+	return id
+}
+
+// exit makes the waitScript agent of id end and waits for exited.
+func (e *env) exit(t *testing.T, id string) {
+	t.Helper()
+	e.emit.terminalText(t, id, "ready")
+	if err := e.ctrl.Terminal().Write(id, "\n"); err != nil {
+		t.Fatalf("Write() error = %v", err)
+	}
+	e.emit.waitStatus(t, id, session.StatusExited)
+}
+
+// gated makes the launcher hold the first launch inside Command until
+// release is called.
+func (e *env) gated() (entered <-chan struct{}, release func()) { return e.gatedAt(1) }
+
+// gatedAt makes the launcher hold launch number n inside Command until
+// release is called.
+func (e *env) gatedAt(n int) (entered <-chan struct{}, release func()) {
+	e.launcher.gateAt = n
 	e.launcher.gate = make(chan struct{})
 	e.launcher.entered = make(chan struct{})
 	return e.launcher.entered, sync.OnceFunc(func() { close(e.launcher.gate) })
 }
 
-// startAsync runs Start in a goroutine and returns its result channel.
-func (e *env) startAsync(t *testing.T) <-chan error {
-	t.Helper()
-	done := make(chan error, 1)
-	dir := t.TempDir()
-	go func() { done <- e.ctrl.Start(dir) }()
+type newResult struct {
+	id  string
+	err error
+}
+
+// newAsync runs New in a goroutine and returns its result channel.
+func (e *env) newAsync() <-chan newResult {
+	done := make(chan newResult, 1)
+	go func() {
+		id, err := e.ctrl.Sessions().New()
+		done <- newResult{id, err}
+	}()
 	return done
 }
 
@@ -181,15 +261,6 @@ func wait[T any](t *testing.T, what string, ch <-chan T) T {
 	}
 }
 
-func (e *env) waitExited(t *testing.T) {
-	t.Helper()
-	e.emit.waitFor(t, "agent:status exited", func(ev event) bool {
-		st, ok := ev.data.(desktop.AgentStatus)
-		return ev.name == desktop.EventAgentStatus && ok &&
-			st.Status == session.StatusExited && st.SessionID != ""
-	})
-}
-
 func closeCtx(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -197,219 +268,614 @@ func closeCtx(t *testing.T) context.Context {
 	return ctx
 }
 
-func TestController_Start_RunsAgentInDirAndStreamsOutput(t *testing.T) {
-	e := newEnv(t, "echo ready; exec cat")
-	dir := t.TempDir()
+// assertRemoved fails t if path still exists.
+func assertRemoved(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s: stat error = %v, want not exist", filepath.Base(path), err)
+	}
+}
 
-	if err := e.ctrl.Start(dir); err != nil {
-		t.Fatalf("Start() error = %v", err)
+// waitRemoved polls until path is gone. Use it only where no event marks the
+// end of the cleanup: the cleanup after an agent exits by itself runs in the
+// background and sends nothing when it ends (spec §4.3).
+func waitRemoved(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s still exists: stat error = %v", filepath.Base(path), err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	if got, _ := e.launcher.launched(); got.Dir != dir {
-		t.Errorf("agent dir = %q, want %q", got.Dir, dir)
+}
+
+func TestSessions_New_RunsAgentInWorkdirAndStreamsOutput(t *testing.T) {
+	e := newEnv(t, "echo ready; exec cat")
+
+	id := e.newSession(t)
+
+	if got := e.launcher.last(t); got.Dir != e.dir || got.Resume != "" {
+		t.Errorf("launch = {Dir:%q Resume:%q}, want {Dir:%q Resume:\"\"}", got.Dir, got.Resume, e.dir)
 	}
-	e.emit.terminalText(t, "ready")
-	if err := e.ctrl.Terminal().Write("hello\n"); err != nil {
+	e.emit.terminalText(t, id, "ready")
+	if err := e.ctrl.Terminal().Write(id, "hello\n"); err != nil {
 		t.Fatalf("Write() error = %v", err)
 	}
-	e.emit.terminalText(t, "hello")
+	e.emit.terminalText(t, id, "hello")
+}
 
+func TestSessions_New_KeepsSessionsApart(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	a, b := e.newSession(t), e.newSession(t)
+	if a == b {
+		t.Fatalf("New() returned %q twice", a)
+	}
+
+	if err := e.ctrl.Terminal().Write(b, "only-b\n"); err != nil {
+		t.Fatalf("Write(b) error = %v", err)
+	}
+	e.emit.terminalText(t, b, "only-b")
+	if strings.Contains(e.emit.output(t, a), "only-b") {
+		t.Error("input to session b reached session a")
+	}
+	if runs := e.launcher.launched(); len(runs) != 2 || runs[0].Token == runs[1].Token {
+		t.Errorf("launches = %d, want 2 with different tokens", len(runs))
+	}
+}
+
+func TestSessions_New_ReportsSessionWithWarnings(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	if err := os.WriteFile(filepath.Join(e.dir, ".mcp.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	id := e.newSession(t)
+
+	want := desktop.SessionInfo{SessionID: id, Title: desktop.DefaultTitle, Status: desktop.StatusIdle, Warnings: []string{".mcp.json"}}
+	got := e.emit.sessionChanged(t, id, "after New", func(desktop.SessionInfo) bool { return true })
+	if !sameInfo(got, want) {
+		t.Errorf("session:changed = %+v, want %+v", got, want)
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || !sameInfo(list[0], want) {
+		t.Errorf("List() = %+v, want [%+v]", list, want)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, ".mcp.json"), nil, 0o600); err != nil {
+		t.Errorf(".mcp.json was removed: %v", err)
+	}
+}
+
+func TestSessions_List_WarningsAreNeverNil(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	e.newSession(t)
+
+	raw, err := json.Marshal(e.ctrl.Sessions().List())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"warnings":[]`) {
+		t.Errorf("List() JSON = %s, want an empty warnings array", raw)
+	}
+}
+
+func sameInfo(a, b desktop.SessionInfo) bool {
+	return a.SessionID == b.SessionID && a.Title == b.Title && a.Status == b.Status && slices.Equal(a.Warnings, b.Warnings)
+}
+
+func TestSessions_New_RefusesUnsafeWorkdir(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	if err := os.Chmod(e.dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := e.ctrl.Sessions().New(); !errors.Is(err, workdir.ErrUnsafe) {
+		t.Errorf("New() error = %v, want workdir.ErrUnsafe", err)
+	}
+	if n := len(e.launcher.launched()); n != 0 {
+		t.Errorf("agent launched %d times, want 0", n)
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 0 {
+		t.Errorf("List() = %+v, want none", list)
+	}
+}
+
+func TestSessions_New_StartFailureLeavesNoTab(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	e.launcher.err = errors.New("no agent")
+
+	if _, err := e.ctrl.Sessions().New(); err == nil {
+		t.Fatal("New() error = nil, want the start error")
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 0 {
+		t.Errorf("List() = %+v, want none", list)
+	}
+	var last desktop.SessionInfo
 	for _, ev := range e.emit.events() {
-		if out, ok := ev.data.(desktop.TerminalOutput); ok && out.SessionID == "" {
-			t.Errorf("terminal:output without session_id: %+v", out)
+		if info, ok := ev.data.(desktop.SessionInfo); ok {
+			last = info
 		}
 	}
+	if last.SessionID == "" || last.Status != desktop.StatusClosed {
+		t.Errorf("last session:changed = %+v, want closed", last)
+	}
 }
 
-func TestTerminal_Write_FailsWithoutSession(t *testing.T) {
+func TestSessions_New_AtMostEightRunning(t *testing.T) {
+	e := newEnv(t, waitScript)
+	ids := make([]string, desktop.MaxSessions)
+	for i := range ids {
+		ids[i] = e.newSession(t)
+	}
+
+	if _, err := e.ctrl.Sessions().New(); !errors.Is(err, desktop.ErrTooManySessions) {
+		t.Errorf("New() with %d running error = %v, want ErrTooManySessions", desktop.MaxSessions, err)
+	}
+	if n := len(e.launcher.launched()); n != desktop.MaxSessions {
+		t.Errorf("agent launched %d times, want %d", n, desktop.MaxSessions)
+	}
+
+	// An exited session no longer counts, but it cannot be reopened while
+	// eight others run.
+	e.exit(t, ids[0])
+	ninth := e.newSession(t)
+	if err := e.ctrl.Sessions().Reopen(ids[0]); !errors.Is(err, desktop.ErrTooManySessions) {
+		t.Errorf("Reopen() with %d running error = %v, want ErrTooManySessions", desktop.MaxSessions, err)
+	}
+	if err := e.ctrl.Sessions().Close(ninth); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if err := e.ctrl.Sessions().Reopen(ids[0]); err != nil {
+		t.Errorf("Reopen() with %d running error = %v", desktop.MaxSessions-1, err)
+	}
+}
+
+func TestSessions_UnknownSession(t *testing.T) {
 	e := newEnv(t, "exec cat")
+	e.newSession(t)
+	s, term := e.ctrl.Sessions(), e.ctrl.Terminal()
 
-	if err := e.ctrl.Terminal().Write("x"); !errors.Is(err, desktop.ErrNoSession) {
-		t.Errorf("Write() before Start error = %v, want ErrNoSession", err)
+	for name, err := range map[string]error{
+		"Write":  term.Write("nope", "x"),
+		"Resize": term.Resize("nope", 80, 24),
+		"Send":   s.Send("nope", "hi"),
+		"Reopen": s.Reopen("nope"),
+		"Close":  s.Close("nope"),
+		"Submit": e.ctrl.Submit(desktop.FormSubmit{SessionID: "nope", SurfaceID: "f", Revision: 1}),
+		"Cancel": e.ctrl.Cancel(desktop.FormCancel{SessionID: "nope", SurfaceID: "f", Revision: 1}),
+	} {
+		if !errors.Is(err, desktop.ErrUnknownSession) {
+			t.Errorf("%s(unknown) error = %v, want ErrUnknownSession", name, err)
+		}
+	}
+	if _, err := e.ctrl.Store("nope"); !errors.Is(err, desktop.ErrUnknownSession) {
+		t.Errorf("Store(unknown) error = %v, want ErrUnknownSession", err)
 	}
 }
 
-func TestTerminal_Resize_BeforeStartSetsFirstSize(t *testing.T) {
-	e := newEnv(t, "stty size; exec cat")
+func TestSessions_WriteAndSend_FailAfterExit(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	e.exit(t, id)
 
-	if err := e.ctrl.Terminal().Resize(100, 30); err != nil {
-		t.Fatalf("Resize() before Start error = %v", err)
+	if err := e.ctrl.Terminal().Write(id, "x"); !errors.Is(err, desktop.ErrNotRunning) {
+		t.Errorf("Write() after exit error = %v, want ErrNotRunning", err)
 	}
-	if err := e.ctrl.Start(t.TempDir()); err != nil {
-		t.Fatalf("Start() error = %v", err)
+	if err := e.ctrl.Sessions().Send(id, "hi"); !errors.Is(err, desktop.ErrNotRunning) {
+		t.Errorf("Send() after exit error = %v, want ErrNotRunning", err)
 	}
-	e.emit.terminalText(t, "30 100")
 }
 
 func TestTerminal_Resize_ChangesSessionSize(t *testing.T) {
 	e := newEnv(t, "echo ready; read _; stty size; exec cat")
-	if err := e.ctrl.Start(t.TempDir()); err != nil {
-		t.Fatalf("Start() error = %v", err)
-	}
-	e.emit.terminalText(t, "ready")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
 
-	if err := e.ctrl.Terminal().Resize(120, 40); err != nil {
+	if err := e.ctrl.Terminal().Resize(id, 120, 40); err != nil {
 		t.Fatalf("Resize() error = %v", err)
 	}
-	if err := e.ctrl.Terminal().Write("\n"); err != nil {
+	if err := e.ctrl.Terminal().Write(id, "\n"); err != nil {
 		t.Fatal(err)
 	}
-	e.emit.terminalText(t, "40 120")
+	e.emit.terminalText(t, id, "40 120")
 }
 
 func TestTerminal_Resize_DuringStartAppliesAfterStart(t *testing.T) {
 	e := newEnv(t, "echo ready; read _; stty size; exec cat")
 	entered, release := e.gated()
 	defer release()
-	started := e.startAsync(t)
+	started := e.newAsync()
 	wait(t, "agent launch", entered)
+	id := e.emit.waitFor(t, "session:changed of the starting session", func(ev event) bool {
+		return ev.name == desktop.EventSessionChanged
+	}).data.(desktop.SessionInfo).SessionID
 
-	if err := e.ctrl.Terminal().Resize(120, 40); err != nil {
-		t.Fatalf("Resize() during Start error = %v", err)
+	if err := e.ctrl.Terminal().Resize(id, 120, 40); err != nil {
+		t.Fatalf("Resize() during start error = %v", err)
 	}
 	release()
-	if err := wait(t, "Start", started); err != nil {
-		t.Fatalf("Start() error = %v", err)
+	if r := wait(t, "New", started); r.err != nil || r.id != id {
+		t.Fatalf("New() = %q, %v; want %q, nil", r.id, r.err, id)
 	}
-	e.emit.terminalText(t, "ready")
-	if err := e.ctrl.Terminal().Write("\n"); err != nil {
+	e.emit.terminalText(t, id, "ready")
+	if err := e.ctrl.Terminal().Write(id, "\n"); err != nil {
 		t.Fatal(err)
 	}
-	e.emit.terminalText(t, "40 120")
+	e.emit.terminalText(t, id, "40 120")
 }
 
 func TestTerminal_Resize_RejectsOutOfRange(t *testing.T) {
-	e := newEnv(t, "stty size; exec cat")
-	if err := e.ctrl.Terminal().Resize(100, 30); err != nil {
-		t.Fatalf("Resize(100, 30) error = %v", err)
-	}
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
 
 	for _, size := range [][2]int{{0, 24}, {80, 0}, {-1, 24}, {65536, 24}, {80, 65536}} {
-		if err := e.ctrl.Terminal().Resize(size[0], size[1]); !errors.Is(err, desktop.ErrInvalidSize) {
+		if err := e.ctrl.Terminal().Resize(id, size[0], size[1]); !errors.Is(err, desktop.ErrInvalidSize) {
 			t.Errorf("Resize(%d, %d) error = %v, want ErrInvalidSize", size[0], size[1], err)
 		}
 	}
-	// A rejected size does not replace the last good one.
-	if err := e.ctrl.Start(t.TempDir()); err != nil {
-		t.Fatalf("Start() error = %v", err)
-	}
-	e.emit.terminalText(t, "30 100")
 }
 
-func TestController_Start_OnlyOnce(t *testing.T) {
+func TestSessions_Send_PastesTextAndSubmits(t *testing.T) {
+	// The agent prints the first 21 bytes it reads as hex.
+	e := newEnv(t, "stty raw -echo; echo ready; head -c 21 | od -An -tx1 -v")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+
+	if err := e.ctrl.Sessions().Send(id, "a\x1b[31mb\nc"); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+
+	want := hexOf("\x1b[200~a[31mb\rc\x1b[201~\r")
+	e.emit.waitFor(t, "pasted bytes", func(event) bool {
+		return strings.Contains(strings.Join(strings.Fields(e.emit.output(t, id)), ""), want)
+	})
+}
+
+func hexOf(s string) string {
+	return fmt.Sprintf("%x", s)
+}
+
+func TestSessions_Send_RejectsEmptyOrTooLongText(t *testing.T) {
 	e := newEnv(t, "exec cat")
-	if err := e.ctrl.Start(t.TempDir()); err != nil {
-		t.Fatalf("Start() error = %v", err)
-	}
+	id := e.newSession(t)
 
-	if err := e.ctrl.Start(t.TempDir()); !errors.Is(err, desktop.ErrAlreadyStarted) {
-		t.Errorf("second Start() error = %v, want ErrAlreadyStarted", err)
+	for name, text := range map[string]string{
+		"empty":      "",
+		"whitespace": " \n\t\r",
+		"only ESC":   "\x1b \x1b",
+		"too long":   strings.Repeat("a", desktop.MaxSendBytes+1),
+		"not UTF-8":  "\xff",
+	} {
+		if err := e.ctrl.Sessions().Send(id, text); !errors.Is(err, desktop.ErrInvalidText) {
+			t.Errorf("Send(%s) error = %v, want ErrInvalidText", name, err)
+		}
 	}
-	if _, calls := e.launcher.launched(); calls != 1 {
-		t.Errorf("agent launched %d times, want 1", calls)
+	if err := e.ctrl.Sessions().Send(id, strings.Repeat("a", desktop.MaxSendBytes)); err != nil {
+		t.Errorf("Send(64 KiB) error = %v", err)
 	}
 }
 
-func TestController_Start_AfterCloseDoesNotLaunch(t *testing.T) {
-	e := newEnv(t, "exec cat")
-	if err := e.ctrl.Close(closeCtx(t)); err != nil {
-		t.Fatalf("Close() before Start error = %v", err)
-	}
-
-	if err := e.ctrl.Start(t.TempDir()); !errors.Is(err, desktop.ErrClosed) {
-		t.Errorf("Start() after Close error = %v, want ErrClosed", err)
-	}
-	if _, calls := e.launcher.launched(); calls != 0 {
-		t.Errorf("agent launched %d times after Close, want 0", calls)
-	}
-}
-
-func TestController_Close_StopsAgentAndReportsExited(t *testing.T) {
+func TestSessions_Close_EndsSessionAndRemovesTab(t *testing.T) {
 	e := newEnv(t, "echo ready; exec cat")
-	if err := e.ctrl.Start(t.TempDir()); err != nil {
-		t.Fatalf("Start() error = %v", err)
-	}
-	e.emit.terminalText(t, "ready")
-	cfg, _ := e.launcher.launched()
+	id := e.newSession(t)
+	other := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	cfg := e.launcher.launched()[0]
 
-	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+	if err := e.ctrl.Sessions().Close(id); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
-	e.waitExited(t)
+
+	e.emit.waitStatus(t, id, desktop.StatusClosed)
 	if _, err := os.Stat(cfg.MCPConfigPath); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("MCP config after Close: stat error = %v, want not exist", err)
 	}
-}
-
-func TestController_Close_WaitsForRunningStart(t *testing.T) {
-	e := newEnv(t, "exec cat")
-	entered, release := e.gated()
-	defer release()
-	started := e.startAsync(t)
-	wait(t, "agent launch", entered)
-
-	closed := make(chan error, 1)
-	go func() { closed <- e.ctrl.Close(closeCtx(t)) }()
-	release()
-
-	if err := wait(t, "Close", closed); err != nil {
-		t.Fatalf("Close() error = %v", err)
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].SessionID != other {
+		t.Errorf("List() = %+v, want only %s", list, other)
 	}
-	if err := wait(t, "Start", started); !errors.Is(err, desktop.ErrClosed) {
-		t.Errorf("Start() during Close error = %v, want ErrClosed", err)
+	if err := e.ctrl.Terminal().Write(id, "x"); !errors.Is(err, desktop.ErrUnknownSession) {
+		t.Errorf("Write() after Close error = %v, want ErrUnknownSession", err)
 	}
-	e.waitExited(t)
-	cfg, _ := e.launcher.launched()
-	if _, err := os.Stat(cfg.MCPConfigPath); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("MCP config after Close: stat error = %v, want not exist", err)
+	if err := e.ctrl.Terminal().Write(other, "still\n"); err != nil {
+		t.Errorf("Write(other) error = %v", err)
 	}
 }
 
-func TestController_Close_TimedOutStartStopsItsSession(t *testing.T) {
-	e := newEnv(t, "exec cat")
-	entered, release := e.gated()
-	defer release()
-	started := e.startAsync(t)
-	wait(t, "agent launch", entered)
+func TestSessions_AgentExit_CleansUpAndKeepsTab(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	if err := e.ctrl.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Close() error = %v, want deadline exceeded", err)
-	}
-	release()
+	e.exit(t, id)
 
-	if err := wait(t, "Start", started); !errors.Is(err, desktop.ErrClosed) {
-		t.Errorf("Start() after Close error = %v, want ErrClosed", err)
+	waitRemoved(t, e.launcher.last(t).MCPConfigPath)
+	list := e.ctrl.Sessions().List()
+	if len(list) != 1 || list[0].SessionID != id || list[0].Status != session.StatusExited {
+		t.Errorf("List() = %+v, want %s exited", list, id)
 	}
-	e.waitExited(t)
-	if err := e.ctrl.Terminal().Write("x"); !errors.Is(err, desktop.ErrNoSession) {
-		t.Errorf("Write() after Close error = %v, want ErrNoSession", err)
-	}
-	cfg, _ := e.launcher.launched()
-	if _, err := os.Stat(cfg.MCPConfigPath); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("MCP config after Close: stat error = %v, want not exist", err)
+	if _, err := e.ctrl.Store(id); err != nil {
+		t.Errorf("Store() after exit error = %v, want the kept canvas", err)
 	}
 }
 
-func TestController_Form_WithoutSessionOrPendingRequest(t *testing.T) {
+// claudeConfigDir points CLAUDE_CONFIG_DIR at a temp dir and returns the
+// real path of a projects folder inside it.
+func claudeConfigDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	projects := filepath.Join(dir, "projects", "-Users-me--metamong")
+	if err := os.MkdirAll(projects, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
+// postHook sends a hook request for the latest launch like Claude Code does.
+func (e *env) postHook(t *testing.T, hookEvent, transcriptPath string) {
+	t.Helper()
+	cfg := e.launcher.last(t)
+	raw, err := os.ReadFile(cfg.SettingsPath)
+	if err != nil {
+		t.Fatalf("read hook settings: %v", err)
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				URL string `json:"url"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatalf("hook settings %s: %v", raw, err)
+	}
+	groups := settings.Hooks[hookEvent]
+	if len(groups) != 1 || len(groups[0].Hooks) != 1 {
+		t.Fatalf("hook settings for %s = %+v, want one hook", hookEvent, groups)
+	}
+	body, err := json.Marshal(map[string]string{"transcript_path": transcriptPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, groups[0].Hooks[0].URL, strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+cfg.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("hook %s: %v", hookEvent, err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("hook %s status = %d, want 204", hookEvent, resp.StatusCode)
+	}
+}
+
+func writeTranscript(t *testing.T, path string, lines ...map[string]any) {
+	t.Helper()
+	var b strings.Builder
+	for _, l := range lines {
+		raw, err := json.Marshal(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(raw)
+		b.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func userLine(uuid, text string) map[string]any {
+	return map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": text}}
+}
+
+func assistantLine(uuid, text string) map[string]any {
+	return map[string]any{"type": "assistant", "uuid": uuid, "message": map[string]any{
+		"content": []any{map[string]any{"type": "text", "text": text}},
+	}}
+}
+
+func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
+	projects := claudeConfigDir(t)
 	e := newEnv(t, "exec cat")
-	submit := desktop.FormSubmit{SurfaceID: "deploy", Revision: 1, Values: map[string]any{}}
-	cancel := desktop.FormCancel{SurfaceID: "deploy", Revision: 1}
+	id := e.newSession(t)
+	first := "가나다라마바사아자차카타파하 is a long first question that goes on"
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000001.jsonl")
+	writeTranscript(t, path, userLine("u1", first), assistantLine("a1", "answer"), userLine("u2", "second"))
 
-	if err := e.ctrl.Submit(submit); !errors.Is(err, desktop.ErrNoSession) {
-		t.Errorf("Submit() before Start error = %v, want ErrNoSession", err)
+	e.postHook(t, "UserPromptSubmit", path)
+
+	chat := e.emit.waitFor(t, "chat:messages", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ev.name == desktop.EventChatMessages && ok && m.SessionID == id && len(m.Messages) > 0
+	}).data.(desktop.ChatMessages)
+	if !chat.Replace || len(chat.Messages) != 3 || chat.Messages[1].Role != transcript.RoleAssistant {
+		t.Errorf("chat:messages = %+v, want a replacing batch of 3", chat)
 	}
-	if err := e.ctrl.Cancel(cancel); !errors.Is(err, desktop.ErrNoSession) {
-		t.Errorf("Cancel() before Start error = %v, want ErrNoSession", err)
+	wantTitle := string([]rune(first)[:desktop.TitleRunes])
+	e.emit.sessionChanged(t, id, "with title", func(i desktop.SessionInfo) bool { return i.Title == wantTitle })
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].Title != wantTitle {
+		t.Errorf("List() = %+v, want title %q", list, wantTitle)
+	}
+}
+
+func TestSessions_Reopen_ResumesLastTranscript(t *testing.T) {
+	tests := []struct {
+		name       string
+		file       string
+		wantResume string
+	}{
+		{"uuid name", "c0ffee00-0000-4000-8000-000000000002.jsonl", "c0ffee00-0000-4000-8000-000000000002"},
+		{"other name", "notes.jsonl", ""},
+		{"no transcript", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			projects := claudeConfigDir(t)
+			e := newEnv(t, waitScript)
+			id := e.newSession(t)
+			if tt.file != "" {
+				path := filepath.Join(projects, tt.file)
+				writeTranscript(t, path, userLine("u1", "hello"))
+				e.postHook(t, "UserPromptSubmit", path)
+			}
+			e.exit(t, id)
+			first := e.launcher.last(t)
+
+			if err := e.ctrl.Sessions().Reopen(id); err != nil {
+				t.Fatalf("Reopen() error = %v", err)
+			}
+
+			second := e.launcher.last(t)
+			if n := len(e.launcher.launched()); n != 2 {
+				t.Fatalf("agent launched %d times, want 2", n)
+			}
+			if second.Resume != tt.wantResume || second.Dir != e.dir || second.Token == first.Token {
+				t.Errorf("relaunch = {Resume:%q Dir:%q}, want {Resume:%q Dir:%q} and a new token",
+					second.Resume, second.Dir, tt.wantResume, e.dir)
+			}
+			e.emit.waitFor(t, "output of the reopened agent", func(event) bool {
+				return strings.Count(e.emit.output(t, id), "ready") == 2
+			})
+			if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].SessionID != id || list[0].Status == session.StatusExited {
+				t.Errorf("List() after Reopen = %+v, want %s running", list, id)
+			}
+		})
+	}
+}
+
+func TestSessions_Reopen_OnlyExitedSessions(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+
+	if err := e.ctrl.Sessions().Reopen(id); !errors.Is(err, desktop.ErrNotExited) {
+		t.Errorf("Reopen(running) error = %v, want ErrNotExited", err)
+	}
+	if n := len(e.launcher.launched()); n != 1 {
+		t.Errorf("agent launched %d times, want 1", n)
+	}
+}
+
+func TestSessions_Reopen_RefreshesWarnings(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	e.exit(t, id)
+	if err := os.MkdirAll(filepath.Join(e.dir, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, ".claude", "settings.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	if err := e.ctrl.Start(t.TempDir()); err != nil {
-		t.Fatalf("Start() error = %v", err)
+	if err := e.ctrl.Sessions().Reopen(id); err != nil {
+		t.Fatalf("Reopen() error = %v", err)
 	}
-	if err := e.ctrl.Submit(submit); !errors.Is(err, mcpserver.ErrNoPendingInput) {
+
+	want := []string{filepath.Join(".claude", "settings.json")}
+	e.emit.sessionChanged(t, id, "with new warnings", func(i desktop.SessionInfo) bool {
+		return i.Status == desktop.StatusIdle && slices.Equal(i.Warnings, want)
+	})
+}
+
+func TestSessions_Reopen_FailureKeepsExitedTab(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	e.exit(t, id)
+	e.launcher.err = errors.New("no agent")
+
+	if err := e.ctrl.Sessions().Reopen(id); err == nil {
+		t.Fatal("Reopen() error = nil, want the start error")
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].Status != session.StatusExited {
+		t.Errorf("List() = %+v, want %s exited", list, id)
+	}
+}
+
+type bearer struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return b.next.RoundTrip(r)
+}
+
+// connect opens an MCP client to the server of launch cfg with the token
+// the agent was given.
+func connect(t *testing.T, cfg session.LaunchConfig) *mcp.ClientSession {
+	t.Helper()
+	raw, err := os.ReadFile(cfg.MCPConfigPath)
+	if err != nil {
+		t.Fatalf("read MCP config: %v", err)
+	}
+	// The keys follow Claude Code's config format, not this repo's JSON style.
+	var servers map[string]map[string]struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(raw, &servers); err != nil {
+		t.Fatalf("MCP config %s: %v", raw, err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	cs, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
+		Endpoint:             servers["mcpServers"][mcpserver.ServerName].URL,
+		HTTPClient:           &http.Client{Transport: bearer{token: cfg.Token, next: http.DefaultTransport}},
+		MaxRetries:           -1,
+		DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("Connect() error = %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+func TestSessions_Canvas_KeepsSessionsApart(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	a := e.newSession(t)
+	b := e.newSession(t)
+	cs := connect(t, e.launcher.launched()[0])
+
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_ui", Arguments: map[string]any{
+		"surface_id": "chart", "kind": "vega-lite", "payload": map[string]any{"mark": "bar"},
+	}})
+	if err != nil || res.IsError {
+		t.Fatalf("render_ui = %+v, %v", res, err)
+	}
+
+	ev := e.emit.waitFor(t, "surface:changed", func(ev event) bool { return ev.name == canvas.EventSurfaceChanged })
+	if got := ev.data.(canvas.SurfaceChanged); got.SessionID != a || got.Surface.ID != "chart" {
+		t.Errorf("surface:changed = {%q %q}, want {%q chart}", got.SessionID, got.Surface.ID, a)
+	}
+	svc := canvas.NewService(e.ctrl)
+	if got, err := svc.Surfaces(a); err != nil || len(got) != 1 {
+		t.Errorf("Surfaces(a) = %d, %v; want 1 surface", len(got), err)
+	}
+	if got, err := svc.Surfaces(b); err != nil || len(got) != 0 {
+		t.Errorf("Surfaces(b) = %d, %v; want none", len(got), err)
+	}
+}
+
+func TestController_Form_WithoutPendingRequest(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+
+	err := e.ctrl.Submit(desktop.FormSubmit{SessionID: id, SurfaceID: "deploy", Revision: 1, Values: map[string]any{}})
+	if !errors.Is(err, mcpserver.ErrNoPendingInput) {
 		t.Errorf("Submit() without request error = %v, want ErrNoPendingInput", err)
 	}
-	if err := e.ctrl.Cancel(cancel); !errors.Is(err, mcpserver.ErrNoPendingInput) {
+	if err := e.ctrl.Cancel(desktop.FormCancel{SessionID: id, SurfaceID: "deploy", Revision: 1}); !errors.Is(err, mcpserver.ErrNoPendingInput) {
 		t.Errorf("Cancel() without request error = %v, want ErrNoPendingInput", err)
 	}
 }
@@ -417,22 +883,22 @@ func TestController_Form_WithoutSessionOrPendingRequest(t *testing.T) {
 func TestController_Form_EndsRequestInput(t *testing.T) {
 	tests := []struct {
 		name       string
-		end        func(c *desktop.Controller, id string, rev uint64) error
+		end        func(c *desktop.Controller, sessionID, id string, rev uint64) error
 		wantStatus mcpserver.InputStatus
 		wantValues map[string]any
 	}{
 		{
 			name: "submit",
-			end: func(c *desktop.Controller, id string, rev uint64) error {
-				return c.Submit(desktop.FormSubmit{SurfaceID: id, Revision: rev, Values: map[string]any{"env": "prod"}})
+			end: func(c *desktop.Controller, sessionID, id string, rev uint64) error {
+				return c.Submit(desktop.FormSubmit{SessionID: sessionID, SurfaceID: id, Revision: rev, Values: map[string]any{"env": "prod"}})
 			},
 			wantStatus: mcpserver.InputSubmitted,
 			wantValues: map[string]any{"env": "prod"},
 		},
 		{
 			name: "cancel",
-			end: func(c *desktop.Controller, id string, rev uint64) error {
-				return c.Cancel(desktop.FormCancel{SurfaceID: id, Revision: rev})
+			end: func(c *desktop.Controller, sessionID, id string, rev uint64) error {
+				return c.Cancel(desktop.FormCancel{SessionID: sessionID, SurfaceID: id, Revision: rev})
 			},
 			wantStatus: mcpserver.InputCancelled,
 		},
@@ -440,15 +906,13 @@ func TestController_Form_EndsRequestInput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t, "exec cat")
-			if err := e.ctrl.Start(t.TempDir()); err != nil {
-				t.Fatalf("Start() error = %v", err)
-			}
-			done := requestInput(t, e.connect(t))
+			id := e.newSession(t)
+			done := requestInput(t, connect(t, e.launcher.last(t)))
 			form := e.emit.waitFor(t, "surface:changed", func(ev event) bool {
 				return ev.name == canvas.EventSurfaceChanged
-			}).data.(surface.Surface)
+			}).data.(canvas.SurfaceChanged).Surface
 
-			if err := tt.end(e.ctrl, form.ID, form.Revision); err != nil {
+			if err := tt.end(e.ctrl, id, form.ID, form.Revision); err != nil {
 				t.Fatalf("ending the form error = %v", err)
 			}
 			status, values := inputResult(t, done)
@@ -458,10 +922,10 @@ func TestController_Form_EndsRequestInput(t *testing.T) {
 			if tt.wantValues != nil && values["env"] != tt.wantValues["env"] {
 				t.Errorf("result values = %v, want %v", values, tt.wantValues)
 			}
+			want := desktop.InputClosed{SessionID: id, SurfaceID: form.ID, Revision: form.Revision, Status: tt.wantStatus}
 			e.emit.waitFor(t, "input:closed", func(ev event) bool {
-				c, ok := ev.data.(mcpserver.InputClosed)
-				return ev.name == desktop.EventInputClosed && ok &&
-					c == mcpserver.InputClosed{SurfaceID: form.ID, Revision: form.Revision, Status: tt.wantStatus}
+				c, ok := ev.data.(desktop.InputClosed)
+				return ev.name == desktop.EventInputClosed && ok && c == want
 			})
 		})
 	}
@@ -512,43 +976,130 @@ func inputResult(t *testing.T, done <-chan *mcp.CallToolResult) (mcpserver.Input
 	return got.Status, got.Values
 }
 
-type bearer struct {
-	token string
-	next  http.RoundTripper
+func TestController_Close_EndsEverySession(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	a, b := e.newSession(t), e.newSession(t)
+
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	for _, cfg := range e.launcher.launched() {
+		if _, err := os.Stat(cfg.MCPConfigPath); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("MCP config after Close: stat error = %v, want not exist", err)
+		}
+	}
+	for _, id := range []string{a, b} {
+		e.emit.waitStatus(t, id, desktop.StatusClosed)
+	}
+	if _, err := e.ctrl.Sessions().New(); !errors.Is(err, desktop.ErrClosed) {
+		t.Errorf("New() after Close error = %v, want ErrClosed", err)
+	}
 }
 
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.token)
-	return b.next.RoundTrip(r)
+func TestController_Close_WaitsForRunningNew(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	entered, release := e.gated()
+	defer release()
+	started := e.newAsync()
+	wait(t, "agent launch", entered)
+
+	id := startingID(t, e)
+
+	closed := make(chan error, 1)
+	go func() { closed <- e.ctrl.Close(closeCtx(t)) }()
+	// Close marks the controller closed before it reports the tab closed, so
+	// the start attaches only after Close took over.
+	e.emit.waitStatus(t, id, desktop.StatusClosed)
+	release()
+
+	if err := wait(t, "Close", closed); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if r := wait(t, "New", started); !errors.Is(r.err, desktop.ErrClosed) {
+		t.Errorf("New() during Close error = %v, want ErrClosed", r.err)
+	}
+	assertRemoved(t, e.launcher.last(t).MCPConfigPath)
 }
 
-// connect opens an MCP client to the session server with the config and
-// token the agent was given.
-func (e *env) connect(t *testing.T) *mcp.ClientSession {
+func TestController_Close_TimedOutNewStopsItsSession(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	entered, release := e.gated()
+	defer release()
+	started := e.newAsync()
+	wait(t, "agent launch", entered)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := e.ctrl.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close() error = %v, want deadline exceeded", err)
+	}
+	release()
+
+	if r := wait(t, "New", started); !errors.Is(r.err, desktop.ErrClosed) {
+		t.Errorf("New() after Close error = %v, want ErrClosed", r.err)
+	}
+	assertRemoved(t, e.launcher.last(t).MCPConfigPath)
+	if list := e.ctrl.Sessions().List(); len(list) != 0 {
+		t.Errorf("List() after Close = %+v, want none", list)
+	}
+}
+
+// startingID returns the session_id of the only tab, which is still
+// starting.
+func startingID(t *testing.T, e *env) string {
 	t.Helper()
-	cfg, _ := e.launcher.launched()
-	raw, err := os.ReadFile(cfg.MCPConfigPath)
-	if err != nil {
-		t.Fatalf("read MCP config: %v", err)
+	list := e.ctrl.Sessions().List()
+	if len(list) != 1 {
+		t.Fatalf("List() = %+v, want one starting session", list)
 	}
-	// The keys follow Claude Code's config format, not this repo's JSON style.
-	var servers map[string]map[string]struct {
-		URL string `json:"url"`
+	return list[0].SessionID
+}
+
+func TestController_Close_WaitsForStartOfClosedTab(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	entered, release := e.gated()
+	defer release()
+	started := e.newAsync()
+	wait(t, "agent launch", entered)
+	if err := e.ctrl.Sessions().Close(startingID(t, e)); err != nil {
+		t.Fatalf("Sessions().Close() error = %v", err)
 	}
-	if err := json.Unmarshal(raw, &servers); err != nil {
-		t.Fatalf("MCP config %s: %v", raw, err)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := e.ctrl.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close() during a start error = %v, want deadline exceeded", err)
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
-	cs, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
-		Endpoint:             servers["mcpServers"][mcpserver.ServerName].URL,
-		HTTPClient:           &http.Client{Transport: bearer{token: cfg.Token, next: http.DefaultTransport}},
-		MaxRetries:           -1,
-		DisableStandaloneSSE: true,
-	}, nil)
-	if err != nil {
-		t.Fatalf("Connect() error = %v", err)
+	release()
+
+	if r := wait(t, "New", started); !errors.Is(r.err, desktop.ErrClosed) {
+		t.Errorf("New() after Close error = %v, want ErrClosed", r.err)
 	}
-	t.Cleanup(func() { _ = cs.Close() })
-	return cs
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("second Close() error = %v", err)
+	}
+	assertRemoved(t, e.launcher.last(t).MCPConfigPath)
+}
+
+func TestController_Close_TimedOutStartStillEndsRunningSessions(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	running := e.newSession(t)
+	entered, release := e.gatedAt(2)
+	defer release()
+	started := e.newAsync()
+	wait(t, "agent launch", entered)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := e.ctrl.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close() during a start error = %v, want deadline exceeded", err)
+	}
+
+	assertRemoved(t, e.launcher.launched()[0].MCPConfigPath)
+	e.emit.waitStatus(t, running, desktop.StatusClosed)
+	release()
+	if r := wait(t, "New", started); !errors.Is(r.err, desktop.ErrClosed) {
+		t.Errorf("New() after Close error = %v, want ErrClosed", r.err)
+	}
 }

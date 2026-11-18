@@ -40,9 +40,16 @@
 
 ## 3.2 앱 세션 (`desktop.Controller`)
 
-- `Start`는 `session.Start`를 락 밖에서 부른다. 끝날 때까지 `starting` 채널을 열어 두고, `Close`는 이 채널이 닫히기를 기다린다.
-- `Start`가 끝날 때 `Close`가 이미 불렸으면, `Start`가 방금 만든 세션을 스스로 닫고 `ErrClosed`를 돌려준다. `Close`가 제한 시간 때문에 먼저 돌아갔어도 세션이 남지 않는다.
-- 터미널 크기 변경은 `resizeMu`로 줄 세운다. 저장한 마지막 크기가 마지막으로 PTY에 적용된다. 락 순서는 `resizeMu` 다음 `mu`다.
+- `Controller.mu`는 탭 목록과 각 탭의 상태(세대, 실행 여부, 제목, 세션)를 지킨다. 잠근 채 `session` 메서드나 `Emitter`를 부르지 않는다.
+- 세션 시작(`New` · `Reopen`)은 `session.Start`를 락 밖에서 부른다. 시작하는 동안 탭의 `starting`을 켜 두어 `Reopen`이 겹쳐 돌지 않게 한다.
+- 시작이 끝날 때 그 탭이나 `Controller`가 이미 닫혔으면, 시작한 쪽이 방금 만든 세션을 스스로 닫고 오류를 돌려준다. 닫는 쪽이 제한 시간 때문에 먼저 돌아갔어도 세션이 남지 않는다.
+- 탭은 시작할 때마다 세대(`gen`)를 올린다. 상태 · transcript 콜백은 자기 세대를 들고 있다. 세대가 다르면 버린다. 그래서 `Reopen` 뒤에 늦게 온 옛 세션의 알림이 새 세션 상태를 덮지 않는다.
+- 상태 콜백은 `session`의 상태 락을 잡은 채 불린다(§3.1). 그래서 `Controller.mu`를 잠깐 잡고 이벤트를 보낼 뿐, `session`을 다시 부르지 않는다.
+- Agent가 스스로 끝나면 `watch` 고루틴이 `Exited()`를 기다렸다가 `Session.Close`로 정리한다. `Controller.wg`는 `watch`, transcript `Follower.Run`, 진행 중인 세션 시작, 세션 하나 닫기(`SessionService.Close`)를 추적하고, `Controller.Close`가 기다린다. `wg.Add`는 `mu`를 잡고 `Controller`가 아직 닫히지 않았을 때만 부른다. 그래서 `Add`가 `Close`의 기다림과 겹치지 않는다.
+- `session:changed`는 `emitMu`로 줄 세운다. 상태를 읽고 보내는 사이에 다른 알림이 끼지 않아 마지막으로 보낸 값이 마지막 상태다. `closed`를 한 번 보낸 탭은 더 보내지 않는다. 락 순서는 `emitMu` 다음 `mu`다.
+- 터미널 크기 변경은 탭마다 `resizeMu`로 줄 세운다. 저장한 마지막 크기가 마지막으로 PTY에 적용된다. 락 순서는 `resizeMu` 다음 `mu`다.
+- `Controller.Close`는 실행 중인 세션을 시작 중인 세션보다 먼저, 모두 동시에 닫는다. 그다음 `Controller.wg`를 기다린다. 시작 중인 세션 때문에 제한 시간이 끝나도 실행 중인 세션은 이미 닫혔다. `Session.Close`는 두 번째 호출이 첫 호출을 자기 ctx와 상관없이 기다리므로, `Controller.Close`는 세션 닫기도 ctx 안에서만 기다린다. 앱 종료 시간이 세션 수에 비례하지 않는다.
+- `waitGroup`은 제한 시간이 끝나면 먼저 돌아가고, `wg`를 기다리는 고루틴 하나를 남긴다. `wg`의 고루틴은 모두 자기 닫기 제한 시간 안에 끝나므로 이 고루틴도 끝난다(§1의 예외).
 
 ## 3.3 transcript 읽기 (`transcript.Follower`)
 

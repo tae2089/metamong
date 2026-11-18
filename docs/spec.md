@@ -78,6 +78,8 @@
 
 앱이 뜨면 세션 없이 빈 화면과 "새 세션" 버튼을 보여 준다. 사용자가 새 세션을 열면(`SessionService.New`, §4.7) Go가 바로 세션을 시작한다.
 
+> 임시 동작(탭 UI 전까지): 프론트엔드에 탭과 "새 세션" 버튼이 아직 없다. 그동안 앱은 뜰 때 `main`이 세션 하나를 연다. 이 시작이 실패하면 오류 창을 보이고 앱을 끝낸다. 탭 UI가 생기면 이 문단을 지운다.
+
 Agent의 작업 디렉터리는 `~/.metamong`이다(D19). 폴더가 없으면 권한 `0700`으로 만든다. 이미 있으면 링크를 따라가지 않고 검사한다. 심볼릭 링크이거나, 디렉터리가 아니거나, 소유자가 현재 사용자가 아니거나, group · other 쓰기 권한이 있으면 시작 실패다. 검사를 통과하면 `~/.metamong/.mcp.json`, `~/.metamong/.claude/settings.json`, `~/.metamong/.claude/settings.local.json`이 있는지 본다. 있으면 세션은 그대로 시작하고 파일을 지우지 않는다. 대신 찾은 파일의 `~/.metamong` 기준 상대 경로를 `session:changed`의 `warnings`로 알려 세션 화면(대화 · 터미널) 위에 경고 배너를 띄운다. 다시 열기(§4.7)도 폴더 검사와 설정 파일 확인을 새로 하고 `warnings`를 새 값으로 바꾼다. 이 파일들은 모든 세션의 agent 설정(MCP 서버 · 훅)을 바꿀 수 있기 때문이다. 존재 확인은 링크를 따라가지 않는다. 심볼릭 링크도 있는 것으로 본다. 배너는 경로를 텍스트로만 그린다.
 
 세션 시작에 실패하면 원인을 오류 창으로 보여 준다. 앱과 다른 세션은 계속 동작한다. 세션이 뜬 뒤 시작 중에 받은 터미널 크기만 적용하지 못하면 시작 실패로 보지 않는다. 로그만 남기고 세션을 계속 쓴다. 다음 크기 변경이 다시 적용한다.
@@ -184,16 +186,16 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `surface:changed` | `{"session_id", "surface"}`. `surface`는 §5.1 저장값 | surface가 추가 · 갱신될 때 |
 | `terminal:output` | `{"session_id", "data"}`. `data`는 PTY 출력 묶음의 base64 | 출력 묶음마다(§4.1) |
 | `agent:status` | `{"session_id", "status"}`. `status`는 §4.4의 값 | 상태가 바뀔 때 |
-| `input:closed` | `{"surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
+| `input:closed` | `{"session_id", "surface_id", "revision", "status"}`. `status`는 `submitted` · `cancelled` · `timeout` | `request_input` 대기가 끝날 때(§5.2). 프론트엔드는 그 폼을 읽기 전용으로 바꾼다 |
 | `chat:messages` | `{"session_id", "replace", "messages"}`. `messages`는 §4.6의 메시지 배열 | transcript에서 새 메시지를 읽었을 때. `replace`가 참이면 그 세션의 대화 화면을 통째로 바꾼다 |
-| `session:changed` | `{"session_id", "title", "status", "warnings"}`. `warnings`는 세션 시작이나 다시 열기 때 찾은 설정 파일의 `~/.metamong` 기준 상대 경로 배열이다. 없으면 빈 배열이다(§4.2) | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
+| `session:changed` | `{"session_id", "title", "status", "warnings"}`. `status`는 §4.4의 값이고, agent를 띄운 뒤 첫 상태가 오기 전에는 `idle`이다. `warnings`는 세션 시작이나 다시 열기 때 찾은 설정 파일의 `~/.metamong` 기준 상대 경로 배열이다. 없으면 빈 배열이다(§4.2) | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
 
 프론트엔드에서 Go로 보내는 것:
 
 | 경로 | payload | 하는 일 |
 | --- | --- | --- |
-| `form:submit` 이벤트 | `{"surface_id", "revision", "values"}` | 대기 중 요청을 `submitted`로 끝낸다 |
-| `form:cancel` 이벤트 | `{"surface_id", "revision"}` | 대기 중 요청을 `cancelled`로 끝낸다 |
+| `form:submit` 이벤트 | `{"session_id", "surface_id", "revision", "values"}` | 대기 중 요청을 `submitted`로 끝낸다 |
+| `form:cancel` 이벤트 | `{"session_id", "surface_id", "revision"}` | 대기 중 요청을 `cancelled`로 끝낸다 |
 | `TerminalService.Write(session_id, data string)` | 키 입력(UTF-8 문자열) | 그 세션 PTY에 쓴다 |
 | `TerminalService.Resize(session_id string, cols, rows int)` | 터미널 칸 수 | 그 세션 PTY 크기를 바꾼다. 1–65535 밖이면 오류 |
 | `SessionService.New()` | 없음 | 새 세션을 시작하고 새 `session_id`를 돌려준다 |
@@ -202,7 +204,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.Send(session_id, text)` | 입력창의 글(UTF-8, 64KiB 이하) | §4.6의 입력 규칙으로 그 세션 PTY에 쓴다 |
 | `SessionService.List()` | 없음 | 열린 세션 목록(`session:changed` payload 배열) |
 
-- `form:submit` · `form:cancel`의 `surface_id`와 `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼) 무시하고 로그만 남긴다. 프론트엔드는 결과를 `input:closed`로 안다.
+- `form:submit` · `form:cancel`의 `session_id` · `surface_id` · `revision`이 대기 중 요청과 맞지 않으면(이미 끝났거나 교체된 폼) 무시하고 로그만 남긴다. 프론트엔드는 결과를 `input:closed`로 안다.
 - 모르는 `session_id`나 이미 끝난 세션에 쓰면 `Write`와 `Send`는 오류를 돌려주고 아무것도 하지 않는다. `Resize`는 시작 중인 세션이면 크기를 기억했다가 첫 크기로 쓴다.
 - 바인딩 서비스는 `canvas.Service`(읽기 전용, 세션별 조회), `TerminalService`, `SessionService` 셋이다. 어떤 메서드도 경로 · 명령줄 인자 · 환경변수를 WebView에서 받지 않는다(§6).
 
