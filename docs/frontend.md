@@ -1,6 +1,6 @@
 # 프론트엔드
 
-스택: Lit + TypeScript + Vite. 렌더러는 `@a2ui/lit`, `@a2ui/web_core`, `vega-embed`이고, 터미널은 `xterm.js`다. A2UI 렌더링은 예정이다. 나머지는 코드에 있다. 코드가 바뀌면 이 문서를 맞춘다.
+스택: Lit + TypeScript + Vite. 렌더러는 `@a2ui/lit`, `@a2ui/web_core`, `vega-embed`이고, 터미널은 `xterm.js`다. A2UI 폼 제출 · 취소는 예정이다. 나머지는 코드에 있다. 코드가 바뀌면 이 문서를 맞춘다.
 
 ## 1. 컴포넌트 구조
 
@@ -12,7 +12,9 @@ frontend/src/
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   metamong-chat.ts            # conversation view of one session (spec §4.6)
   metamong-canvas.ts          # card list of one session, Wails event subscription
-  metamong-surface-card.ts    # one card, dispatches by kind (A2UI planned)
+  metamong-surface-card.ts    # one card, dispatches by kind
+  metamong-a2ui-surface.ts    # A2UI renderer for one surface payload
+  a2ui.ts                     # restricted catalog and payload checks before A2UI
   metamong-vega-chart.ts      # vega-embed wrapper for one Vega-Lite spec
   vega.ts                     # spec checks before vega-embed
   wails.ts                    # the only module that imports @wailsio/runtime
@@ -41,13 +43,16 @@ frontend/src/
 - 나머지 앱 이벤트(`terminal:output`, `agent:status`, `input:closed`, `form:submit`, `form:cancel`)의 이름과 payload는 spec §4.5가 기준이다. Go 상수는 `internal/desktop`의 `Event*`다.
 - 초기 로드와 이벤트가 겹쳐도 결과가 같아야 한다. 같은 surface를 두 번 적용해도 카드가 하나다.
 
-## 3. A2UI (예정)
+## 3. A2UI
 
-- `kind: "a2ui"` payload는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다(spec §5.1). 같은 `surface_id`가 다시 오면 `deleteSurface` 뒤 새로 만든다.
-- `MessageProcessor`는 `@a2ui/web_core/v1_0`에서 가져와 `STRICT_VALIDATION`으로 만든다. 검증 오류는 `processMessagesWithErrors`로 받아 카드에 표시한다.
-- `@a2ui/web_core`의 `MessageProcessor`에 메시지를 넣고, `@a2ui/lit` 컴포넌트로 그린다. 메타몽의 `surface_id`를 A2UI `surfaceId`로 그대로 쓴다.
-- 폼 제출은 A2UI `action` 메시지로 받는다. 값은 `action.context`에서 꺼내 정해진 이벤트로 백엔드에 보낸다.
-- 제출 · 취소 · 시간 초과 뒤에는 폼을 읽기 전용으로 바꾼다.
+- `kind: "a2ui"` 카드는 `metamong-a2ui-surface`가 그린다. payload는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다(spec §5.1).
+- `MessageProcessor`는 `@a2ui/web_core/v1_0`에서 가져와 `STRICT_VALIDATION`으로 만든다. 검증 오류는 `processMessagesWithErrors`로 받아 카드에 `role="alert"`로 표시한다. 오류가 하나라도 있으면 surface를 그리지 않는다.
+- 카탈로그는 기본 카탈로그를 `Catalog.derive`로 줄인 것이다(`a2ui.ts`). id는 기본 카탈로그와 같다. 외부 URL을 불러오거나 여는 `Image` · `Video` · `AudioPlayer`와 `openUrl` 함수를 뺀다. 그래서 이것을 쓴 payload는 검증 오류가 된다.
+- 메시지를 넣기 전에 payload를 검사한다: 배열이어야 하고, 각 메시지가 가리키는 `surfaceId`는 카드의 `surface_id`와 같아야 한다.
+- 새 payload(더 큰 `revision`)가 오면 `MessageProcessor`를 새로 만든다. 이전 surface는 통째로 버린다. spec §5.1의 `deleteSurface` 뒤 다시 만들기와 결과가 같다. 입력 중이던 폼 값은 남지 않는다.
+- `@a2ui/lit`의 `<a2ui-surface>`로 그린다. 이 요소는 light DOM에 그리므로 카드의 shadow DOM 안에 들어간다.
+- 폼 제출은 A2UI `action` 메시지로 받는다. 값은 `action.context`에서 꺼내 정해진 이벤트로 백엔드에 보낸다 (예정).
+- 제출 · 취소 · 시간 초과 뒤에는 폼을 읽기 전용으로 바꾼다 (예정).
 
 ## 4. Vega-Lite
 
@@ -62,7 +67,6 @@ frontend/src/
 - 차트 하나의 렌더링 실패는 그 카드에 `role="alert"` 오류를 표시하고 끝난다. 다른 카드에 영향을 주지 않는다.
 - 같은 카드를 갱신할 때와 DOM에서 빠질 때 이전 view를 `finalize()`해 리스너를 정리한다. DOM에 다시 붙으면 다시 그린다.
 - 그리기마다 새 컨테이너를 쓴다. 늦게 끝난 이전 그리기 결과는 그 컨테이너째 버린다. 그래서 새 차트를 덮지 않는다.
-- `kind: "a2ui"` 카드는 A2UI 렌더링 전까지 "A2UI 화면은 아직 그리지 않습니다"를 보인다.
 
 ## 5. 터미널
 

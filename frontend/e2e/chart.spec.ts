@@ -94,18 +94,3 @@ test("usermeta cannot turn on the export menu", async ({ page }) => {
   await expect(card.locator(".mark-rect path")).toHaveCount(1);
   await expect(card.locator(".vega-actions")).toHaveCount(0);
 });
-
-test("an A2UI surface says it is not drawn yet", async ({ page }) => {
-  await page.evaluate(() =>
-    window.__metamong.surface("s1", {
-      id: "f",
-      kind: "a2ui",
-      title: "Form",
-      payload: [],
-      revision: 1,
-    }),
-  );
-  await expect(page.locator("metamong-surface-card")).toContainText(
-    "A2UI 화면은 아직 그리지 않습니다",
-  );
-});

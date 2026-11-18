@@ -1,0 +1,74 @@
+/**
+ * Builds an A2UI surface from an untrusted agent payload (docs/frontend.md §3,
+ * docs/security.md §4).
+ */
+import {
+  MessageProcessor,
+  STRICT_VALIDATION,
+  basicCatalog,
+  type SurfaceGroupModel,
+  type SurfaceModel,
+} from "@a2ui/web_core/v1_0";
+import type { LitComponentApi } from "@a2ui/lit";
+
+/** These load or open the URL the payload gives them. */
+const URL_COMPONENTS = new Set(["Image", "Video", "AudioPlayer"]);
+const URL_FUNCTIONS = new Set(["openUrl"]);
+
+/** The basic catalog under its own id, minus everything that touches a URL. */
+const catalog = basicCatalog.derive({
+  catalogId: basicCatalog.id,
+  components: [...basicCatalog.components.keys()].filter((name) => !URL_COMPONENTS.has(name)),
+  functions: [...basicCatalog.functions.keys()].filter((name) => !URL_FUNCTIONS.has(name)),
+});
+
+export type Built =
+  | { surface: SurfaceModel<LitComponentApi>; model: SurfaceGroupModel<LitComponentApi> }
+  | { error: string };
+
+/**
+ * Runs the whole message list through a fresh processor. The processor keeps
+ * messages that came before a failing one, so any error discards everything.
+ */
+export function buildSurface(surfaceId: string, payload: unknown): Built {
+  if (!Array.isArray(payload)) {
+    return { error: "A2UI payload는 메시지 목록(배열)이어야 합니다" };
+  }
+  const foreign = foreignSurfaceId(surfaceId, payload);
+  if (foreign !== undefined) {
+    return {
+      error: `메시지의 surfaceId "${foreign}"가 surface_id "${surfaceId}"와 다릅니다`,
+    };
+  }
+
+  const processor = new MessageProcessor<LitComponentApi>([catalog], undefined, {
+    validationConfig: STRICT_VALIDATION,
+  });
+  const errors = processor.processMessagesWithErrors(payload);
+  const surface = processor.model.getSurface(surfaceId);
+  if (errors.length > 0 || !surface) {
+    processor.model.dispose();
+    const reasons = errors.map((e) => e.error.message);
+    return {
+      error: `A2UI 화면을 그릴 수 없습니다: ${reasons.join("; ") || "createSurface가 없습니다"}`,
+    };
+  }
+  return { surface, model: processor.model };
+}
+
+/** The first surfaceId in the messages that is not the card's own. */
+function foreignSurfaceId(surfaceId: string, messages: unknown[]): string | undefined {
+  for (const message of messages) {
+    if (!isObject(message)) continue;
+    for (const [key, body] of Object.entries(message)) {
+      if (key === "version" || !isObject(body)) continue;
+      const id = body.surfaceId;
+      if (typeof id === "string" && id !== surfaceId) return id;
+    }
+  }
+  return undefined;
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}

@@ -87,6 +87,7 @@ kind "vega-lite": payload is a Vega-Lite spec object. Inline data only; external
 kind "a2ui": payload is the full A2UI v1.0 message list for the surface:
 - First message is createSurface, then updateComponents and updateDataModel.
 - surfaceId in the messages must equal surface_id.
+- catalogId is the basic catalog "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", without Image, Video, AudioPlayer and the openUrl function. A surface that uses them shows an error on the card.
 - Every message has "version": "1.0" (not "v1.0").
 - Component ids are identifiers only (letters, digits, underscore). Hyphens such as "submit-label" are rejected.
 - If any message fails validation, none of the list is applied.
