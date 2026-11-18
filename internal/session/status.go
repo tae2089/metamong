@@ -82,11 +82,15 @@ func hookSettings(baseURL string) ([]byte, error) {
 	return b, nil
 }
 
-// statusReporter passes status changes to a StatusSink. Once it reported
-// StatusExited, it reports nothing more.
+// statusReporter passes status changes to a StatusSink and transcript paths
+// to a transcriptReporter. Once it reported StatusExited, it reports
+// nothing more of either (spec §4.4).
 type statusReporter struct {
 	sessionID string
 	sink      StatusSink
+	// transcript takes transcript_path from hook bodies. Nil means the
+	// body is not read.
+	transcript *transcriptReporter
 
 	mu   sync.Mutex // guards last and serializes sink calls
 	last Status
@@ -99,11 +103,15 @@ func (r *statusReporter) report(st Status) {
 		return
 	}
 	r.last = st
+	if st == StatusExited && r.transcript != nil {
+		r.transcript.stop()
+	}
 	r.sink.AgentStatus(r.sessionID, st)
 }
 
-// ServeHTTP handles one hook request. The event comes only from the path;
-// the body holds prompts and tool data, so it is never read.
+// ServeHTTP handles one hook request. The event comes only from the path.
+// From the body it takes only transcript_path (spec §4.4); a bad body still
+// reports the status.
 func (r *statusReporter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -114,6 +122,9 @@ func (r *statusReporter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		http.NotFound(w, req)
 		return
+	}
+	if r.transcript != nil {
+		r.transcript.fromBody(w, req.Body)
 	}
 	r.report(st)
 	// An empty 2xx body means "no decision" to Claude Code.

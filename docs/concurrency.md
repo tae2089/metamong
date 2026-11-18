@@ -35,7 +35,8 @@
 
 - Hook 요청은 HTTP 서버 고루틴에서, `exited`는 프로세스 회수 고루틴에서 온다. 둘 다 `statusReporter` 하나를 거친다.
 - `statusReporter`의 mutex는 마지막 상태를 지키고 `StatusSink` 호출을 한 번에 하나로 줄 세운다. 그래서 이 mutex는 잠근 채 외부 콜백을 부른다(§1의 예외). `StatusSink`는 빨리 끝나야 하고 `Session`을 다시 부르면 안 된다.
-- `exited`는 `Exited()` 채널을 닫기 전에 알린다. 그 뒤 hook은 무시한다.
+- `transcriptReporter`의 mutex도 같은 예외다. 마지막 transcript 경로를 지키고 `TranscriptSink` 호출을 줄 세운다. `TranscriptSink`도 빨리 끝나야 하고 `Session`을 다시 부르면 안 된다. 서로 다른 경로를 담은 hook이 동시에 오면 어느 쪽이 마지막이 될지는 정하지 않는다.
+- `exited`는 `Exited()` 채널을 닫기 전에 알린다. 그 뒤 hook은 무시한다. `statusReporter`가 `exited`를 알릴 때 `transcriptReporter`도 멈추므로, 그 뒤에는 transcript 경로도 알리지 않는다. 잠금 순서는 `statusReporter` 다음 `transcriptReporter`다.
 
 ## 3.2 앱 세션 (`desktop.Controller`)
 

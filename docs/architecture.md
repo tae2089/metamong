@@ -56,10 +56,12 @@ xterm.js input/resize -> desktop.TerminalService(Write · Resize만) -> Session.
 ### Agent 상태 (spec §4.4)
 
 ```
-claude hook -> HTTP POST 127.0.0.1:<port>/hooks/<event>  (Bearer token, body not read)
-  -> RequireToken -> statusReporter: event -> status, report only on change
+claude hook -> HTTP POST 127.0.0.1:<port>/hooks/<event>  (Bearer token, body up to 1 MiB)
+  -> RequireToken -> transcriptReporter: body transcript_path -> admit (spec §4.6), report only on change
+       -> session.TranscriptSink.TranscriptPath(sessionID, path)
+  -> statusReporter: event -> status, report only on change
   -> session.StatusSink.AgentStatus(sessionID, status) -> desktop adapter -> agent:status
-agent process reaped -> statusReporter: exited (later hooks ignored)
+agent process reaped -> statusReporter: exited, stops transcriptReporter (later hooks ignored)
 ```
 
 ## 3. 신뢰 경계

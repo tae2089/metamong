@@ -57,6 +57,9 @@ type Config struct {
 	Output OutputSink
 	// Status receives agent status changes (spec §4.4).
 	Status StatusSink
+	// Transcript receives admitted transcript paths from hook requests
+	// (spec §4.6). Nil means the paths are ignored.
+	Transcript TranscriptSink
 	// Dir is the agent's working directory. Empty means the app's directory.
 	Dir string
 	// Cols and Rows are the initial terminal size. If either is zero, the
@@ -143,8 +146,12 @@ func Start(cfg Config) (*Session, error) {
 		id:          id,
 		inputs:      cfg.Inputs,
 		killTimeout: cfg.KillTimeout,
-		status:      &statusReporter{sessionID: id, sink: cfg.Status},
-		exited:      make(chan struct{}),
+		status: &statusReporter{
+			sessionID:  id,
+			sink:       cfg.Status,
+			transcript: newTranscriptReporter(id, cfg.Transcript),
+		},
+		exited: make(chan struct{}),
 	}
 	if s.killTimeout <= 0 {
 		s.killTimeout = DefaultKillTimeout
