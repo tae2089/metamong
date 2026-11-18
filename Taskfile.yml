@@ -136,4 +136,4 @@ tasks:
   verify:live:
     summary: Optional. Runs the app with a real claude to check the MCP wiring (planned)
     cmds:
-      - cmd: echo "verify:live is planned; it needs internal/session and internal/mcpserver (docs/verification.md)" && exit 1
+      - cmd: echo "verify:live is planned; it needs the session wired into main.go (docs/verification.md)" && exit 1

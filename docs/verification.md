@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- |
 | Go 단위 | 검증, 저장 순서, 상태 전이, 에러 종류, 대기 요청 종료 규칙 | `testing`, `-race` | `wails3 task test:go` | 매 변경, `verify` |
 | MCP 통합 | 실제 MCP 클라이언트로 HTTP 서버 호출. 토큰 거부, 도구 결과, 오류 결과, `request_input` 제출/취소/시간 초과 | `net/http/httptest` + go-sdk 클라이언트 | `wails3 task test:go` (같은 `go test`) | 매 변경, `verify` |
-| 프로세스 수명 | 가짜 agent 명령으로 세션 시작 · 종료. 자식 프로세스 · 임시 파일 · 고루틴 정리 | `testing`, 가짜 실행 파일 (`sleep`, 테스트 바이너리) | `wails3 task test:go` | 매 변경, `verify` (예정) |
+| 프로세스 수명 | 가짜 agent 명령으로 세션 시작 · 종료. 자식 프로세스 · 임시 파일 · 고루틴 정리 | `testing`, 가짜 실행 파일(`sleep`, 테스트 바이너리). 실제 `claude`는 띄우지 않는다 | `wails3 task test:go` | 매 변경, `verify` (예정) |
 | Lit 컴포넌트 | 카드 추가 · 갱신 · 순서, 에러 격리, 폼 읽기 전용 | Vitest + happy-dom, `wails.ts` mock | `wails3 task test:fe` | 매 변경, `verify` |
 | E2E | 실제 브라우저에서 화면 흐름. 차트가 실제로 그려지고, 폼 제출 이벤트가 나가고, 터미널이 출력을 보여 준다 | Playwright + 가짜 Wails 런타임 | `wails3 task test:e2e` | 프론트엔드 흐름 변경 시, PR 전 |
 | 실제 agent | 실제 `claude`가 MCP 설정을 읽고 도구를 호출하는지 | 앱 + 실제 Claude Code (PTY 안 대화형. `-p` · `--print` 금지, spec D15) | `wails3 task verify:live` | 선택. 릴리스 전, spike 확인 |
@@ -51,5 +51,6 @@
 ## 5. 하지 않는 것
 
 - WebView(WKWebView) 자체를 자동화하지 않는다. Wails 런타임은 대역으로 바꾸고, 실제 앱은 `verify:live`와 사람이 확인한다.
+- `verify:live`에서 Claude Code가 띄운 하위 프로세스가 새 세션(`setsid`)으로 빠져나가는지 확인한다(`ps -o pid,ppid,pgid,sess`). 빠져나가면 세션 종료의 그룹 신호가 닿지 않는다([`concurrency.md`](concurrency.md) §5 1단계). 그때 프로세스 트리 스냅샷으로 하위 프로세스를 따로 종료하는 방식을 검토한다.
 - 실제 `claude`를 CI에서 돌리지 않는다. 인증과 요금이 필요하다.
 - 스냅샷 테스트로 DOM 전체를 고정하지 않는다. 구현이 바뀌면 깨지기 때문이다.

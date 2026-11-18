@@ -10,7 +10,7 @@
 | `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer` | 있음 |
 | `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |
-| `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스, 토큰, 임시 MCP 설정 파일 | 예정 |
+| `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스(항상 대화형, spec D15), 토큰, MCP 서버 시작 · 종료, 임시 MCP 설정 파일, 터미널 출력 묶음 | 있음 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
 
 ## 2. 데이터 흐름
@@ -43,11 +43,13 @@ frontend form action -> 정해진 이벤트 -> Inputs.Submit(surface_id, revisio
 - 세션이 끝나면 `Inputs.CancelAll()`을 부른다. 그 뒤에 들어온 요청은 기다리지 않고 바로 `cancelled`로 끝난다. 종료 중에 도착한 호출이 시간 초과까지 남지 않게 한다. `Inputs`는 다시 열리지 않으므로 세션마다 `NewInputs`로 새로 만든다.
 - 프론트엔드 이벤트와 `InputNotifier`의 Wails 연결은 세션 단계에서 한다 (예정).
 
-### 터미널 (예정)
+### 터미널
 
 ```
-PTY read goroutine -> 16ms 묶음(256KiB 넘으면 바로) -> Wails event(base64) -> xterm.js write
-xterm.js input/resize -> 바인딩 메서드 -> PTY write/resize
+PTY read goroutine -> chan -> batch goroutine (16ms, 256KiB 넘으면 바로)
+  -> session.OutputSink.TerminalOutput(sessionID, data)
+  -> Wails event(base64) -> xterm.js write          # Wails 연결은 예정
+xterm.js input/resize -> 터미널 전용 서비스(Write · Resize만) -> Session.Write / Session.Resize   # 예정. Session 자체는 바인딩하지 않는다
 ```
 
 ## 3. 신뢰 경계
@@ -69,7 +71,7 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 
 ```
 main
-  -> internal/session      (예정)
+  -> internal/session
   -> internal/mcpserver
   -> internal/canvas
   -> internal/surface
@@ -78,12 +80,12 @@ main
 - `surface`는 다른 내부 패키지를 import하지 않는다.
 - `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
-- `session`은 `mcpserver`를 시작 · 종료할 수 있다 (예정).
+- `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
 - `github.com/wailsapp/wails/v3`는 `main`과, 필요하면 `session`의 이벤트 어댑터에서만 import한다.
 
 ## 5. 확장 지점
 
-spec §7의 확장 지점만 인터페이스로 둔다 (예정).
+spec §7의 확장 지점만 인터페이스로 둔다.
 
-- `AgentLauncher`: agent 실행 명령과 MCP 설정 생성. MVP 구현체는 Claude Code.
-- `PTY`: 읽기, 쓰기, 크기 변경, 종료. MVP 구현체는 `creack/pty`.
+- `session.AgentLauncher`: MCP 설정 파일 경로 · 토큰 · 작업 디렉터리를 받아 agent 실행 명령(`*exec.Cmd`)을 만든다. MVP 구현체는 `session.ClaudeCode`. 대화형 실행만 만든다(spec D15). 토큰은 환경변수로만 넘긴다.
+- PTY: `session` 안의 비공개 인터페이스 `terminal`(읽기, 쓰기, 닫기, 크기 변경) 뒤에 둔다(spec D7). macOS 구현체는 `creack/pty`.
