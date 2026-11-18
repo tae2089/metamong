@@ -79,10 +79,16 @@ export class MetamongChat extends LitElement {
       background: #1a1d29;
     }
     li.tool {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       font-size: 12px;
-      opacity: 0.7;
+      opacity: 0.6;
+      padding: 0 12px;
       background: transparent;
-      border: 1px solid #2a2d3a;
+    }
+    li.tool::before {
+      content: "⚙ ";
     }
     li.tool.failed {
       color: #ff8a8a;
@@ -261,12 +267,27 @@ export class MetamongChat extends LitElement {
 
   private renderMessage(m: ChatMessage) {
     if (m.kind === "tool") {
-      return html`<li data-message class="tool ${m.is_error ? "failed" : ""}">
-        도구: ${m.tool_name}${m.is_error ? " (실패)" : ""}
-      </li>`;
+      // One line: the list keeps white-space, so no template whitespace inside.
+      const cls = m.is_error ? "tool failed" : "tool";
+      const line = toolLabel(m.tool_name) + (m.is_error ? " (실패)" : "");
+      return html`<li data-message class=${cls}>${line}</li>`;
     }
     return html`<li data-message class=${m.role}>${m.text}</li>`;
   }
+}
+
+/** Metamong's own tools, named by what they do (docs/frontend.md §1). */
+const ownTools = new Map([
+  ["mcp__metamong__render_ui", "화면 그리기"],
+  ["mcp__metamong__request_input", "입력 요청"],
+]);
+
+/** The name a tool message shows: a meaning for Metamong tools, the bare tool for other MCP tools. */
+function toolLabel(name: string): string {
+  const own = ownTools.get(name);
+  if (own) return own;
+  const mcp = /^mcp__.+?__(.+)$/.exec(name);
+  return mcp?.[1] ?? name;
 }
 
 customElements.define("metamong-chat", MetamongChat);

@@ -181,13 +181,48 @@ describe("metamong-chat", () => {
   it("shows a tool message by name and marks a failed one", async () => {
     const el = await mount();
 
-    emit([tool("t1", "mcp__metamong__render_ui"), tool("t2", "Bash", true)]);
+    emit([tool("t1", "Bash"), tool("t2", "Bash", true)]);
 
     const [ok, failed] = await shown(el);
-    expect(ok).toContain("mcp__metamong__render_ui");
+    expect(ok).toContain("Bash");
     expect(ok).not.toContain("실패");
     expect(failed).toContain("Bash");
     expect(failed).toContain("실패");
+  });
+
+  it("names Metamong tools by what they do and other MCP tools by their tool name", async () => {
+    const el = await mount();
+
+    emit([
+      tool("t1", "mcp__metamong__render_ui"),
+      tool("t2", "mcp__metamong__request_input"),
+      tool("t3", "mcp__other__search_docs"),
+    ]);
+
+    const [render, input, other] = await shown(el);
+    expect(render).toContain("화면 그리기");
+    expect(input).toContain("입력 요청");
+    expect(other).toContain("search_docs");
+    expect(other).not.toContain("mcp__");
+  });
+
+  it("marks a failed Metamong tool by its meaning", async () => {
+    const el = await mount();
+
+    emit([tool("t1", "mcp__metamong__render_ui", true)]);
+
+    expect(await shown(el)).toEqual(["화면 그리기 (실패)"]);
+  });
+
+  it("puts no line breaks or edge spaces in a tool message", async () => {
+    const el = await mount();
+
+    emit([tool("t1", "Bash", true)]);
+    await el.updateComplete;
+
+    const line = el.shadowRoot?.querySelector("[data-message]")?.textContent ?? "";
+    expect(line).not.toMatch(/\n/);
+    expect(line).toBe(line.trim());
   });
 
   it("draws message text as text, not HTML", async () => {
