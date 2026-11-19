@@ -51,12 +51,50 @@ const (
 // ErrInvalidSurface is returned when a surface fails validation.
 var ErrInvalidSurface = errors.New("invalid surface")
 
+// Grid bounds of a Layout (docs/spec.md §5.1). The canvas has gridColumns columns.
+const (
+	gridColumns = 12
+	minLayoutW  = 2
+	minLayoutH  = 2
+	maxLayoutH  = 40
+	maxLayoutY  = 1000
+)
+
+// Layout places a card on the canvas grid (docs/spec.md §4.9). X and W count
+// columns from the left, Y and H count rows from the top.
+type Layout struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// validate reports the first value outside the grid.
+func (l Layout) validate() error {
+	switch {
+	case l.X < 0 || l.X >= gridColumns:
+		return fmt.Errorf("%w: layout.x must be 0-%d, got %d", ErrInvalidSurface, gridColumns-1, l.X)
+	case l.Y < 0 || l.Y > maxLayoutY:
+		return fmt.Errorf("%w: layout.y must be 0-%d, got %d", ErrInvalidSurface, maxLayoutY, l.Y)
+	case l.W < minLayoutW || l.W > gridColumns:
+		return fmt.Errorf("%w: layout.w must be %d-%d, got %d", ErrInvalidSurface, minLayoutW, gridColumns, l.W)
+	case l.H < minLayoutH || l.H > maxLayoutH:
+		return fmt.Errorf("%w: layout.h must be %d-%d, got %d", ErrInvalidSurface, minLayoutH, maxLayoutH, l.H)
+	case l.X+l.W > gridColumns:
+		return fmt.Errorf("%w: layout.x + layout.w must be at most %d, got %d", ErrInvalidSurface, gridColumns, l.X+l.W)
+	}
+	return nil
+}
+
 // Surface is one card on the canvas.
 type Surface struct {
 	ID      string          `json:"id"`
 	Kind    Kind            `json:"kind"`
 	Title   string          `json:"title,omitempty"`
 	Payload json.RawMessage `json:"payload"`
+	// Layout is the placement the agent asked for. Nil means no request;
+	// Store keeps the previous Layout of the same ID then.
+	Layout *Layout `json:"layout,omitempty"`
 	// Revision is assigned by Store and grows on every write to any surface.
 	// Readers keep the surface with the highest Revision, so events that
 	// arrive out of order or after a snapshot never roll a card back.
@@ -79,7 +117,12 @@ func (s Surface) Validate() error {
 		return fmt.Errorf("%w: payload is required", ErrInvalidSurface)
 	case !json.Valid(s.Payload):
 		return fmt.Errorf("%w: payload is not valid JSON", ErrInvalidSurface)
-	case s.Kind == KindVegaLite:
+	case s.Layout != nil:
+		if err := s.Layout.validate(); err != nil {
+			return err
+		}
+	}
+	if s.Kind == KindVegaLite {
 		return validateVegaLite(s.Payload)
 	}
 	return nil
@@ -173,6 +216,7 @@ func RestoreStore(saved []Surface) (*Store, error) {
 			s.Input = InputCancelled
 		}
 		s.Payload = slices.Clone(s.Payload)
+		s.Layout = cloneLayout(s.Layout)
 		st.byID[s.ID] = s
 		st.order = append(st.order, s.ID)
 		st.revision = max(st.revision, s.Revision)
@@ -187,13 +231,17 @@ func (st *Store) Upsert(s Surface) (Surface, Status, error) {
 		return Surface{}, "", err
 	}
 	s.Payload = slices.Clone(s.Payload)
+	s.Layout = cloneLayout(s.Layout)
 
 	st.mu.Lock()
 	defer st.mu.Unlock()
 
 	st.revision++
 	s.Revision = st.revision
-	_, exists := st.byID[s.ID]
+	prev, exists := st.byID[s.ID]
+	if s.Layout == nil {
+		s.Layout = prev.Layout
+	}
 	st.byID[s.ID] = s
 	status := StatusUpdated
 	if !exists {
@@ -201,7 +249,17 @@ func (st *Store) Upsert(s Surface) (Surface, Status, error) {
 		status = StatusCreated
 	}
 	s.Payload = slices.Clone(s.Payload)
+	s.Layout = cloneLayout(s.Layout)
 	return s, status, nil
+}
+
+// cloneLayout copies l so the store and its callers never share one.
+func cloneLayout(l *Layout) *Layout {
+	if l == nil {
+		return nil
+	}
+	c := *l
+	return &c
 }
 
 // CloseInput ends the waiting form id at revision with state and reports
@@ -233,6 +291,7 @@ func (st *Store) List() []Surface {
 	for i, id := range st.order {
 		s := st.byID[id]
 		s.Payload = slices.Clone(s.Payload)
+		s.Layout = cloneLayout(s.Layout)
 		out[i] = s
 	}
 	return out

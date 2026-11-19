@@ -57,6 +57,17 @@ export enum Kind {
 };
 
 /**
+ * Layout places a card on the canvas grid (docs/spec.md §4.9). X and W count
+ * columns from the left, Y and H count rows from the top.
+ */
+export interface Layout {
+    "x": number;
+    "y": number;
+    "w": number;
+    "h": number;
+}
+
+/**
  * Surface is one card on the canvas.
  */
 export interface Surface {
@@ -64,6 +75,12 @@ export interface Surface {
     "kind": Kind;
     "title"?: string;
     "payload": json$0.RawMessage;
+
+    /**
+     * Layout is the placement the agent asked for. Nil means no request;
+     * Store keeps the previous Layout of the same ID then.
+     */
+    "layout"?: Layout | null;
 
     /**
      * Revision is assigned by Store and grows on every write to any surface.

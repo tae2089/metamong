@@ -7,5 +7,6 @@ export {
 } from "./models.js";
 
 export type {
+    Layout,
     Surface
 } from "./models.js";

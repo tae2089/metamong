@@ -296,6 +296,7 @@ MCP 서버는 연결 응답(`initialize`)의 `instructions`에 안내문을 담�
 - 캔버스 · 화면 · UI · 차트 · 그래프 · 표 · 대시보드를 보여 달라는 요청은 `render_ui`로 캔버스에 그리라는 뜻이다. 파일(HTML 등)을 만들거나 터미널에 텍스트로 그리지 않는다.
 - 차트는 `kind` `"vega-lite"`, 그 밖의 화면은 `kind` `"a2ui"`로 그린다.
 - 사용자에게 값이나 선택을 받아야 하면 `request_input`으로 캔버스 폼을 띄운다.
+- 캔버스는 12칸 그리드다. 카드 여러 개를 나란히 둘 때는 `render_ui`의 `layout`으로 배치한다.
 
 ### 5.1 `render_ui`
 
@@ -309,6 +310,9 @@ MCP 서버는 연결 응답(`initialize`)의 `instructions`에 안내문을 담�
 | `kind` | `"a2ui"` \| `"vega-lite"` | 예 | Payload 형식 |
 | `title` | string | 아니요 | 카드 제목 |
 | `payload` | array \| object | 예 | A2UI 메시지 목록(array) 또는 Vega-Lite spec(object) |
+| `layout` | object | 아니요 | 카드 배치 `{"x", "y", "w", "h"}`. 캔버스 12칸 그리드에서 `x`·`w`는 열, `y`·`h`는 40px 행 단위다 |
+
+`layout`의 네 값은 모두 정수이고 모두 있어야 한다. `x`는 0–11, `w`는 2–12, `x + w`는 12 이하, `y`는 0–1000, `h`는 2–40이다. 어기면 저장하지 않고 어느 값이 틀렸는지 적은 오류 결과를 돌려준다. 같은 `surface_id`로 `layout` 없이 다시 호출하면 카드는 제자리에 남는다.
 
 `kind`가 `"a2ui"`이면 `payload`는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다. 첫 메시지는 `createSurface`이고, 이어서 `updateComponents`와 `updateDataModel`을 쓴다. 메타몽은 `surface_id`를 A2UI의 `surfaceId`로 그대로 쓴다.
 
@@ -325,7 +329,7 @@ MCP 서버는 연결 응답(`initialize`)의 `instructions`에 안내문을 담�
 - 성공: `{ "surface_id": "...", "status": "created" | "updated" }`
 - 실패: payload 검증 오류를 설명하는 오류 결과. Agent가 고쳐서 다시 호출할 수 있도록 원인을 구체적으로 적는다.
 
-저장값: 세션의 SurfaceStore는 surface마다 `{"id", "kind", "title", "payload", "revision", "input"}`를 저장한다. `surface:changed`와 `canvas.Service.Surfaces`가 이 값을 보낸다.
+저장값: 세션의 SurfaceStore는 surface마다 `{"id", "kind", "title", "payload", "layout", "revision", "input"}`를 저장한다. `layout`은 `render_ui`가 받은 값이다. 같은 id를 `layout` 없이 다시 그리면 이전 `layout`을 그대로 둔다. 한 번도 받지 않았으면 없다. `surface:changed`와 `canvas.Service.Surfaces`가 이 값을 보낸다.
 
 - `revision`은 SurfaceStore가 쓰기마다 1씩 늘려 붙이는 수다. 세션 안의 모든 surface가 한 수열을 나눈다. 프론트엔드는 같은 `id`에서 `revision`이 가장 큰 값을 남긴다.
 - `input`은 폼 상태다. `request_input`이 그린 surface에만 있다(§5.2). `render_ui`가 그린 surface에는 없다.
@@ -417,13 +421,13 @@ A2UI 폼을 띄우고 사용자가 제출하거나 취소할 때까지 기다린
 
 메타몽은 Prometheus · Loki · Tempo 같은 데이터 소스에 직접 연결하지 않는다. agent가 자기 MCP 서버로 조회하고, 결과를 Vega-Lite `data.values`나 A2UI 데이터 모델에 inline으로 넣어 보낸다. 차트는 보낸 시점의 스냅샷이다.
 
-### MVP 이후 방향: layout과 mod
+### MVP 이후 방향: 화면 배치 파일과 mod
 
 MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향뿐이다. 세부 형식 · 승인 화면 · 제한값은 설계 때 정한다.
 
 | 층 | 내용 | 코드 실행 | 사람 승인 |
 | --- | --- | --- | --- |
-| layout | 화면 칸 배치를 정하는 JSON 파일. 칸에는 mod나 캔버스(일회성 `render_ui` 카드 영역)를 둔다 | 없음 | 필요 없음 |
+| 화면 배치 파일 | 화면 칸 배치를 정하는 JSON 파일. 카드 하나의 `layout`(§5.1)과 다르다. 칸에는 mod나 캔버스(일회성 `render_ui` 카드 영역)를 둔다 | 없음 | 필요 없음 |
 | 선언형 mod | A2UI 또는 Vega-Lite 정의 + 데이터 소스 이름 + 쿼리 + 갱신 주기 | 없음 | 처음 켤 때 쿼리와 주기를 확인 |
 | custom mod | JS 코드. sandbox iframe 안에서만 실행 | 있음 | 새로 만들거나 바뀔 때마다 diff를 보고 승인 |
 
@@ -433,7 +437,7 @@ MVP가 끝난 뒤 별도 절로 설계한다. 지금 정한 것은 아래 방향
 - custom mod는 Go 백엔드 · 파일 · Wails 바인딩에 접근하지 못한다. 위 "제외"의 "코드 실행 렌더링"은 이 sandbox 경로로만 풀린다.
 - 최소 갱신 주기와 동시 쿼리 수를 제한해 데이터 소스 부하를 막는다.
 - 캔버스 카드를 "mod로 저장"해 선언형 mod로 승격하는 경로를 둔다.
-- mod와 layout은 설정 폴더에 파일로 둔다. 파일 오류가 나면 마지막 정상 버전을 유지한다.
+- mod와 화면 배치 파일은 설정 폴더에 파일로 둔다. 파일 오류가 나면 마지막 정상 버전을 유지한다.
 - 구현 순서: 선언형 mod를 먼저 만들고 custom mod는 그 뒤에 만든다.
 
 ## 8. 완료 기준

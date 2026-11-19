@@ -211,6 +211,48 @@ func TestHandler_RenderUI_RendersSurfaceAndReturnsStatus(t *testing.T) {
 	}
 }
 
+func TestHandler_RenderUI_PassesLayout(t *testing.T) {
+	renderer := &validatingRenderer{}
+	cs := connect(t, newServer(t, renderer))
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "render_ui",
+		Arguments: map[string]any{
+			"surface_id": "sales",
+			"kind":       "vega-lite",
+			"payload":    map[string]any{"mark": "bar"},
+			"layout":     map[string]any{"x": 6, "y": 0, "w": 6, "h": 8},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool() error = %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("CallTool() IsError = true, content = %v", textOf(res))
+	}
+	got := renderer.rendered()
+	want := surface.Layout{X: 6, Y: 0, W: 6, H: 8}
+	if len(got) != 1 || got[0].Layout == nil || *got[0].Layout != want {
+		t.Fatalf("rendered = %+v, want layout %+v", got, want)
+	}
+}
+
+func TestHandler_RenderUI_NoLayoutLeavesItUnset(t *testing.T) {
+	renderer := &fakeRenderer{}
+	cs := connect(t, newServer(t, renderer))
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "render_ui",
+		Arguments: map[string]any{"surface_id": "sales", "kind": "vega-lite", "payload": map[string]any{"mark": "bar"}},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool() = %v, %v", res, err)
+	}
+	if got := renderer.rendered(); len(got) != 1 || got[0].Layout != nil {
+		t.Fatalf("rendered = %+v, want no layout", got)
+	}
+}
+
 func TestHandler_RenderUI_AcceptsA2UIMessageList(t *testing.T) {
 	renderer := &fakeRenderer{}
 	cs := connect(t, newServer(t, renderer))
@@ -263,6 +305,21 @@ func TestHandler_RenderUI_InvalidInputIsToolErrorWithCause(t *testing.T) {
 			name:  "vega-lite payload that is not an object",
 			args:  map[string]any{"surface_id": "x", "kind": "vega-lite", "payload": []any{map[string]any{"mark": "bar"}}},
 			cause: "object",
+		},
+		{
+			name:  "layout past the right edge",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "layout": map[string]any{"x": 11, "y": 0, "w": 2, "h": 8}},
+			cause: "layout.x + layout.w",
+		},
+		{
+			name:  "layout without h",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "layout": map[string]any{"x": 0, "y": 0, "w": 6}},
+			cause: `missing properties: ["h"]`,
+		},
+		{
+			name:  "layout with a fraction",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "layout": map[string]any{"x": 0.5, "y": 0, "w": 6, "h": 8}},
+			cause: `layout/properties/x`,
 		},
 		{
 			name:  "missing surface_id",
@@ -360,7 +417,7 @@ func TestHandler_Initialize_InstructsAgentAboutCanvas(t *testing.T) {
 	cs := connect(t, newServer(t, &fakeRenderer{}))
 
 	got := cs.InitializeResult().Instructions
-	for _, want := range []string{"Metamong", "canvas", "render_ui", "request_input", "vega-lite", "a2ui"} {
+	for _, want := range []string{"Metamong", "canvas", "render_ui", "request_input", "vega-lite", "a2ui", "layout"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Instructions missing %q; the agent learns it runs in Metamong from them\ngot: %q", want, got)
 		}

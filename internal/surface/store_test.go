@@ -389,3 +389,126 @@ func TestRestoreStore_RejectsBadSurfaces(t *testing.T) {
 		})
 	}
 }
+
+func withLayout(l surface.Layout) surface.Surface {
+	s := surface.Surface{ID: "chart", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"mark":"bar"}`)}
+	s.Layout = &l
+	return s
+}
+
+func TestSurface_Validate_RejectsLayoutOutOfRange(t *testing.T) {
+	tests := []struct {
+		name   string
+		layout surface.Layout
+		cause  string
+	}{
+		{"negative x", surface.Layout{X: -1, Y: 0, W: 2, H: 2}, "layout.x"},
+		{"x past the last column", surface.Layout{X: 12, Y: 0, W: 2, H: 2}, "layout.x"},
+		{"negative y", surface.Layout{X: 0, Y: -1, W: 2, H: 2}, "layout.y"},
+		{"y too far down", surface.Layout{X: 0, Y: 1001, W: 2, H: 2}, "layout.y"},
+		{"too narrow", surface.Layout{X: 0, Y: 0, W: 1, H: 2}, "layout.w"},
+		{"too wide", surface.Layout{X: 0, Y: 0, W: 13, H: 2}, "layout.w"},
+		{"too short", surface.Layout{X: 0, Y: 0, W: 2, H: 1}, "layout.h"},
+		{"too tall", surface.Layout{X: 0, Y: 0, W: 2, H: 41}, "layout.h"},
+		{"past the right edge", surface.Layout{X: 11, Y: 0, W: 2, H: 2}, "layout.x + layout.w"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := withLayout(tt.layout).Validate()
+			if !errors.Is(err, surface.ErrInvalidSurface) {
+				t.Fatalf("Validate() error = %v, want ErrInvalidSurface", err)
+			}
+			if !strings.Contains(err.Error(), tt.cause) {
+				t.Errorf("Validate() error = %q, want it to name %q", err, tt.cause)
+			}
+		})
+	}
+}
+
+func TestSurface_Validate_AcceptsLayoutAtTheEdges(t *testing.T) {
+	for _, l := range []surface.Layout{
+		{X: 0, Y: 0, W: 2, H: 2},
+		{X: 0, Y: 1000, W: 12, H: 40},
+		{X: 10, Y: 3, W: 2, H: 8},
+	} {
+		if err := withLayout(l).Validate(); err != nil {
+			t.Errorf("Validate(%+v) error = %v, want nil", l, err)
+		}
+	}
+}
+
+func TestStore_Upsert_KeepsLayoutWhenDrawnAgainWithoutOne(t *testing.T) {
+	store := surface.NewStore()
+	mustUpsert(t, store, withLayout(surface.Layout{X: 6, Y: 0, W: 6, H: 8}))
+
+	stored := mustUpsert(t, store, vegaLite(t, "again"))
+
+	want := surface.Layout{X: 6, Y: 0, W: 6, H: 8}
+	if stored.Layout == nil || *stored.Layout != want {
+		t.Fatalf("Upsert() layout = %v, want %+v", stored.Layout, want)
+	}
+	if got := store.List()[0].Layout; got == nil || *got != want {
+		t.Fatalf("List() layout = %v, want %+v", got, want)
+	}
+}
+
+func TestStore_Upsert_NewLayoutReplacesOld(t *testing.T) {
+	store := surface.NewStore()
+	mustUpsert(t, store, withLayout(surface.Layout{X: 6, Y: 0, W: 6, H: 8}))
+
+	stored := mustUpsert(t, store, withLayout(surface.Layout{X: 0, Y: 2, W: 4, H: 4}))
+
+	if want := (surface.Layout{X: 0, Y: 2, W: 4, H: 4}); stored.Layout == nil || *stored.Layout != want {
+		t.Fatalf("Upsert() layout = %v, want %+v", stored.Layout, want)
+	}
+}
+
+func TestSurface_JSON_LayoutOnlyWhenSet(t *testing.T) {
+	plain, _ := json.Marshal(vegaLite(t, "x"))
+	if strings.Contains(string(plain), `"layout"`) {
+		t.Errorf("surface JSON = %s, want no layout", plain)
+	}
+	placed, _ := json.Marshal(withLayout(surface.Layout{X: 1, Y: 2, W: 3, H: 4}))
+	if !strings.Contains(string(placed), `"layout":{"x":1,"y":2,"w":3,"h":4}`) {
+		t.Errorf("surface JSON = %s, want layout {x:1 y:2 w:3 h:4}", placed)
+	}
+}
+
+func TestRestoreStore_RejectsBadLayout(t *testing.T) {
+	s := withLayout(surface.Layout{X: 0, Y: 0, W: 0, H: 0})
+	s.Revision = 1
+	if _, err := surface.RestoreStore([]surface.Surface{s}); !errors.Is(err, surface.ErrInvalidSurface) {
+		t.Fatalf("RestoreStore() error = %v, want ErrInvalidSurface", err)
+	}
+}
+
+func TestStore_Layout_IsNotSharedWithCallers(t *testing.T) {
+	store := surface.NewStore()
+	in := withLayout(surface.Layout{X: 0, Y: 0, W: 6, H: 8})
+
+	stored := mustUpsert(t, store, in)
+	in.Layout.X = 3
+	stored.Layout.Y = 9
+	store.List()[0].Layout.W = 2
+
+	want := surface.Layout{X: 0, Y: 0, W: 6, H: 8}
+	if got := store.List()[0].Layout; got == nil || *got != want {
+		t.Fatalf("List() layout = %v, want %+v after callers changed their copies", got, want)
+	}
+}
+
+func TestRestoreStore_KeepsLayout(t *testing.T) {
+	s := withLayout(surface.Layout{X: 6, Y: 4, W: 6, H: 8})
+	s.Revision = 1
+
+	store, err := surface.RestoreStore([]surface.Surface{s})
+	if err != nil {
+		t.Fatalf("RestoreStore() error = %v", err)
+	}
+	s.Layout.X = 0
+
+	want := surface.Layout{X: 6, Y: 4, W: 6, H: 8}
+	if got := store.List()[0].Layout; got == nil || *got != want {
+		t.Fatalf("List() layout = %v, want %+v", got, want)
+	}
+}

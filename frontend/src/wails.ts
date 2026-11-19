@@ -44,6 +44,16 @@ export interface Surface {
   revision: number;
   /** Only on request_input forms. */
   input?: InputState;
+  /** Grid placement the agent asked for (spec §4.9). */
+  layout?: Layout;
+}
+
+/** A card's box on the 12-column canvas grid, in columns and rows. */
+export interface Layout {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** Session states (spec §4.4, §4.5). `closed` means the tab is gone. */

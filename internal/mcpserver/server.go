@@ -89,7 +89,8 @@ const instructions = `You are running inside Metamong, a desktop app. Next to th
 
 - When the user asks for a canvas, screen, UI, chart, graph, table or dashboard, draw it on the canvas with render_ui. Do not write HTML or other files for it, and do not draw it as text in the terminal.
 - Use kind "vega-lite" for charts and kind "a2ui" for other screens.
-- When you need values or a choice from the user, show a form on the canvas with request_input.`
+- When you need values or a choice from the user, show a form on the canvas with request_input.
+- The canvas is a 12-column grid. To put several cards side by side, place them with render_ui's layout.`
 
 const renderUIDescription = `Draw or update one card (surface) on the Metamong canvas. Returns right after drawing.
 
@@ -103,13 +104,25 @@ kind "a2ui": payload is the full A2UI v1.0 message list for the surface:
 - Component ids are identifiers only (letters, digits, underscore). Hyphens such as "submit-label" are rejected.
 - If any message fails validation, none of the list is applied.
 
+layout (optional) places the card on the 12-column grid: {"x": column 0-11, "y": row 0-1000, "w": columns 2-12, "h": rows of 40px 2-40}, with x + w at most 12. Example: two charts side by side are {"x":0,"y":0,"w":6,"h":8} and {"x":6,"y":0,"w":6,"h":8}. Calling again without layout keeps the last layout.
+
 Calling again with the same surface_id replaces that card. For A2UI the old surface is deleted and recreated, so form values typed so far are lost.`
 
 type renderUIInput struct {
-	SurfaceID string `json:"surface_id" jsonschema:"card identifier; the same value replaces the existing card"`
-	Kind      string `json:"kind" jsonschema:"payload format: a2ui or vega-lite"`
-	Title     string `json:"title,omitempty" jsonschema:"card title shown as plain text"`
-	Payload   any    `json:"payload" jsonschema:"A2UI v1.0 message list (kind a2ui) or Vega-Lite spec object (kind vega-lite)"`
+	SurfaceID string       `json:"surface_id" jsonschema:"card identifier; the same value replaces the existing card"`
+	Kind      string       `json:"kind" jsonschema:"payload format: a2ui or vega-lite"`
+	Title     string       `json:"title,omitempty" jsonschema:"card title shown as plain text"`
+	Payload   any          `json:"payload" jsonschema:"A2UI v1.0 message list (kind a2ui) or Vega-Lite spec object (kind vega-lite)"`
+	Layout    *layoutInput `json:"layout,omitempty" jsonschema:"card position on the 12-column canvas grid; omit to keep the card where it is"`
+}
+
+// layoutInput is the render_ui layout argument. Its fields have no
+// omitempty, so the schema requires all four.
+type layoutInput struct {
+	X int `json:"x" jsonschema:"first column, 0-11"`
+	Y int `json:"y" jsonschema:"first row from the top, 0-1000"`
+	W int `json:"w" jsonschema:"width in columns, 2-12; x + w is at most 12"`
+	H int `json:"h" jsonschema:"height in rows of 40px, 2-40"`
 }
 
 type renderUIOutput struct {
@@ -129,11 +142,16 @@ func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
 			}
 			payload = b
 		}
+		var layout *surface.Layout
+		if in.Layout != nil {
+			layout = &surface.Layout{X: in.Layout.X, Y: in.Layout.Y, W: in.Layout.W, H: in.Layout.H}
+		}
 		_, status, err := r.Render(surface.Surface{
 			ID:      in.SurfaceID,
 			Kind:    surface.Kind(in.Kind),
 			Title:   in.Title,
 			Payload: payload,
+			Layout:  layout,
 		})
 		if err != nil {
 			return nil, renderUIOutput{}, toolError("render_ui", err)
