@@ -533,7 +533,6 @@ export class MetamongApp extends LitElement {
         @mouseup=${this.onBarUp}
         @dblclick=${this.onBarDoubleClick}
       >
-        <span>Metamong</span>
         <span class="spacer"></span>
         <metamong-notices
           .notices=${this.notices}
