@@ -12,6 +12,7 @@ frontend/src/
   metamong-notices.ts         # title bar bell, notice list and top-right toasts
   notices.ts                  # notice rules and their localStorage copy
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
+  hangul.ts                   # holds the Hangul syllable WebKit types without composition events
   metamong-chat.ts            # conversation view of one session (spec §4.6)
   metamong-canvas.ts          # card list of one session, Wails event subscription
   metamong-surface-card.ts    # one card, dispatches by kind
@@ -91,6 +92,13 @@ frontend/src/
 - xterm.js에 PTY 출력 묶음(16ms, base64)을 바이트로 디코드해 `write`로 넣는다. 터미널을 만들기 전에 온 출력은 모아 두었다가 넣는다.
 - xterm CSS는 shadow DOM 안에 넣어야 한다. 정적 vendor 파일 `@xterm/xterm/css/xterm.css?inline`을 `unsafeCSS`로 넣는다. agent 데이터에는 `unsafeCSS`를 쓰지 않는다.
 - 입력(`onData`)은 바인딩 메서드로 PTY에 쓴다. 쓰기가 실패하면 터미널 위에 오류를 `role="alert"`로 보인다. 다음 쓰기가 성공하면 오류를 지운다.
+- 한글 입력: WebKit은 macOS 한글 입력기에 조합(composition) 이벤트를 보내지 않는다. 새 글자를 `insertText`로 넣고 같은 자리를 `insertReplacementText`로 고쳐 쓴다. xterm.js 6은 이 고쳐 쓰기를 버린다. 그래서 `안녕`을 치면 `ㅇㄴ`이 나간다(xtermjs/xterm.js#6284). `hangul.ts`는 xterm보다 먼저(capture) 이 입력을 받는다. 치는 중인 글자는 들고 있다가 아래 때에 `term.input`으로 보낸다.
+  - 다음 글자를 넣을 때
+  - 수정키(Shift · Ctrl · Alt · Cmd · CapsLock)와 IME 키(keyCode 229)가 아닌 키를 누를 때
+  - 붙여넣을 때(xterm은 붙여넣은 글을 `paste` 이벤트로 보낸다)
+  - 포커스가 빠질 때
+
+  입력기가 글자를 지우면(`deleteContentBackward`) 들고 있던 글자를 보내지 않고 버린다. 들고 있는 동안 터미널은 그 글자를 커서 칸 위에 밑줄 친 미리보기(`.preedit`)로 겹쳐 그린다. 한글은 두 칸을 차지하므로 미리보기는 두 칸 이상 넓다. 출력 · 크기 변경 · 스크롤로 커서 칸이 옮겨지면 xterm이 다시 그릴 때(`onRender`) 미리보기 자리도 다시 잰다. 보내거나 버리면 미리보기를 지운다. 터미널이 DOM에서 빠질 때 들고 있던 글자는 버린다. 세션이 닫혀 보낼 PTY가 없을 때만 빠지기 때문이다. 조합 이벤트가 오는 입력은 xterm에 그대로 맡긴다.
 - 크기 변경(`fit` 후 cols/rows)은 바인딩 메서드로 PTY 크기를 바꾼다 (spec §8-9). `ResizeObserver`가 `fit`을 부른다. 숨은 터미널은 크기가 0이므로 `fit`하지 않는다. 크기가 그대로면 다시 보내지 않는다.
 - 활성 탭이 되면 다시 `fit`하고 포커스를 준다.
 - 컴포넌트가 DOM에서 빠지면(`disconnectedCallback`) 터미널을 `dispose()`하고 이벤트 구독을 해제한다.
