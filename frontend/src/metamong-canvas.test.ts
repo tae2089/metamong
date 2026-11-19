@@ -253,3 +253,214 @@ describe("metamong-canvas", () => {
     expect(fake.cancels).toEqual([[session, "a", 3]]);
   });
 });
+
+function withLayout(s: Surface, x: number, y: number, w: number, h: number): Surface {
+  return { ...s, layout: { x, y, w, h } };
+}
+
+/** Grid placement of each card as "column / row", in card order. */
+async function placements(el: MetamongCanvas): Promise<string[]> {
+  await el.updateComplete;
+  const cards = [...(el.shadowRoot?.querySelectorAll("metamong-surface-card") ?? [])];
+  return cards.map(
+    (c) => `${c.style.getPropertyValue("grid-column")} ; ${c.style.getPropertyValue("grid-row")}`,
+  );
+}
+
+async function cardPart(el: MetamongCanvas, i: number, selector: string): Promise<Element> {
+  await el.updateComplete;
+  const card = el.shadowRoot?.querySelectorAll("metamong-surface-card")[i];
+  await card?.updateComplete;
+  const part = card?.shadowRoot?.querySelector(selector);
+  if (part === null || part === undefined) throw new Error(`no ${selector} in card ${i}`);
+  return part;
+}
+
+/** Presses at (0,0) on part, moves by (dx,dy) px, and releases. */
+function drag(part: Element, dx: number, dy: number) {
+  const opts = { bubbles: true, composed: true, button: 0, clientX: 0, clientY: 0 };
+  part.dispatchEvent(new PointerEvent("pointerdown", opts));
+  window.dispatchEvent(new PointerEvent("pointermove", { ...opts, clientX: dx, clientY: dy }));
+  window.dispatchEvent(new PointerEvent("pointerup", { ...opts, clientX: dx, clientY: dy }));
+}
+
+describe("metamong-canvas layout", () => {
+  const key = `metamong.canvasLayout.${session}`;
+
+  beforeEach(() => {
+    seed([]);
+    fake.listeners.clear();
+    fake.closeListeners.clear();
+    // 12 columns of 100px pitch: 12*100 - 12 gap + 32 padding.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 1220, height: 800 }),
+    );
+  });
+  afterEach(() => {
+    document.body.replaceChildren();
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("places cards on the grid by their layout", async () => {
+    seed([
+      withLayout(surface("a", "a", 1), 0, 0, 6, 8),
+      withLayout(surface("b", "b", 2), 6, 0, 6, 8),
+    ]);
+
+    const el = await mount();
+
+    expect(await placements(el)).toEqual(["1 / span 6 ; 1 / span 8", "7 / span 6 ; 1 / span 8"]);
+  });
+
+  it("stacks cards without layout full width", async () => {
+    seed([surface("a", "a", 1), surface("b", "b", 2)]);
+
+    const el = await mount();
+
+    expect(await placements(el)).toEqual(["1 / span 12 ; 1 / span 8", "1 / span 12 ; 9 / span 8"]);
+  });
+
+  it("moves a card dragged by its title and saves the layout", async () => {
+    seed([
+      withLayout(surface("a", "a", 1), 0, 0, 6, 4),
+      withLayout(surface("b", "b", 2), 6, 0, 6, 4),
+    ]);
+    const el = await mount();
+
+    drag(await cardPart(el, 0, "header"), 600, 0);
+
+    expect(await placements(el)).toEqual(["7 / span 6 ; 1 / span 4", "7 / span 6 ; 5 / span 4"]);
+    expect(JSON.parse(localStorage.getItem(key) ?? "{}")).toEqual({
+      a: { x: 6, y: 0, w: 6, h: 4 },
+      b: { x: 6, y: 4, w: 6, h: 4 },
+    });
+  });
+
+  it("resizes a card by its corner handle", async () => {
+    seed([
+      withLayout(surface("a", "a", 1), 0, 0, 6, 4),
+      withLayout(surface("b", "b", 2), 6, 0, 6, 4),
+    ]);
+    const el = await mount();
+
+    drag(await cardPart(el, 0, '[aria-label="카드 크기"]'), 200, 52);
+
+    expect(await placements(el)).toEqual(["1 / span 8 ; 1 / span 5", "7 / span 6 ; 6 / span 4"]);
+  });
+
+  it("does not drag from a button in the title", async () => {
+    seed([withLayout(formSurface("a", 1, "waiting"), 0, 0, 6, 4)]);
+    const el = await mount();
+
+    drag(await cardPart(el, 0, "button.cancel"), 600, 0);
+
+    expect(await placements(el)).toEqual(["1 / span 6 ; 1 / span 4"]);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("uses the saved layout over the agent's", async () => {
+    localStorage.setItem(key, JSON.stringify({ a: { x: 3, y: 0, w: 4, h: 5 } }));
+    seed([withLayout(surface("a", "a", 1), 0, 0, 6, 8)]);
+
+    const el = await mount();
+
+    expect(await placements(el)).toEqual(["4 / span 4 ; 1 / span 5"]);
+  });
+
+  it("keeps a redrawn card without layout where the user put it", async () => {
+    seed([withLayout(surface("a", "a", 1), 0, 0, 6, 4)]);
+    const el = await mount();
+    drag(await cardPart(el, 0, "header"), 300, 0);
+
+    emit(surface("a", "a v2", 2));
+
+    expect(await placements(el)).toEqual(["4 / span 6 ; 1 / span 4"]);
+  });
+
+  it("places a card that arrives during a drag", async () => {
+    seed([withLayout(surface("a", "a", 1), 0, 0, 6, 4)]);
+    const el = await mount();
+    const header = await cardPart(el, 0, "header");
+
+    press(header);
+    move(300, 0);
+    emit(surface("c", "c", 2));
+    await el.updateComplete;
+    move(600, 0);
+    release(600, 0);
+
+    expect(await placements(el)).toEqual(["7 / span 6 ; 1 / span 4", "1 / span 12 ; 5 / span 8"]);
+    expect(Object.keys(JSON.parse(localStorage.getItem(key) ?? "{}"))).toEqual(["a", "c"]);
+  });
+
+  it("puts every card back when the drag is cancelled", async () => {
+    seed([
+      withLayout(surface("a", "a", 1), 0, 0, 6, 4),
+      withLayout(surface("b", "b", 2), 6, 0, 6, 4),
+    ]);
+    const el = await mount();
+
+    press(await cardPart(el, 0, "header"));
+    move(600, 0);
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 }));
+
+    expect(await placements(el)).toEqual(["1 / span 6 ; 1 / span 4", "7 / span 6 ; 1 / span 4"]);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("saves nothing when a card is pressed and released in place", async () => {
+    seed([withLayout(surface("a", "a", 1), 0, 0, 6, 4)]);
+    const el = await mount();
+
+    drag(await cardPart(el, 0, "header"), 20, 10);
+
+    expect(await placements(el)).toEqual(["1 / span 6 ; 1 / span 4"]);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("ignores another pointer during a drag", async () => {
+    seed([withLayout(surface("a", "a", 1), 0, 0, 6, 4)]);
+    const el = await mount();
+
+    press(await cardPart(el, 0, "header"));
+    move(600, 0, 2);
+    release(600, 0, 2);
+    release(300, 0);
+
+    expect(await placements(el)).toEqual(["4 / span 6 ; 1 / span 4"]);
+  });
+
+  it("stops a drag when the canvas is removed", async () => {
+    seed([withLayout(surface("a", "a", 1), 0, 0, 6, 4)]);
+    const el = await mount();
+
+    press(await cardPart(el, 0, "header"));
+    el.remove();
+    move(600, 0);
+    release(600, 0);
+
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+});
+
+function press(part: Element) {
+  part.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      composed: true,
+      button: 0,
+      pointerId: 1,
+      clientX: 0,
+      clientY: 0,
+    }),
+  );
+}
+
+function move(x: number, y: number, pointerId = 1) {
+  window.dispatchEvent(new PointerEvent("pointermove", { pointerId, clientX: x, clientY: y }));
+}
+
+function release(x: number, y: number, pointerId = 1) {
+  window.dispatchEvent(new PointerEvent("pointerup", { pointerId, clientX: x, clientY: y }));
+}

@@ -201,6 +201,30 @@ describe("metamong-app", () => {
     expect(fake.closed).toEqual(["a"]);
   });
 
+  it("forgets the canvas layout of a closed session", async () => {
+    localStorage.setItem("metamong.canvasLayout.a", '{"c":{"x":0,"y":0,"w":6,"h":4}}');
+    localStorage.setItem("metamong.canvasLayout.b", '{"c":{"x":0,"y":0,"w":6,"h":4}}');
+    fake.list = () => Promise.resolve([info("a"), info("b")]);
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 닫기").click();
+
+    await vi.waitFor(() => expect(localStorage.getItem("metamong.canvasLayout.a")).toBeNull());
+    expect(localStorage.getItem("metamong.canvasLayout.b")).not.toBeNull();
+  });
+
+  it("keeps the canvas layout when closing fails", async () => {
+    localStorage.setItem("metamong.canvasLayout.a", '{"c":{"x":0,"y":0,"w":6,"h":4}}');
+    fake.list = () => Promise.resolve([info("a")]);
+    fake.close = () => Promise.reject(new Error("close timed out"));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 닫기").click();
+
+    await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
+    expect(localStorage.getItem("metamong.canvasLayout.a")).not.toBeNull();
+  });
+
   it("shows an error dialog when closing fails", async () => {
     fake.list = () => Promise.resolve([info("a")]);
     fake.close = () => Promise.reject(new Error("close timed out"));

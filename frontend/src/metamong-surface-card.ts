@@ -10,17 +10,30 @@ const ENDED_LABEL: Record<InputEnd, string> = {
   timeout: "시간 초과",
 };
 
+/** What a press on a card starts: moving it by the title or resizing it by the corner. */
+export type GrabMode = "move" | "resize";
+
+/** Detail of the card-grab event: the mode, the pointer and its position in px. */
+export interface CardGrab {
+  mode: GrabMode;
+  pointerId: number;
+  x: number;
+  y: number;
+}
+
 /**
  * One canvas card. Renders the payload by kind. A request_input form takes
  * input only while its input state is waiting (spec §5.2): a button action
  * sends form:submit, the cancel button sends form:cancel, and an ended form
  * is read-only with its result shown. A form:rejected for the form being
- * sent unlocks it again.
+ * sent unlocks it again. A press on the title (not its buttons) or on the
+ * corner handle raises card-grab so the canvas can move or resize the card.
  */
 export class MetamongSurfaceCard extends LitElement {
   static override properties = {
     sessionId: { attribute: false },
     surface: { attribute: false },
+    movable: { attribute: false },
     sending: { state: true },
     sendError: { state: true },
   };
@@ -28,6 +41,8 @@ export class MetamongSurfaceCard extends LitElement {
   /** The session that owns the surface; form events carry it. */
   declare sessionId: string;
   declare surface: Surface;
+  /** The card can be dragged and resized on the canvas grid (spec §4.9). */
+  declare movable: boolean;
   /** A submit or cancel of the current revision is on its way. */
   declare sending: boolean;
   declare sendError: string;
@@ -35,7 +50,12 @@ export class MetamongSurfaceCard extends LitElement {
 
   static override styles = css`
     :host {
-      display: block;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
       border: 1px solid var(--mm-border);
       border-radius: var(--mm-radius);
       padding: 14px 16px;
@@ -46,6 +66,27 @@ export class MetamongSurfaceCard extends LitElement {
       align-items: center;
       gap: 8px;
       margin: 0 0 8px;
+    }
+    :host([movable]) header {
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    /* The box size comes from the grid; content larger than it scrolls. */
+    .body {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+    .resize {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 14px;
+      height: 14px;
+      cursor: nwse-resize;
+      touch-action: none;
+      background: linear-gradient(135deg, transparent 50%, var(--mm-border) 50%);
     }
     h2 {
       margin: 0;
@@ -66,6 +107,7 @@ export class MetamongSurfaceCard extends LitElement {
   constructor() {
     super();
     this.sessionId = "";
+    this.movable = true;
     this.sending = false;
     this.sendError = "";
   }
@@ -87,6 +129,10 @@ export class MetamongSurfaceCard extends LitElement {
     super.disconnectedCallback();
   }
 
+  protected override updated() {
+    this.toggleAttribute("movable", this.movable);
+  }
+
   protected override willUpdate(changed: PropertyValues<this>) {
     // A new revision is a new request; the old one's send state does not apply.
     const old = changed.get("surface");
@@ -98,12 +144,24 @@ export class MetamongSurfaceCard extends LitElement {
 
   override render() {
     return html`
-      <header>
+      <header @pointerdown=${this.onGrabTitle}>
         <h2>${this.surface.title || this.surface.id}</h2>
         ${this.renderInputControls()}
       </header>
-      ${this.renderBody()}
-      ${this.sendError ? html`<p class="error" role="alert">${this.sendError}</p>` : null}
+      <div class="body">
+        ${this.renderBody()}
+        ${this.sendError ? html`<p class="error" role="alert">${this.sendError}</p>` : null}
+      </div>
+      ${
+        this.movable
+          ? html`<div
+              class="resize"
+              aria-label="카드 크기"
+              title="카드 크기"
+              @pointerdown=${this.onGrabCorner}
+            ></div>`
+          : null
+      }
     `;
   }
 
@@ -134,6 +192,29 @@ export class MetamongSurfaceCard extends LitElement {
   private isLocked(): boolean {
     const input = this.surface.input;
     return input !== undefined && (input !== "waiting" || this.sending);
+  }
+
+  private onGrabTitle = (e: PointerEvent) => {
+    // A press on a title button is a click, not a drag.
+    const onButton = e.composedPath().some((t) => t instanceof HTMLButtonElement);
+    if (!onButton) this.grab(e, "move");
+  };
+
+  private onGrabCorner = (e: PointerEvent) => {
+    this.grab(e, "resize");
+  };
+
+  /** Asks the canvas to start moving or resizing this card. */
+  private grab(e: PointerEvent, mode: GrabMode) {
+    if (!this.movable || e.button !== 0) return;
+    e.preventDefault();
+    this.dispatchEvent(
+      new CustomEvent<CardGrab>("card-grab", {
+        detail: { mode, pointerId: e.pointerId, x: e.clientX, y: e.clientY },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private onAction = (e: CustomEvent<SurfaceAction>) => {

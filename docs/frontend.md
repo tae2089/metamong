@@ -50,13 +50,17 @@ frontend/src/
 ## 2. 캔버스 데이터 흐름
 
 - 시작할 때 `canvas.Service.Surfaces(sessionId)`를 호출해 그 세션의 기존 surface를 그린다. 페이지를 새로 고쳐도 캔버스가 복원된다.
-- 이후에는 `surface:changed` 이벤트를 받는다. 이벤트 데이터는 `surface.Surface` JSON(`id`, `kind`, `title`, `payload`, `revision`)이다.
+- 이후에는 `surface:changed` 이벤트를 받는다. 이벤트 데이터는 `surface.Surface` JSON(`id`, `kind`, `title`, `payload`, `revision`, `layout`)이다.
 - 같은 `id`는 기존 카드를 갱신하고, 새 `id`는 끝에 카드를 추가한다. Go `Store`의 순서 규칙과 같다.
 - `revision`은 `Store`가 쓰기마다 올리는 번호다. 동시 렌더의 이벤트와 초기 목록은 순서가 뒤바뀔 수 있다. 그래서 카드는 `revision`이 더 클 때만 바꾼다.
 - 초기 목록 로드가 실패하면 빈 상태가 아니라 오류 문구를 보인다. 이벤트는 계속 받는다.
 - 이벤트 이름 문자열은 Go 상수 `canvas.EventSurfaceChanged`와 같아야 한다.
 - 나머지 앱 이벤트(`terminal:output`, `agent:status`, `input:closed`, `form:submit`, `form:cancel`, `form:rejected`)의 이름과 payload는 spec §4.5가 기준이다. Go 상수는 `internal/desktop`의 `Event*`다.
 - 초기 로드와 이벤트가 겹쳐도 결과가 같아야 한다. 같은 surface를 두 번 적용해도 카드가 하나다.
+- 카드 배치(spec §4.9)는 `canvas-layout.ts`의 순수 함수가 정한다. 캔버스는 surface 목록이 바뀔 때마다 `arrange`로 모든 카드의 칸을 다시 정하고, 카드에 `grid-column` · `grid-row`로 건다. 카드의 DOM 순서는 surface 순서 그대로다.
+- 끌기는 카드가 시작하고 캔버스가 처리한다. 카드는 제목 줄(버튼 제외)이나 크기 손잡이에서 누르면 `card-grab`(`{mode, pointerId, x, y}`)을 올린다. 캔버스는 누른 순간의 배치를 기억하고, 끄는 동안 `window`의 `pointermove`로 그 배치에서 몇 칸 움직였는지 계산한다. 끄는 카드는 고정하고 나머지를 다시 쌓는다. `pointerup`이면 빈 행을 없애고, 배치가 바뀌었으면 `localStorage`(`metamong.canvasLayout.<session_id>`)에 저장한다. `pointercancel`이면 누르기 전 배치로 되돌린다. 누른 포인터가 아닌 포인터의 이벤트는 무시한다. 끄는 동안 surface가 바뀌면 누른 순간의 배치에 `arrange`를 다시 적용해, 새 카드도 칸을 받고 끄던 미리보기는 그대로 둔다. 연결이 끊기면 `window` 리스너를 뗀다.
+- 캔버스 너비는 `ResizeObserver`로 본다. 600px보다 좁으면 카드에 `order`로 배치 순서를 주고 한 줄씩 쌓으며, 카드에 끌기와 손잡이를 끈다.
+- 세션 닫기(`Close`)가 성공하면 앱이 그 세션의 저장 배치를 지운다.
 
 ## 3. A2UI
 

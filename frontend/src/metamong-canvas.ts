@@ -1,6 +1,18 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { styleMap } from "lit/directives/style-map.js";
+import {
+  COLUMNS,
+  arrange,
+  compact,
+  moveBox,
+  readLayouts,
+  resizeBox,
+  writeLayouts,
+  type Boxes,
+} from "./canvas-layout";
 import "./metamong-surface-card";
+import type { CardGrab, GrabMode } from "./metamong-surface-card";
 import {
   listSurfaces,
   onInputClosed,
@@ -10,6 +22,31 @@ import {
 } from "./wails";
 
 type LoadState = "loading" | "ready" | "error";
+
+/** Grid metrics in px; they match the styles below (spec §4.9). */
+const padding = 16;
+const gap = 12;
+const rowHeight = 40;
+/** Below this canvas width cards stack in one column and cannot be dragged. */
+const narrowWidth = 600;
+
+/** A move or resize in progress. */
+interface Drag {
+  id: string;
+  mode: GrabMode;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  /** Pointer position of the last move. */
+  x: number;
+  y: number;
+  /**
+   * Boxes when the press started; every pointer move starts from them. A
+   * surface change during the drag rearranges them.
+   */
+  start: Boxes;
+  colPitch: number;
+}
 
 /**
  * Keeps the newer of two versions of the same surface. At the same revision
@@ -33,12 +70,22 @@ export class MetamongCanvas extends LitElement {
     sessionId: { attribute: false },
     surfaces: { state: true },
     loadState: { state: true },
+    boxes: { state: true },
+    narrow: { state: true },
   };
 
   /** The session whose surfaces this canvas shows. Set before connecting. */
   declare sessionId: string;
   declare surfaces: Surface[];
   declare loadState: LoadState;
+  /** Box of each card on the grid. */
+  declare boxes: Boxes;
+  /** The canvas is too narrow for the grid (spec §4.9). */
+  declare narrow: boolean;
+  /** Boxes the user set in this session; they win over any other box. */
+  private saved: Boxes = {};
+  private drag?: Drag;
+  private resizeObserver?: ResizeObserver;
   private unsubscribe?: () => void;
   private unsubscribeClosed?: () => void;
   /** The last input:closed per surface id. */
@@ -46,13 +93,19 @@ export class MetamongCanvas extends LitElement {
 
   static override styles = css`
     :host {
-      display: grid;
-      /* An auto column grows to the widest card, which then overflows the
-         canvas; cards stay at the canvas width and scroll inside instead. */
-      grid-template-columns: minmax(0, 1fr);
-      gap: 12px;
+      display: block;
       padding: 16px;
-      align-content: start;
+    }
+    .grid {
+      display: grid;
+      /* minmax(0, 1fr) keeps a column from growing to a wide card, which
+         would then overflow the canvas; content scrolls inside the card. */
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-auto-rows: 40px;
+      gap: 12px;
+    }
+    p {
+      margin: 0 0 12px;
     }
     .empty {
       color: var(--mm-muted);
@@ -67,6 +120,8 @@ export class MetamongCanvas extends LitElement {
     this.sessionId = "";
     this.surfaces = [];
     this.loadState = "loading";
+    this.boxes = {};
+    this.narrow = false;
   }
 
   override connectedCallback() {
@@ -78,15 +133,100 @@ export class MetamongCanvas extends LitElement {
     this.unsubscribeClosed = onInputClosed((sessionId, c) => {
       if (sessionId === this.sessionId) this.close(c);
     });
+    this.saved = readLayouts(this.sessionId);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.narrow = this.getBoundingClientRect().width < narrowWidth;
+      });
+      this.resizeObserver.observe(this);
+    }
     void this.load();
   }
 
   override disconnectedCallback() {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = undefined;
+    this.endDrag();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.unsubscribeClosed?.();
     this.unsubscribeClosed = undefined;
     super.disconnectedCallback();
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>) {
+    if (!changed.has("surfaces")) return;
+    const d = this.drag;
+    if (d === undefined) {
+      this.boxes = arrange(this.surfaces, this.saved, this.boxes);
+      return;
+    }
+    // Keep the drag preview and give a card that arrived its box.
+    d.start = arrange(this.surfaces, this.saved, d.start);
+    this.boxes = this.dragged(d);
+  }
+
+  private onGrab(e: CustomEvent<CardGrab>, id: string) {
+    if (this.narrow || this.drag !== undefined || !(id in this.boxes)) return;
+    const inner = this.getBoundingClientRect().width - 2 * padding;
+    const colPitch = (inner - (COLUMNS - 1) * gap) / COLUMNS + gap;
+    if (!(colPitch > gap)) return;
+    const { mode, pointerId, x, y } = e.detail;
+    this.drag = { id, mode, pointerId, startX: x, startY: y, x, y, start: this.boxes, colPitch };
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerCancel);
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    const d = this.ours(e);
+    if (d === undefined) return;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    this.boxes = this.dragged(d);
+  };
+
+  /** Drops the card, settles the grid and saves it if anything moved. */
+  private onPointerUp = (e: PointerEvent) => {
+    const d = this.ours(e);
+    if (d === undefined) return;
+    this.endDrag();
+    d.x = e.clientX;
+    d.y = e.clientY;
+    const boxes = compact(this.dragged(d));
+    this.boxes = boxes;
+    if (JSON.stringify(boxes) === JSON.stringify(compact(d.start))) return;
+    this.saved = boxes;
+    writeLayouts(this.sessionId, boxes);
+  };
+
+  private onPointerCancel = (e: PointerEvent) => {
+    const d = this.ours(e);
+    if (d === undefined) return;
+    this.endDrag();
+    this.boxes = d.start;
+  };
+
+  /** The boxes with the dragged card moved or resized by whole grid cells. */
+  private dragged(d: Drag): Boxes {
+    const dx = Math.round((d.x - d.startX) / d.colPitch);
+    const dy = Math.round((d.y - d.startY) / (rowHeight + gap));
+    const b = d.start[d.id];
+    return d.mode === "move"
+      ? moveBox(d.start, d.id, b.x + dx, b.y + dy)
+      : resizeBox(d.start, d.id, b.w + dx, b.h + dy);
+  }
+
+  /** The drag in progress if e comes from the pointer that started it. */
+  private ours(e: PointerEvent): Drag | undefined {
+    return this.drag?.pointerId === e.pointerId ? this.drag : undefined;
+  }
+
+  private endDrag() {
+    this.drag = undefined;
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("pointercancel", this.onPointerCancel);
   }
 
   private async load() {
@@ -137,18 +277,40 @@ export class MetamongCanvas extends LitElement {
   }
 
   override render() {
+    // In a narrow canvas cards stack in box order; the DOM order stays.
+    const order = Object.keys(this.boxes).sort(
+      (a, b) => this.boxes[a].y - this.boxes[b].y || this.boxes[a].x - this.boxes[b].x,
+    );
     return html`
       ${this.renderStatus()}
-      ${repeat(
-        this.surfaces,
-        (s) => s.id,
-        (s) =>
-          html`<metamong-surface-card
-            .sessionId=${this.sessionId}
-            .surface=${s}
-          ></metamong-surface-card>`,
-      )}
+      <div class="grid">
+        ${repeat(
+          this.surfaces,
+          (s) => s.id,
+          (s) =>
+            html`<metamong-surface-card
+              style=${styleMap(this.placement(s.id, order))}
+              .sessionId=${this.sessionId}
+              .surface=${s}
+              .movable=${!this.narrow}
+              @card-grab=${(e: CustomEvent<CardGrab>) => this.onGrab(e, s.id)}
+            ></metamong-surface-card>`,
+        )}
+      </div>
     `;
+  }
+
+  private placement(id: string, order: string[]): Record<string, string> {
+    const b = this.boxes[id];
+    if (b === undefined) return {};
+    if (this.narrow) {
+      return {
+        "grid-column": "1 / -1",
+        "grid-row": `span ${b.h}`,
+        order: String(order.indexOf(id)),
+      };
+    }
+    return { "grid-column": `${b.x + 1} / span ${b.w}`, "grid-row": `${b.y + 1} / span ${b.h}` };
   }
 
   private renderStatus() {

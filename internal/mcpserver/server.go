@@ -104,7 +104,7 @@ kind "a2ui": payload is the full A2UI v1.0 message list for the surface:
 - Component ids are identifiers only (letters, digits, underscore). Hyphens such as "submit-label" are rejected.
 - If any message fails validation, none of the list is applied.
 
-layout (optional) places the card on the 12-column grid: {"x": column 0-11, "y": row 0-1000, "w": columns 2-12, "h": rows of 40px 2-40}, with x + w at most 12. Example: two charts side by side are {"x":0,"y":0,"w":6,"h":8} and {"x":6,"y":0,"w":6,"h":8}. Calling again without layout keeps the last layout.
+layout (optional) places the card on the 12-column grid: {"x": column 0-11, "y": row 0-1000, "w": columns 2-12, "h": rows of 40px 2-40}, with x + w at most 12. Example: two charts side by side are {"x":0,"y":0,"w":6,"h":8} and {"x":6,"y":0,"w":6,"h":8}. Overlapping cards are pushed down. Without layout a new card goes full width at the bottom, and a redrawn card stays where it is. A layout the user set by dragging wins over yours.
 
 Calling again with the same surface_id replaces that card. For A2UI the old surface is deleted and recreated, so form values typed so far are lost.`
 
@@ -113,7 +113,7 @@ type renderUIInput struct {
 	Kind      string       `json:"kind" jsonschema:"payload format: a2ui or vega-lite"`
 	Title     string       `json:"title,omitempty" jsonschema:"card title shown as plain text"`
 	Payload   any          `json:"payload" jsonschema:"A2UI v1.0 message list (kind a2ui) or Vega-Lite spec object (kind vega-lite)"`
-	Layout    *layoutInput `json:"layout,omitempty" jsonschema:"card position on the 12-column canvas grid; omit to keep the card where it is"`
+	Layout    *layoutInput `json:"layout,omitempty" jsonschema:"card position on the 12-column canvas grid; omit to keep an existing card where it is (a new card goes full width at the bottom)"`
 }
 
 // layoutInput is the render_ui layout argument. Its fields have no

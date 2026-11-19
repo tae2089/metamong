@@ -1,5 +1,6 @@
 import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { clearLayouts } from "./canvas-layout";
 import { isAppClosing } from "./errors";
 import "./metamong-notices";
 import "./metamong-session";
@@ -428,6 +429,7 @@ export class MetamongApp extends LitElement {
     e.stopPropagation();
     try {
       await closeSession(sessionId);
+      clearLayouts(sessionId);
     } catch (err) {
       if (isAppClosing(err)) return;
       await showError("세션을 닫을 수 없습니다", message(err));
