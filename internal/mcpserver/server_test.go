@@ -355,3 +355,14 @@ func jsonEqual(t *testing.T, got json.RawMessage, want string) bool {
 	bb, _ := json.Marshal(b)
 	return bytes.Equal(ab, bb)
 }
+
+func TestHandler_Initialize_InstructsAgentAboutCanvas(t *testing.T) {
+	cs := connect(t, newServer(t, &fakeRenderer{}))
+
+	got := cs.InitializeResult().Instructions
+	for _, want := range []string{"Metamong", "canvas", "render_ui", "request_input", "vega-lite", "a2ui"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Instructions missing %q; the agent learns it runs in Metamong from them\ngot: %q", want, got)
+		}
+	}
+}

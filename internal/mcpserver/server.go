@@ -54,7 +54,10 @@ func NewHandler(token string, r Renderer, inputs *Inputs) (http.Handler, error) 
 	if inputs == nil {
 		return nil, ErrNilInputs
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: "0.1.0"}, nil)
+	srv := mcp.NewServer(
+		&mcp.Implementation{Name: ServerName, Version: "0.1.0"},
+		&mcp.ServerOptions{Instructions: instructions},
+	)
 	mcp.AddTool(srv, &mcp.Tool{Name: "render_ui", Description: renderUIDescription}, renderUI(r))
 	mcp.AddTool(srv, &mcp.Tool{Name: "request_input", Description: requestInputDescription}, requestInput(r, inputs))
 
@@ -79,6 +82,14 @@ func RequireToken(token string, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// instructions go into the agent's system prompt when it connects, so the
+// agent knows from the start that it runs in Metamong (spec §5.0).
+const instructions = `You are running inside Metamong, a desktop app. Next to this terminal the user sees a canvas that you draw on with this server's tools.
+
+- When the user asks for a canvas, screen, UI, chart, graph, table or dashboard, draw it on the canvas with render_ui. Do not write HTML or other files for it, and do not draw it as text in the terminal.
+- Use kind "vega-lite" for charts and kind "a2ui" for other screens.
+- When you need values or a choice from the user, show a form on the canvas with request_input.`
 
 const renderUIDescription = `Draw or update one card (surface) on the Metamong canvas. Returns right after drawing.
 
