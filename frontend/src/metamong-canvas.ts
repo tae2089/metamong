@@ -47,6 +47,9 @@ export class MetamongCanvas extends LitElement {
   static override styles = css`
     :host {
       display: grid;
+      /* An auto column grows to the widest card, which then overflows the
+         canvas; cards stay at the canvas width and scroll inside instead. */
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
       padding: 16px;
       align-content: start;

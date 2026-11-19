@@ -1,10 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+const width = 1280;
 const height = 800;
 /** How far above the window's bottom edge a panel may end. */
 const slack = 10;
 
-test.use({ viewport: { width: 1280, height } });
+test.use({ viewport: { width, height } });
 
 async function bottom(target: Locator): Promise<number> {
   const box = await target.boundingBox();
@@ -56,12 +57,57 @@ async function box(target: Locator) {
   return b;
 }
 
+/** Shows a chart far wider than the window and waits until it is drawn. */
+async function showWideChart(page: Page) {
+  await page.evaluate(() =>
+    window.__metamong.surface("s1", {
+      id: "wide",
+      kind: "vega-lite",
+      title: "wide",
+      payload: {
+        width: 3000,
+        data: { values: [{ a: "x", b: 1 }] },
+        mark: "bar",
+        encoding: { x: { field: "a", type: "nominal" }, y: { field: "b", type: "quantitative" } },
+      },
+      revision: 1,
+    }),
+  );
+  await expect(
+    page.locator("metamong-vega-chart svg, metamong-vega-chart canvas").first(),
+  ).toBeVisible();
+}
+
 test("the agent panel sits to the right of the canvas", async ({ page }) => {
   await open(page, []);
   const canvas = await box(page.locator("metamong-canvas"));
   const panel = await box(page.getByRole("complementary", { name: "에이전트 패널" }));
 
   expect(panel.x).toBeGreaterThanOrEqual(canvas.x + canvas.width);
+});
+
+test("a canvas card wider than the window keeps the agent panel in the window", async ({
+  page,
+}) => {
+  await open(page, []);
+  await showWideChart(page);
+  const panel = page.getByRole("complementary", { name: "에이전트 패널" });
+
+  await expect
+    .poll(async () => (await box(panel)).x + (await box(panel)).width)
+    .toBeLessThanOrEqual(width);
+  expect((await box(panel)).width).toBeGreaterThanOrEqual(280);
+});
+
+test("a canvas card wider than the window stays left of the agent panel", async ({ page }) => {
+  await open(page, []);
+  await showWideChart(page);
+  const card = page.locator("metamong-surface-card");
+  const panel = page.getByRole("complementary", { name: "에이전트 패널" });
+
+  await expect
+    .poll(async () => (await box(card)).x + (await box(card)).width)
+    .toBeLessThanOrEqual(width - (await box(panel)).width);
 });
 
 test("the panel button collapses the agent panel and the canvas takes its room", async ({
