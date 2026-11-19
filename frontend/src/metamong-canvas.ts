@@ -23,7 +23,7 @@ import {
 
 type LoadState = "loading" | "ready" | "error";
 
-/** Grid metrics in px; they match the styles below (spec §4.9). */
+/** Grid metrics in px. The styles below use them, so drag maths and layout agree (spec §4.9). */
 const padding = 16;
 const gap = 12;
 const rowHeight = 40;
@@ -94,15 +94,15 @@ export class MetamongCanvas extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      padding: 16px;
+      padding: ${padding}px;
     }
     .grid {
       display: grid;
       /* minmax(0, 1fr) keeps a column from growing to a wide card, which
          would then overflow the canvas; content scrolls inside the card. */
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-      grid-auto-rows: 40px;
-      gap: 12px;
+      grid-template-columns: repeat(${COLUMNS}, minmax(0, 1fr));
+      grid-auto-rows: ${rowHeight}px;
+      gap: ${gap}px;
     }
     p {
       margin: 0 0 12px;
