@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,6 +23,11 @@ type ComposerCommand struct {
 	Kind        string `json:"kind"`
 	Description string `json:"description,omitempty"`
 }
+
+const (
+	maxCommandScan      = 4096
+	maxComposerCommands = 256
+)
 
 var (
 	commandName   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,79}$`)
@@ -136,7 +142,9 @@ func discoverComposerCommands(dir string) ([]ComposerCommand, error) {
 				return err
 			}
 			visited++
-			if visited > 4096 || len(commands) >= 256 {
+			if visited > maxCommandScan || len(commands) >= maxComposerCommands {
+				// The menu shows a bounded list; a huge folder must not stall it.
+				slog.Debug("composer command scan stopped at its limit", "visited", visited, "commands", len(commands))
 				return fs.SkipAll
 			}
 			if entry.IsDir() && skipCommandFolder(folder, file, entry.Name()) {
@@ -176,13 +184,17 @@ func composerCommand(root *os.Root, folder, file string, entry fs.DirEntry) (Com
 }
 
 func readComposerCommand(root *os.Root, file, name, kind string) (ComposerCommand, bool) {
+	// An unreadable or malformed file only hides that one menu entry, so it
+	// is skipped and logged at Debug instead of failing the whole list.
 	f, err := root.Open(file)
 	if err != nil {
+		slog.Debug("cannot open composer command file", "kind", kind, "name", name, "error", err)
 		return ComposerCommand{}, false
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, 16384))
 	if err != nil {
+		slog.Debug("cannot read composer command file", "kind", kind, "name", name, "error", err)
 		return ComposerCommand{}, false
 	}
 	var meta struct {
@@ -194,6 +206,7 @@ func readComposerCommand(root *os.Root, file, name, kind string) (ComposerComman
 	if rest, ok := bytes.CutPrefix(raw, []byte("---\n")); ok {
 		header, _, found := bytes.Cut(rest, []byte("\n---"))
 		if !found || yaml.Unmarshal(header, &meta) != nil {
+			slog.Debug("skipping composer command with invalid front matter", "kind", kind, "name", name)
 			return ComposerCommand{}, false
 		}
 	}
