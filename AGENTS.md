@@ -57,3 +57,13 @@
   - `lint-on-stop.sh`: 턴이 끝날 때 `wails3 task lint`를 돌린다. 트리가 그대로면 건너뛴다.
   - `session-start.sh`: 필요한 도구와 `node_modules`가 없으면 알린다.
 - 훅이 막으면 우회하지 않는다. 오탐이면 사람에게 이유를 설명한다.
+
+## Codex
+
+Codex CLI도 같은 하네스를 쓴다. 원본은 `.claude/`이고 Codex 쪽은 그것을 가리키기만 한다.
+
+- 훅: `.codex/hooks.json`이 `.codex/hooks/adapt.py`를 거쳐 `.claude/hooks/`의 같은 스크립트를 부른다. 어댑터는 `apply_patch`를 파일별 `Edit`로 바꾸고, Codex가 지원하지 않는 `ask`(예: `git push`)를 `deny`로 바꾼다. push는 사람이 직접 한다.
+- 처음 쓸 때: Codex에서 이 프로젝트를 trust하고 `/hooks`에서 훅을 하나씩 승인한다. 승인 전에는 훅이 돌지 않는다.
+- 리뷰 에이전트: `.codex/agents/*.toml`은 `.claude/agents/*.md`에서 만든다. 에이전트를 고치면 `python3 .claude/scripts/gen-codex-agents.py`를 돌린다. 손으로 고치지 않는다.
+- 스킬: `.agents/skills/self-review`는 `.claude/skills/self-review`의 심볼릭 링크다. `$self-review`로 부른다.
+- `.claude/settings.json`의 `permissions.deny`는 Codex에 대응하는 것이 없다. 비밀값 파일 접근은 `block-env-read.sh` 훅이 막는다.
