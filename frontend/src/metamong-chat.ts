@@ -333,6 +333,9 @@ export class MetamongChat extends LitElement {
   private subagentStatus = "";
   private subagentRequest = 0;
   private subagentTimer?: ReturnType<typeof setTimeout>;
+  /** When the current turn started working, or 0 between turns. */
+  private workingSince = 0;
+  private workingTick?: ReturnType<typeof setInterval>;
   private subagentPanelOpen = false;
   private search = "";
   private searchIndex = 0;
@@ -369,6 +372,7 @@ export class MetamongChat extends LitElement {
   }
 
   override willUpdate(changed: PropertyValues) {
+    if (changed.has("status")) this.trackWorkingTime();
     if (
       this.awaitingQueuedCompletion &&
       this.awaitingQueuedCompletion === this.completedPromptId &&
@@ -602,6 +606,21 @@ export class MetamongChat extends LitElement {
       }
       li.tool summary {
         cursor: pointer;
+      }
+      li.thinking {
+        font-size: 12px;
+        color: var(--mm-muted);
+        padding: 1px 8px;
+        background: transparent;
+      }
+      li.thinking summary {
+        cursor: pointer;
+        font-style: italic;
+      }
+      li.thinking .message-text {
+        margin-top: 4px;
+        padding-left: 12px;
+        border-left: 2px solid var(--mm-border);
       }
       .command-panel {
         padding: 6px 12px;
@@ -852,9 +871,32 @@ export class MetamongChat extends LitElement {
       if (sessionId === this.sessionId) void this.refreshPermissions();
     });
     void this.refreshPermissions();
+    if (this.workingSince) this.startWorkingTick();
+  }
+
+  /**
+   * Starts the turn clock when Claude starts working and stops it when the
+   * turn ends. A wait for the user's answer stays part of the same turn.
+   */
+  private trackWorkingTime() {
+    if (this.status === "working" && !this.workingSince) {
+      this.workingSince = Date.now();
+      this.startWorkingTick();
+    } else if (this.status !== "working" && this.status !== "blocked") {
+      this.workingSince = 0;
+      clearInterval(this.workingTick);
+      this.workingTick = undefined;
+    }
+  }
+
+  private startWorkingTick() {
+    clearInterval(this.workingTick);
+    this.workingTick = setInterval(() => this.requestUpdate(), 1000);
   }
 
   override disconnectedCallback() {
+    clearInterval(this.workingTick);
+    this.workingTick = undefined;
     this.stopSubagentRefresh();
     for (const timer of this.sendTimers.values()) clearTimeout(timer);
     this.sendTimers.clear();
@@ -1780,7 +1822,11 @@ export class MetamongChat extends LitElement {
           this.status === "working" || this.status === "blocked"
             ? html`<div class="blocked">
                 <span role="status"
-                  >${this.status === "working" ? workingLabel : msg("Waiting for your answer")}</span
+                  >${
+                    this.status === "working"
+                      ? `${workingLabel} · ${elapsedText(Date.now() - this.workingSince)}`
+                      : msg("Waiting for your answer")
+                  }</span
                 >
                 <button
                   type="button"
@@ -2260,6 +2306,13 @@ export class MetamongChat extends LitElement {
   private renderMessage(m: ChatMessage, mainConversation = false) {
     if (m.kind === "compact")
       return html`<li data-message class="activity">${msg("Conversation summarized")}</li>`;
+    if (m.kind === "thinking")
+      return html`<li data-message class="thinking">
+        <details>
+          <summary>${msg("Thinking")}</summary>
+          <div class="message-text">${m.text}</div>
+        </details>
+      </li>`;
     if (m.kind === "context")
       return html`<li data-message class="context">
         <strong>${msg("Context usage")}</strong>
@@ -2536,6 +2589,14 @@ function renderEditText(edit: EditPreview) {
     <pre><code>${edit.before}</code></pre>
     <div>${msg("After")}</div>
     <pre><code>${edit.after}</code></pre>`;
+}
+
+/** Elapsed time as "12s" or "1m 05s". */
+function elapsedText(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return msg(str`${seconds}s`);
+  const rest = String(seconds % 60).padStart(2, "0");
+  return msg(str`${Math.floor(seconds / 60)}m ${rest}s`);
 }
 
 function turnEdits(messages: ChatMessage[]) {

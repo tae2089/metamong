@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/doodlincorp/metamong/internal/transcript"
 )
@@ -234,7 +235,7 @@ func TestFollower_Run_SkipsLinesThatAreNotChatMessages(t *testing.T) {
 		userText(t, "c1", "<command-name>/clear</command-name>"),
 		userText(t, "c2", "<local-command-stdout>ok</local-command-stdout>"),
 		jsonLine(t, map[string]any{"type": "user", "message": map[string]any{"content": "no uuid"}}),
-		assistant(t, "th", map[string]any{"type": "thinking", "thinking": "secret"}),
+		assistant(t, "th", map[string]any{"type": "thinking", "thinking": "", "signature": "sig"}),
 		toolResult(t, "r0", "unknown", false),
 		toolResult(t, "r9", "outside the window", true),
 		userText(t, "u1", "kept"),
@@ -243,6 +244,43 @@ func TestFollower_Run_SkipsLinesThatAreNotChatMessages(t *testing.T) {
 	fl.f.SetPath(path)
 
 	wantBatch(t, fl.next(t), true, view{Role: "user", Kind: "text", Text: "kept"})
+}
+
+func TestFollower_Run_ReadsThinkingText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.jsonl")
+	writeFile(t, path, assistant(t, "a1",
+		map[string]any{"type": "thinking", "thinking": "", "signature": "sig"},
+		map[string]any{"type": "thinking", "thinking": "  \n", "signature": "sig"},
+		map[string]any{"type": "thinking", "thinking": "check the tests first", "signature": "sig"},
+		map[string]any{"type": "redacted_thinking", "data": "opaque"},
+		textBlock("done"),
+	))
+	fl := startFollower(t)
+	fl.f.SetPath(path)
+
+	wantBatch(t, fl.next(t), true,
+		view{Role: "assistant", Kind: "thinking", Text: "check the tests first"},
+		view{Role: "assistant", Kind: "text", Text: "done"},
+	)
+}
+
+func TestFollower_Run_ShortensLongThinking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.jsonl")
+	writeFile(t, path, assistant(t, "a1",
+		map[string]any{"type": "thinking", "thinking": strings.Repeat("가", 10000), "signature": "sig"},
+	))
+	fl := startFollower(t)
+	fl.f.SetPath(path)
+
+	b := fl.next(t)
+	if len(b.Messages) != 1 {
+		t.Fatalf("messages = %d, want 1", len(b.Messages))
+	}
+	got := b.Messages[0].Text
+	if len(got) > 16<<10 || !strings.HasSuffix(got, "…") || !utf8.ValidString(got) {
+		t.Errorf("thinking text: %d bytes, ends %q, valid UTF-8 %v; want at most 16 KiB ending with …",
+			len(got), got[len(got)-3:], utf8.ValidString(got))
+	}
 }
 
 func TestFollower_Run_ReadsUserTextBlocks(t *testing.T) {

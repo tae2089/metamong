@@ -146,7 +146,7 @@ export interface ChatMessage {
   changed_paths?: string[];
   id: string;
   role: "user" | "assistant" | "system";
-  kind: "text" | "tool" | "compact" | "context";
+  kind: "text" | "tool" | "compact" | "context" | "thinking";
   text: string;
   tool_name: string;
   completed?: boolean;

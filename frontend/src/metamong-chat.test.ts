@@ -514,6 +514,53 @@ describe("metamong-chat", () => {
     expect(line).toBe(line.trim());
   });
 
+  it("shows Claude's thinking folded, apart from the answer", async () => {
+    const el = await mount();
+    emit([
+      { ...text("t1", "assistant", "check the tests first"), kind: "thinking" },
+      text("a1", "assistant", "done"),
+    ]);
+    await el.updateComplete;
+
+    const thinking = el.shadowRoot?.querySelector<HTMLDetailsElement>("li.thinking details");
+    expect(thinking?.open).toBe(false);
+    expect(thinking?.querySelector("summary")?.textContent?.trim()).toBe("생각");
+    expect(thinking?.textContent).toContain("check the tests first");
+    expect(el.shadowRoot?.querySelectorAll(".answer-actions")).toHaveLength(1);
+  });
+
+  it("shows how long Claude has been working and restarts for the next turn", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const el = await mount("idle");
+      const status = () =>
+        el.shadowRoot?.querySelector(".blocked [role=status]")?.textContent?.trim();
+
+      el.status = "working";
+      await el.updateComplete;
+      expect(status()).toBe("Claude 작업 중 · 0초");
+
+      vi.advanceTimersByTime(65_000);
+      await el.updateComplete;
+      expect(status()).toBe("Claude 작업 중 · 1분 05초");
+
+      el.status = "blocked";
+      await el.updateComplete;
+      el.status = "working";
+      vi.advanceTimersByTime(1_000);
+      await el.updateComplete;
+      expect(status()).toBe("Claude 작업 중 · 1분 06초");
+
+      el.status = "done";
+      await el.updateComplete;
+      el.status = "working";
+      await el.updateComplete;
+      expect(status()).toBe("Claude 작업 중 · 0초");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("draws message text as text, not HTML", async () => {
     const el = await mount();
 

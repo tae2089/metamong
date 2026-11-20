@@ -1674,6 +1674,18 @@
   <source>The session has ended, so <x id="0" equiv-text="${names}"/> cannot be attached.</source>
         <target>세션이 끝나 <x id="0" equiv-text="${names}"/> 파일을 첨부할 수 없습니다.</target>
 </trans-unit>
+<trans-unit id="scc2f862c1d285c7d">
+  <source>Thinking</source>
+        <target>생각</target>
+</trans-unit>
+<trans-unit id="s087d3d07b52adbf6">
+  <source><x id="0" equiv-text="${seconds}"/>s</source>
+        <target><x id="0" equiv-text="${seconds}"/>초</target>
+</trans-unit>
+<trans-unit id="sf1778bd174a7d7bf">
+  <source><x id="0" equiv-text="${Math.floor(seconds / 60)}"/>m <x id="1" equiv-text="${rest}"/>s</source>
+        <target><x id="0" equiv-text="${Math.floor(seconds / 60)}"/>분 <x id="1" equiv-text="${rest}"/>초</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

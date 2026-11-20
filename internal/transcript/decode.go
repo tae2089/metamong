@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Message roles and kinds (spec §4.6).
@@ -17,7 +18,11 @@ const (
 	KindTool      = "tool"
 	KindCompact   = "compact"
 	KindContext   = "context"
+	KindThinking  = "thinking"
 )
+
+// maxThinkingBytes bounds the thinking text sent to the conversation view.
+const maxThinkingBytes = 16 << 10
 
 // contextUsageHeading starts the Markdown table Claude records after /context.
 const contextUsageHeading = "## Context Usage\n"
@@ -65,6 +70,7 @@ type entry struct {
 type block struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	ToolUseID string          `json:"tool_use_id"`
@@ -171,6 +177,8 @@ func (d *decoder) block(role, id string, b block, contextTokens int) (Message, b
 	switch {
 	case b.Type == "text" && (role == RoleAssistant || !isCommand(b.Text)):
 		return Message{ID: id, Role: role, Kind: KindText, Text: b.Text}, true
+	case b.Type == "thinking" && role == RoleAssistant && strings.TrimSpace(b.Thinking) != "":
+		return Message{ID: id, Role: role, Kind: KindThinking, Text: shorten(b.Thinking, maxThinkingBytes)}, true
 	case b.Type == "tool_use" && role == RoleAssistant:
 		return d.startTool(id, b, contextTokens), true
 	case b.Type == "tool_result" && role == RoleUser:
@@ -189,6 +197,20 @@ func (d *decoder) block(role, id string, b block, contextTokens int) (Message, b
 	default:
 		return Message{}, false
 	}
+}
+
+// shorten cuts s to at most limit bytes on a rune boundary and marks the cut
+// with an ellipsis.
+func shorten(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	const mark = "…"
+	cut := limit - len(mark)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + mark
 }
 
 func (d *decoder) startTool(id string, b block, contextTokens int) Message {
