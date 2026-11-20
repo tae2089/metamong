@@ -6,8 +6,11 @@
 
 ```
 frontend/src/
-  main.ts                     # mounts <metamong-app>
-  metamong-app.ts             # session sidebar, "새 세션" button, reopen, notices, sidebar and panel toggles, session:changed
+  main.ts                     # picks the UI language, then mounts <metamong-app>
+  i18n.ts                     # locale choice and @lit/localize setup (spec §4.14)
+  errors.ts                   # binding error checks and texts by cause code
+  generated/                  # lit-localize build output, do not edit
+  metamong-app.ts             # session sidebar, "New session" button, reopen, notices, sidebar and panel toggles, session:changed
   metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), reopen button (asks the app with a `reopen` event)
   metamong-notices.ts         # title bar bell, notice list and top-right toasts
   notices.ts                  # notice rules and their localStorage copy
@@ -123,3 +126,17 @@ frontend/src/
   - 앱 · 세션 테스트는 `metamong-terminal`을 `vi.mock`으로 빈 모듈로 바꾼다. xterm.js는 happy-dom에서 믿을 수 없다.
 - happy-dom은 canvas · SVG 레이아웃을 완전히 지원하지 않는다. 그래서 vega-embed 실제 그리기와 xterm.js 화면은 Playwright E2E에서 확인한다 ([`verification.md`](verification.md)).
 - lint: `wails3 task lint:fe` (ESLint flat config + `eslint-plugin-lit` + Prettier 검사).
+
+## 8. 화면 언어 (spec §4.14)
+
+- 원문은 영어, 번역은 한국어다. `@lit/localize` runtime 모드를 쓴다. 설정은 `frontend/lit-localize.json`이다.
+- `main.ts`는 `navigator.languages`로 언어를 고르고(`i18n.ts`의 `preferredLocale`) `setLocale`을 기다린 뒤 `metamong-app`을 불러온다. 실행 중에는 언어를 바꾸지 않는다.
+- 화면에 보이는 문구(본문, `aria-label`, `title`, `placeholder`, 대화상자 제목, 에러 문구)는 모두 `msg("English")`로 쓴다. 값을 넣으면 ``msg(str`... ${x} ...`)``다. 한국어 문자열을 소스에 직접 쓰지 않는다.
+- `msg()`는 렌더 · 사용 시점에 부른다. `html` 템플릿 안에서는 문자열 부분만 감싼다. ``msg(html`...`)``는 쓰지 않는다.
+- 바인딩 에러는 `error.message`를 보이지 않는다. `errors.ts`의 `errorText(err, fallback)`로 `cause.code`에 맞는 문구를 고른다 ([`errors.md`](errors.md) §3).
+- 문구를 추가 · 수정하면:
+  1. `npm run i18n:extract` -- `xliff/ko.xlf`에 새 문구를 넣는다.
+  2. `xliff/ko.xlf`의 새 `<trans-unit>`에 `<target>` 한국어를 채운다.
+  3. `npm run i18n:build` -- `src/generated/`를 다시 만든다. 손으로 고치지 않는다.
+- `src/generated/`와 `xliff/`는 커밋한다. lint · Prettier는 이 둘을 건너뛴다.
+- 테스트 언어: Vitest는 `src/test-setup.ts`에서 `ko`로, Playwright는 `locale: "ko-KR"`로 돈다. 그래서 기존 테스트는 한국어 문구를 검사한다. 영어 화면은 E2E 하나가 따로 확인한다.

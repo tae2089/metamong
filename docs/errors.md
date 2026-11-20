@@ -27,7 +27,11 @@
 
 - 경계(MCP 도구 핸들러, Wails 서비스, 세션 제어)에서만 `errors.Is` / `errors.As`로 판별한다.
 - 문자열 비교(`err.Error() == ...`, `strings.Contains`)로 판별하지 않는다.
-- 프론트엔드가 종류를 알아야 하는 Wails 서비스 에러는 서비스의 `MarshalError`로 `{"code": ...}`를 붙인다. 프론트엔드는 거부된 Promise의 `cause.code`로 판별하고 메시지 문자열을 보지 않는다. 지금 코드는 `closed`(`desktop.ErrClosed`, spec §4.7) 하나다.
+- 사용자에게 보이는 Wails 서비스 에러는 코드를 붙인다. 서비스의 `MarshalError`(`desktop.MarshalError`)가 거부된 Promise의 `cause`를 `{"code": ...}`로 만든다. 프론트엔드는 `cause.code`로 판별하고 메시지 문자열을 보지 않는다 (spec §4.14).
+  - 패키지 sentinel 에러는 `desktop.errorCodes` 표에서 코드를 정한다. 예: `closed`(`desktop.ErrClosed`, spec §4.7), `unknown_session`, `agent_not_found`.
+  - sentinel이 필요 없는 사용자 에러는 `uierr.New(code, englishMessage)`로 만든다. 문구에 넣을 값은 `.With(key, value)`로 붙인다. 값은 `cause`의 같은 이름 필드로 간다. 예: `api_http_status`의 `status`.
+  - sentinel과 코드를 함께 남길 때는 `fmt.Errorf("%w: %w", uierr.New(...), err)`로 감싼다.
+  - Go 메시지는 영어로 쓴다. 로그와 디버깅용이다. 화면 문구는 프론트엔드 `errors.ts`의 `errorText`가 코드로 고른다. 코드를 추가하면 `errorText`에도 문구를 넣는다. 모르는 코드나 코드 없는 바인딩 에러는 호출자가 준 대체 문구를 보인다.
 - 테스트는 `errors.Is(err, ErrX)`로 종류를 검사한다. 메시지 전체를 비교하지 않는다.
 
 ## 4. 에러를 삼키지 않는다

@@ -12,6 +12,7 @@
 | `internal/mcpserver` | MCP Streamable HTTP 서버. 토큰 middleware, 본문 크기 제한, `render_ui` · `request_input` 도구, 대기 중 입력 요청(`Inputs`) | 있음 |
 | `internal/session` | 세션 수명. PTY, Claude Code 자식 프로세스(항상 대화형, spec D15), 토큰, MCP 서버 시작 · 종료, 임시 MCP 설정 · hook 설정 파일, 터미널 출력 묶음, hook으로 받는 agent 상태(spec §4.4) | 있음 |
 | `internal/transcript` | transcript 파일 따라 읽기(`Follower`)와 대화 메시지로 바꾸기(spec §4.6). 다른 내부 패키지를 import하지 않는다 | 있음 |
+| `internal/uierr` | 사용자에게 보이는 바인딩 에러의 코드와 값(`Error`, `Cause`). 프론트엔드가 코드로 화면 언어 문구를 고른다(spec §4.14). 다른 내부 패키지를 import하지 않는다 | 있음 |
 | `internal/workdir` | Agent 작업 폴더 `~/.metamong` 준비와 검사(spec §4.2). 다른 내부 패키지를 import하지 않는다 | 있음 |
 | `internal/sessionstore` | 세션 저장 파일의 읽기 · 쓰기 · 지우기와 폴더 검사(spec §4.8). `surface`만 import한다 | 있음 |
 | `internal/desktop` | 앱과 세션 연결(spec §4.5, §4.7). 여러 세션(탭)의 시작 · 다시 열기 · 종료(`Controller`), 세션별 SurfaceStore와 transcript 읽기, 바인딩용 `TerminalService` · `SessionService`, 세션 · 입력 · 대화 알림을 프론트엔드 이벤트로 바꾸는 어댑터. Wails를 import하지 않는다 | 있음 |
@@ -95,12 +96,12 @@ main
   -> internal/session
   -> internal/mcpserver
   -> internal/canvas
-  -> internal/surface, internal/workdir, internal/transcript
+  -> internal/surface, internal/workdir, internal/transcript, internal/uierr
 ```
 
 - `surface`는 다른 내부 패키지를 import하지 않는다.
-- `transcript`와 `workdir`는 다른 내부 패키지를 import하지 않는 맨 아래 패키지다. `session`은 훅 처리에 필요한 함수(`workdir.CaptureChanges`, `transcript.IsClaudeModelID`)만 부른다. 세션과 transcript 읽기의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다.
-- `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
+- `transcript`, `workdir`, `uierr`는 다른 내부 패키지를 import하지 않는 맨 아래 패키지다. `uierr`는 `canvas`와 `desktop`이 쓴다. `session`은 훅 처리에 필요한 함수(`workdir.CaptureChanges`, `transcript.IsClaudeModelID`)만 부른다. 세션과 transcript 읽기의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다.
+- `canvas`는 `surface`와 `uierr`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
 - `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `/hooks/` 경로도 같은 서버에 두고 `mcpserver.RequireToken`으로 감싼다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
 - `sessionstore`는 `surface`만 import한다. 무엇을 언제 저장하고 어떻게 되살릴지는 `desktop`이 정한다. `main`이 폴더를 열고 저장된 세션을 읽어 `desktop.Controller`에 넘긴다.
