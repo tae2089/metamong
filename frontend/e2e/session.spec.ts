@@ -870,3 +870,48 @@ test("tells the user when earlier terminal output cannot be restored", async ({ 
   await page.evaluate(() => window.__metamong.output("s1", "after\r\n"));
   await expect(page.locator("metamong-terminal .xterm-rows")).toContainText("after");
 });
+
+test("moves within soft-wrapped lines before recalling a sent message", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          kind: "text",
+          text: "이전 메시지",
+          tool_name: "",
+          is_error: false,
+        },
+      ],
+    }),
+  );
+  const editor = page.getByRole("textbox", { name: "메시지", exact: true });
+  const long = "wrapped words ".repeat(40).trim();
+  await editor.fill(long);
+  await editor.evaluate((el: HTMLTextAreaElement) =>
+    el.setSelectionRange(el.value.length, el.value.length),
+  );
+
+  await editor.press("ArrowUp");
+
+  await expect(editor).toHaveValue(long);
+  expect(await editor.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeLessThan(
+    long.length,
+  );
+
+  // ArrowDown on the first visual line moves the caret instead of recalling.
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await editor.press("ArrowDown");
+
+  await expect(editor).toHaveValue(long);
+
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await editor.press("ArrowUp");
+
+  await expect(editor).toHaveValue("이전 메시지");
+});

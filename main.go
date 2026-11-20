@@ -41,6 +41,22 @@ func main() {
 	}
 }
 
+// openAttachments opens this run's attachment folder and returns its path
+// and a func that removes it. Without a folder the app still runs; attaching
+// files then fails with attachments_unavailable (spec §4.6).
+func openAttachments() (string, func()) {
+	root, err := desktop.OpenAttachmentRoot(filepath.Join(os.TempDir(), "metamong-attachments"))
+	if err != nil {
+		slog.Warn("open attachment folder", "err", err)
+		return "", func() {}
+	}
+	return root.Dir(), func() {
+		if err := root.Close(); err != nil {
+			slog.Warn("remove attachment folder", "err", err)
+		}
+	}
+}
+
 func runApp() error {
 	// Registering the payload types lets the binding generator emit a typed
 	// event API and makes Wails decode frontend events into these types.
@@ -66,6 +82,7 @@ func runApp() error {
 		}
 	}
 	var ctrl *desktop.Controller
+	attachDir, closeAttachments := openAttachments()
 
 	app := application.New(application.Options{
 		Name:        "Metamong",
@@ -84,6 +101,7 @@ func runApp() error {
 			if err := ctrl.Close(ctx); err != nil {
 				slog.Error("close agent sessions", "err", err)
 			}
+			closeAttachments()
 		},
 	})
 
@@ -96,7 +114,7 @@ func runApp() error {
 		Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved,
 		MCPApprovals:     openMCPApprovals(liveDir),
 		ClaudeConfigFile: claudeTrustFile(liveDir),
-		AttachmentsDir:   filepath.Join(os.TempDir(), "metamong-attachments"),
+		AttachmentsDir:   attachDir,
 	})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)

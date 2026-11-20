@@ -1,4 +1,5 @@
 import { LitElement, css, html, type PropertyValues } from "lit";
+import { onFirstLine, onLastLine } from "./caret-line";
 import { diffLines } from "diff";
 import { repeat } from "lit/directives/repeat.js";
 import { keyed } from "lit/directives/keyed.js";
@@ -1104,10 +1105,11 @@ export class MetamongChat extends LitElement {
   private recallSent(step: 1 | -1, editor: HTMLTextAreaElement): boolean {
     const caret = editor.selectionStart;
     if (caret !== editor.selectionEnd) return false;
+    // A hard line break settles it; otherwise check soft-wrapped lines too.
     const atEdge =
       step === 1
-        ? !this.draft.slice(0, caret).includes("\n")
-        : !this.draft.slice(caret).includes("\n");
+        ? !this.draft.slice(0, caret).includes("\n") && onFirstLine(editor, caret)
+        : !this.draft.slice(caret).includes("\n") && onLastLine(editor, caret);
     if (!atEdge) return false;
     const sent = this.messages
       .filter(({ role, kind }) => role === "user" && kind === "text")
