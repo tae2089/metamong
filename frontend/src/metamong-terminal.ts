@@ -2,6 +2,7 @@ import { msg, str } from "@lit/localize";
 import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 // Static vendor stylesheet shipped with xterm.js, not agent data. Shadow DOM
 // blocks global CSS, so it is inlined into this component's styles.
@@ -10,6 +11,7 @@ import { composeHangul } from "./hangul";
 import { cssTokens } from "./styles";
 import { onTerminalOutput, resizeTerminal, terminalOutput, writeTerminal } from "./wails";
 import { errorText } from "./errors";
+import "./metamong-find-bar";
 
 /** A Hangul syllable drawn over the terminal's cursor cell while it is typed. */
 interface Preedit {
@@ -42,6 +44,9 @@ export class MetamongTerminal extends LitElement {
     writeError: { state: true },
     restoreFailed: { state: true },
     preedit: { state: true },
+    searchOpen: { state: true },
+    searchCount: { state: true },
+    searchIndex: { state: true },
   };
 
   /** The session whose PTY this terminal shows. Set before connecting. */
@@ -57,6 +62,12 @@ export class MetamongTerminal extends LitElement {
 
   private term?: Terminal;
   private fitAddon?: FitAddon;
+  private searchAddon?: SearchAddon;
+  private searchOptions?: ISearchOptions;
+  private search = "";
+  declare private searchOpen: boolean;
+  declare private searchCount: number;
+  declare private searchIndex: number;
   private observer?: ResizeObserver;
   private unsubscribe?: () => void;
   private stopHangul?: () => void;
@@ -101,6 +112,12 @@ export class MetamongTerminal extends LitElement {
         text-decoration: underline;
         pointer-events: none;
       }
+      metamong-find-bar {
+        position: absolute;
+        top: 8px;
+        right: 20px;
+        z-index: 10;
+      }
       .screen {
         height: 100%;
         padding: 4px;
@@ -115,6 +132,9 @@ export class MetamongTerminal extends LitElement {
     this.active = false;
     this.writeError = "";
     this.preedit = undefined;
+    this.searchOpen = false;
+    this.searchCount = 0;
+    this.searchIndex = -1;
   }
 
   override connectedCallback() {
@@ -140,6 +160,8 @@ export class MetamongTerminal extends LitElement {
     this.term?.dispose();
     this.term = undefined;
     this.fitAddon = undefined;
+    this.searchAddon = undefined;
+    this.searchOpen = false;
     this.sent = "";
     this.readyAfterOutput = false;
     this.pending = [];
@@ -162,6 +184,8 @@ export class MetamongTerminal extends LitElement {
     if (!screen || this.term) return;
     const token = cssTokens(this);
     const term = new Terminal({
+      // The search addon draws its highlights with the decoration API.
+      allowProposedApi: true,
       cursorBlink: true,
       fontSize,
       theme: {
@@ -173,6 +197,29 @@ export class MetamongTerminal extends LitElement {
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
+    const searchAddon = new SearchAddon();
+    term.loadAddon(searchAddon);
+    searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+      this.searchCount = resultCount;
+      this.searchIndex = resultIndex;
+    });
+    // Decoration colors must be #RRGGBB, so the theme tokens are read here.
+    // The fallbacks repeat the default tokens in public/style.css and only
+    // apply when a token is missing or not in that form.
+    const color = (name: string, fallback: string) => {
+      const value = token(name);
+      return value && /^#[0-9a-f]{6}$/iu.test(value) ? value : fallback;
+    };
+    this.searchOptions = {
+      decorations: {
+        matchBackground: color("--mm-warn-bg", "#3d3223"),
+        matchBorder: color("--mm-warn", "#e0b45f"),
+        matchOverviewRuler: color("--mm-warn", "#e0b45f"),
+        activeMatchBackground: color("--mm-accent-soft", "#1d2a44"),
+        activeMatchBorder: color("--mm-accent", "#4c8dff"),
+        activeMatchColorOverviewRuler: color("--mm-accent", "#4c8dff"),
+      },
+    };
     term.open(screen);
     term.onData((data) => {
       if (this.pending) return;
@@ -192,6 +239,7 @@ export class MetamongTerminal extends LitElement {
     });
     this.term = term;
     this.fitAddon = fitAddon;
+    this.searchAddon = searchAddon;
     this.observer = new ResizeObserver(() => this.fit());
     this.observer.observe(screen);
     this.fit();
@@ -310,8 +358,57 @@ export class MetamongTerminal extends LitElement {
     });
   }
 
+  /** Opens the search bar, or selects its query when it is already open (spec §4.6). */
+  openSearch() {
+    this.searchOpen = true;
+    // Closing cleared the highlights; show them again for the kept query.
+    if (this.search.trim())
+      this.searchAddon?.findNext(this.search, { ...this.searchOptions, incremental: true });
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector("metamong-find-bar")?.focusInput(),
+    );
+  }
+
+  private setSearch(query: string) {
+    this.search = query;
+    if (query.trim()) {
+      this.searchAddon?.findNext(query, { ...this.searchOptions, incremental: true });
+    } else {
+      this.searchAddon?.clearDecorations();
+      this.term?.clearSelection();
+      this.searchCount = 0;
+      this.searchIndex = -1;
+    }
+  }
+
+  private stepSearch(offset: number) {
+    if (!this.search.trim()) return;
+    if (offset < 0) this.searchAddon?.findPrevious(this.search, this.searchOptions);
+    else this.searchAddon?.findNext(this.search, this.searchOptions);
+  }
+
+  private closeSearch = () => {
+    this.searchOpen = false;
+    this.searchAddon?.clearDecorations();
+    this.term?.clearSelection();
+    this.term?.focus();
+  };
+
   override render() {
     return html`${
+        this.searchOpen
+          ? html`<metamong-find-bar
+              label=${msg("Terminal search")}
+              inputLabel=${msg("Terminal search text")}
+              .query=${this.search}
+              .count=${this.searchCount}
+              .index=${this.searchIndex}
+              @find-query=${(event: CustomEvent<string>) => this.setSearch(event.detail)}
+              @find-step=${(event: CustomEvent<number>) => this.stepSearch(event.detail)}
+              @find-close=${this.closeSearch}
+            ></metamong-find-bar>`
+          : null
+      }${
         this.writeError
           ? html`<p class="error" role="alert">
               ${msg(str`Could not send the input: ${this.writeError}`)}

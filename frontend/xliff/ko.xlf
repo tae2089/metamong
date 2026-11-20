@@ -1530,6 +1530,18 @@
   <source>The query parameter names are not valid or repeat.</source>
   <target>쿼리 파라미터 이름이 올바르지 않거나 중복됩니다.</target>
 </trans-unit>
+<trans-unit id="s4e606ce6a461df05">
+  <source>Close search</source>
+  <target>검색 닫기</target>
+</trans-unit>
+<trans-unit id="s962fdd43f944e6fb">
+  <source>Terminal search</source>
+  <target>터미널 검색</target>
+</trans-unit>
+<trans-unit id="s9c230719abd96f72">
+  <source>Terminal search text</source>
+  <target>터미널 검색어</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -530,17 +530,31 @@ export class MetamongApp extends LitElement {
     if (!onButton(ev)) toggleWindowZoom();
   }
 
-  /** Cmd+B toggles the sidebar and Cmd+L the agent panel. The key position
-   *  (code) is checked, not the character, so they also work with a Korean
-   *  input source. */
+  /** Cmd+B toggles the sidebar, Cmd+L the agent panel, and Cmd+F opens the
+   *  search of the active session's view, opening a closed panel first. The
+   *  key position (code) is checked, not the character, so they also work
+   *  with a Korean input source. */
   private onShortcut = (ev: KeyboardEvent) => {
     if (!ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
-    if (ev.code !== "KeyB" && ev.code !== "KeyL") return;
+    if (ev.code !== "KeyB" && ev.code !== "KeyL" && ev.code !== "KeyF") return;
     ev.preventDefault();
     ev.stopPropagation();
     if (ev.code === "KeyB") this.toggleSidebar();
-    else this.togglePanel();
+    else if (ev.code === "KeyL") this.togglePanel();
+    else void this.openSearch();
   };
+
+  private async openSearch() {
+    if (!this.panelOpen) this.togglePanel();
+    await this.updateComplete;
+    const session = [...this.renderRoot.querySelectorAll("metamong-session")].find(
+      (element) => element.info.session_id === this.activeId,
+    );
+    if (!session) return;
+    // The panel opens with the session's next render.
+    await session.updateComplete;
+    session.openSearch();
+  }
 
   private toggleSidebar() {
     this.sidebarOpen = !this.sidebarOpen;

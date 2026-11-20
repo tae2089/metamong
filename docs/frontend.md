@@ -17,6 +17,8 @@ frontend/src/
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   hangul.ts                   # holds the Hangul syllable WebKit types without composition events
   metamong-chat.ts            # conversation view of one session (spec §4.6)
+  metamong-find-bar.ts        # search bar the chat and terminal views float at their top right
+  text-find.ts                # finds query matches in rendered text as DOM ranges
   metamong-canvas.ts          # card list of one session, Wails event subscription
   metamong-surface-card.ts    # one card, dispatches by kind
   metamong-a2ui-surface.ts    # A2UI renderer for one surface payload
@@ -48,6 +50,8 @@ frontend/src/
   - 앱이 띄운 뒤 새로 생긴 알림은 창 오른쪽 위에 토스트로 6초 보인다. 토스트의 닫기(`aria-label="알림 숨기기"`)는 토스트만 숨기고 목록에는 남긴다. 저장소에서 읽은 알림은 토스트로 띄우지 않는다.
   - 경로 같은 알림 내용은 텍스트로만 그린다.
 - 색은 `frontend/public/style.css`의 `:root` CSS 변수(`--mm-*`)로만 쓴다. 컴포넌트는 색 값을 직접 쓰지 않고 변수를 쓴다.
+- Cmd+F(키 위치 `KeyF`)는 앱이 받는다. 패널이 접혀 있으면 펼치고, 활성 세션의 `openSearch()`를 부른다. 세션은 터미널이 보이면(터미널 보기이거나 설정 명령으로 터미널이 열렸을 때) 터미널의, 아니면 대화의 `openSearch()`를 부른다. 검색 막대(`metamong-find-bar`)는 검색어와 위치만 보이고 `find-query` · `find-step` · `find-close` 이벤트를 올린다. 결과를 찾고 강조하는 일은 그 막대를 띄운 보기가 한다.
+- 대화 검색은 렌더된 텍스트 메시지 본문(`li[data-chat-id] .message-text`) 중 보이는 것의 텍스트 노드에서 찾는다(`text-find.ts`). 요소에 나뉜 글자(코드 강조 등)도 한 결과로 잡는다. 강조는 CSS Custom Highlight API(`CSS.highlights`)로 그린다. Lit이 가진 DOM을 바꾸지 않기 위해서다. 강조 이름은 대화 요소마다 다르다(`mm-find-<n>`, `mm-find-<n>-current`). `::highlight()` 규칙은 이름을 글자 그대로 써야 하므로 요소마다 `adoptedStyleSheets`에 규칙을 더한다. 검색 중에는 렌더할 때마다 결과를 다시 찾는다. API가 없는 WebKit에서는 강조 없이 결과 사이를 이동만 한다.
 - 대화 화면의 도구 메시지는 한 줄 표시다. 메타몽 도구는 이름 대신 뜻을 보인다: `mcp__metamong__render_ui`는 "화면 그리기", `mcp__metamong__request_input`은 "입력 요청". 다른 MCP 도구(`mcp__<서버>__<도구>`)는 `<도구>`만 보인다. 나머지는 이름 그대로다. 실패한 도구는 "(실패)"를 붙인다.
 
 ## 2. 캔버스 데이터 흐름
@@ -109,6 +113,7 @@ frontend/src/
   입력기가 글자를 지우면(`deleteContentBackward`) 들고 있던 글자를 보내지 않고 버린다. 들고 있는 동안 터미널은 그 글자를 커서 칸 위에 밑줄 친 미리보기(`.preedit`)로 겹쳐 그린다. 한글은 두 칸을 차지하므로 미리보기는 두 칸 이상 넓다. 출력 · 크기 변경 · 스크롤로 커서 칸이 옮겨지면 xterm이 다시 그릴 때(`onRender`) 미리보기 자리도 다시 잰다. 보내거나 버리면 미리보기를 지운다. 터미널이 DOM에서 빠질 때 들고 있던 글자는 버린다. 세션이 닫혀 보낼 PTY가 없을 때만 빠지기 때문이다. 조합 이벤트가 오는 입력은 xterm에 그대로 맡긴다.
 - 크기 변경(`fit` 후 cols/rows)은 바인딩 메서드로 PTY 크기를 바꾼다 (spec §8-9). `ResizeObserver`가 `fit`을 부른다. 숨은 터미널은 크기가 0이므로 `fit`하지 않는다. 크기가 그대로면 다시 보내지 않는다.
 - 활성 탭이 되면 다시 `fit`하고 포커스를 준다.
+- 검색은 `@xterm/addon-search`로 한다. 이 addon은 강조를 decoration API로 그리므로 `Terminal`을 `allowProposedApi: true`로 만든다. decoration 색은 `#RRGGBB`여야 해서 테마 변수를 읽어 넘기고, 형식이 다르면 기본 색을 쓴다. 결과 수와 위치는 `onDidChangeResults`로 받는다. 강조 한도(1000개)를 넘으면 위치를 모르므로 막대에 `<수>+`를 보인다. 닫으면 decoration과 선택을 지우고 터미널에 포커스를 준다.
 - 컴포넌트가 DOM에서 빠지면(`disconnectedCallback`) 터미널을 `dispose()`하고 이벤트 구독을 해제한다.
 
 ## 6. 안전 규칙

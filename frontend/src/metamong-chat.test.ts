@@ -411,14 +411,17 @@ describe("metamong-chat", () => {
     const el = await mount();
     emit([text("u1", "user", "order 42"), text("a1", "assistant", "found order")]);
     await type(el, "unfinished question");
-    el.shadowRoot?.querySelector<HTMLButtonElement>(".history-controls button")?.click();
+    el.openSearch();
     await el.updateComplete;
-    const search = el.shadowRoot?.querySelector<HTMLInputElement>('input[type="search"]');
+    const bar = el.shadowRoot?.querySelector("metamong-find-bar");
+    await bar?.updateComplete;
+    const search = bar?.shadowRoot?.querySelector<HTMLInputElement>('input[type="search"]');
     if (!search) throw new Error("missing message search");
     search.value = "order";
     search.dispatchEvent(new Event("input"));
     await el.updateComplete;
-    expect(shadowText(el)).toContain("1 / 2");
+    await bar?.updateComplete;
+    expect(bar?.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe("1 / 2");
     expect(input(el).value).toBe("unfinished question");
   });
 

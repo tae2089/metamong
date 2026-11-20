@@ -436,6 +436,13 @@ export class MetamongSession extends LitElement {
       receipt.finish(new Error(msg("Could not send the request to the agent.")));
   }
 
+  /** Opens the search of the view the user sees: the terminal or the chat (spec §4.6). */
+  openSearch() {
+    if (this.view === "terminal" || this.setupOpen)
+      this.renderRoot.querySelector("metamong-terminal")?.openSearch();
+    else this.renderRoot.querySelector("metamong-chat")?.openSearch();
+  }
+
   private async selectView(view: View) {
     if (this.view === view || this.switchingView) return;
     const { session_id, status } = this.info;

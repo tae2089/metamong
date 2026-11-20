@@ -56,3 +56,31 @@ export function checkIcon(size: number) {
     <path d="M3 8.5 6.5 12 13 4.5" />
   </svg>`;
 }
+
+/** An X for "close". */
+export function closeIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>`;
+}
+
+/** A chevron pointing up, or down when down is true. */
+export function chevronIcon(size: number, down: boolean) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
+    <path d=${down ? "M3.5 6 8 10.5 12.5 6" : "M3.5 10 8 5.5 12.5 10"} />
+  </svg>`;
+}

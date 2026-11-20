@@ -27,6 +27,8 @@ import {
 } from "./wails";
 import { msg, str } from "@lit/localize";
 import { errorText } from "./errors";
+import { findTextRanges } from "./text-find";
+import "./metamong-find-bar";
 
 const slashCommands = [
   {
@@ -224,6 +226,9 @@ function completionGroup(entry: Completion) {
   }
 }
 
+// Numbers each chat so its search highlights have their own names.
+let findBars = 0;
+
 /**
  * Conversation view of one session (spec §4.6). Messages come from the
  * transcript; known ids update in place, new ids append. Text is drawn as text.
@@ -301,7 +306,7 @@ export class MetamongChat extends LitElement {
   private awaitingQueuedCompletion = "";
   private following = true;
   private unseenMessages = 0;
-  private searching = false;
+  private searchOpen = false;
   private subagentIDs: string[] = [];
   private selectedSubagent = "";
   private subagentMessages: ChatMessage[] = [];
@@ -311,6 +316,8 @@ export class MetamongChat extends LitElement {
   private subagentPanelOpen = false;
   private search = "";
   private searchIndex = 0;
+  private searchRanges: Range[] = [];
+  private readonly searchName = `mm-find-${++findBars}`;
 
   private get draftKey() {
     return `metamong.chat.draft.${this.sessionId}`;
@@ -405,6 +412,7 @@ export class MetamongChat extends LitElement {
         // The composer still works in memory.
       }
     }
+    if (this.searchOpen) this.refreshSearch();
     if (this.following) this.scrollToLatest();
   }
 
@@ -425,8 +433,20 @@ export class MetamongChat extends LitElement {
         background: var(--mm-warn-bg);
         color: var(--mm-warn);
       }
+      .transcript {
+        position: relative;
+        display: grid;
+        min-height: 0;
+      }
+      metamong-find-bar {
+        position: absolute;
+        top: 8px;
+        right: 16px;
+        z-index: 2;
+      }
       ol {
         list-style: none;
+        min-height: 0;
         margin: 0;
         padding: 24px clamp(12px, 3.5%, 28px);
         overflow-y: auto;
@@ -764,6 +784,10 @@ export class MetamongChat extends LitElement {
     this.unsubscribePermissions = undefined;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    if (typeof CSS !== "undefined" && "highlights" in CSS) {
+      CSS.highlights.delete(this.searchName);
+      CSS.highlights.delete(`${this.searchName}-current`);
+    }
     super.disconnectedCallback();
   }
 
@@ -896,25 +920,95 @@ export class MetamongChat extends LitElement {
     this.requestUpdate();
   }
 
-  private get searchResults() {
-    const query = this.search.trim().toLocaleLowerCase();
-    return query
-      ? this.messages.filter(
-          (message) => message.kind === "text" && message.text.toLocaleLowerCase().includes(query),
-        )
-      : [];
+  /** Opens the search bar, or selects its query when it is already open (spec §4.6). */
+  openSearch() {
+    this.searchOpen = true;
+    this.requestUpdate();
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector("metamong-find-bar")?.focusInput(),
+    );
   }
 
-  private findMessage(offset: number) {
-    const results = this.searchResults;
-    if (!results.length) return;
-    this.searchIndex = (this.searchIndex + offset + results.length) % results.length;
-    const id = results[this.searchIndex].id;
-    this.following = false;
-    Array.from(this.renderRoot.querySelectorAll<HTMLElement>("[data-chat-id]"))
-      .find((element) => element.dataset.chatId === id)
-      ?.scrollIntoView?.({ block: "center" });
+  private closeSearch = () => {
+    this.searchOpen = false;
+    this.searchRanges = [];
+    this.paintSearch();
     this.requestUpdate();
+    void this.updateComplete.then(() => this.focusComposer());
+  };
+
+  private setSearch(query: string) {
+    this.search = query;
+    this.searchIndex = 0;
+    this.refreshSearch();
+    this.revealSearchResult();
+    this.requestUpdate();
+  }
+
+  private stepSearch(offset: number) {
+    const count = this.searchRanges.length;
+    if (!count) return;
+    this.searchIndex = (this.searchIndex + offset + count) % count;
+    this.paintSearch();
+    this.revealSearchResult();
+  }
+
+  /** Finds the matches again in the visible text messages, keeping the current one. */
+  private refreshSearch() {
+    if (!this.searchOpen) return;
+    const bodies = [
+      ...this.renderRoot.querySelectorAll<HTMLElement>("li[data-chat-id] .message-text"),
+      // Messages in a closed group or subagent list are hidden.
+    ].filter((body) => !body.closest("details:not([open])"));
+    this.searchRanges = findTextRanges(bodies, this.search);
+    this.searchIndex = Math.min(this.searchIndex, Math.max(this.searchRanges.length - 1, 0));
+    this.paintSearch();
+  }
+
+  /** Shows the matches with the CSS Custom Highlight API where WebKit has it. */
+  private paintSearch() {
+    const bar = this.renderRoot.querySelector("metamong-find-bar");
+    if (bar) {
+      bar.count = this.searchRanges.length;
+      bar.index = this.searchRanges.length ? this.searchIndex : -1;
+    }
+    if (typeof CSS === "undefined" || !("highlights" in CSS) || typeof Highlight !== "function")
+      return;
+    const current = this.searchRanges[this.searchIndex];
+    if (this.searchRanges.length) {
+      CSS.highlights.set(this.searchName, new Highlight(...this.searchRanges));
+      CSS.highlights.set(`${this.searchName}-current`, new Highlight(current));
+      this.adoptSearchStyle();
+    } else {
+      CSS.highlights.delete(this.searchName);
+      CSS.highlights.delete(`${this.searchName}-current`);
+    }
+  }
+
+  private searchStyle?: CSSStyleSheet;
+
+  // A ::highlight() rule needs the literal name, and each chat has its own
+  // name, so the rule is added per element.
+  private adoptSearchStyle() {
+    const root = this.shadowRoot;
+    if (this.searchStyle || !root) return;
+    this.searchStyle = new CSSStyleSheet();
+    this.searchStyle.replaceSync(`
+      ::highlight(${this.searchName}) { background-color: var(--mm-warn-bg); color: var(--mm-text); }
+      ::highlight(${this.searchName}-current) { background-color: var(--mm-accent); color: var(--mm-text); }
+    `);
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, this.searchStyle];
+  }
+
+  /** Scrolls the list so the current match is in the middle. */
+  private revealSearchResult() {
+    const range = this.searchRanges[this.searchIndex];
+    const list = this.renderRoot.querySelector("ol");
+    if (!range || !list || typeof range.getBoundingClientRect !== "function") return;
+    this.following = false;
+    const rect = range.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    list.scrollTop += rect.top - box.top - (list.clientHeight - rect.height) / 2;
   }
 
   focusComposer() {
@@ -1486,133 +1580,96 @@ export class MetamongChat extends LitElement {
             : null
         }
       </div>
-      <ol @scroll=${this.onTranscriptScroll}>
-        ${repeat(
-          groupActivity(this.messages),
-          (group) => group[0].id,
-          (group) => html`
-            ${
-              group.length === 1
-                ? this.renderMessage(group[0], true)
-                : html` <li class="activity">
-                    <details>
-                      <summary>
-                        ${msg(str`Tool activity ${group.length}`)}${group.some((message) => message.is_error) ? msg(" \u00b7 includes failures") : ""}
-                      </summary>
-                      <ul>
-                        ${repeat(
-                          group,
-                          (message) => message.id,
-                          (message) => this.renderMessage(message, true),
-                        )}
-                      </ul>
-                    </details>
-                  </li>`
-            }
-            ${this.renderTurnEdits(editsByTurnEnd.get(group[group.length - 1].id))}
-          `,
-        )}
+      <div class="transcript">
         ${
-          this.messages.some(({ tool_name }) => isSubagentTool(tool_name))
-            ? html` <li>
-                <details
-                  @toggle=${(event: Event) => {
-                    this.subagentPanelOpen = (event.currentTarget as HTMLDetailsElement).open;
-                    if (this.subagentPanelOpen) void this.loadSubagent(this.selectedSubagent);
-                    else this.stopSubagentRefresh();
-                  }}
-                >
-                  <summary>${msg("Subagent conversations")}</summary>
-                  <div class="history-controls">
-                    <select
-                      aria-label=${msg("Subagent")}
-                      @change=${(event: Event) => this.loadSubagent((event.target as HTMLSelectElement).value)}
-                    >
-                      <option value="">${msg("Choose conversation")}</option>
-                      ${this.subagentIDs.map((id) => html`<option value=${id} ?selected=${id === this.selectedSubagent}>${id}</option>`)}
-                    </select>
-                    <button type="button" @click=${() => this.loadSubagent(this.selectedSubagent)}>
-                      ${msg("Refresh record")}
-                    </button>
-                    ${this.subagentStatus ? html`<small role="status">${this.subagentStatus}</small>` : null}
-                  </div>
-                  <ul aria-label=${msg("Subagent messages")}>
-                    ${this.subagentMessages.map((message) => this.renderMessage(message))}
-                  </ul>
-                </details>
-              </li>`
+          this.searchOpen
+            ? html`<metamong-find-bar
+                label=${msg("Search conversation")}
+                inputLabel=${msg("Conversation search text")}
+                .query=${this.search}
+                @find-query=${(event: CustomEvent<string>) => this.setSearch(event.detail)}
+                @find-step=${(event: CustomEvent<number>) => this.stepSearch(event.detail)}
+                @find-close=${this.closeSearch}
+              ></metamong-find-bar>`
             : null
         }
-        ${this.pendingMessages.map(
-          (pending) =>
-            html`<li class="user">
-              ${pending.text}<small role="status"
-                >${pending.state === "received" ? msg("Claude received") : pending.state === "sending" ? msg("Sending") : pending.state === "waiting" ? msg("Checking receipt") : msg("Receipt unconfirmed")}</small
-              >
-            </li>`,
-        )}
-      </ol>
+        <ol @scroll=${this.onTranscriptScroll}>
+          ${repeat(
+            groupActivity(this.messages),
+            (group) => group[0].id,
+            (group) => html`
+              ${
+                group.length === 1
+                  ? this.renderMessage(group[0], true)
+                  : html` <li class="activity">
+                      <details>
+                        <summary>
+                          ${msg(str`Tool activity ${group.length}`)}${group.some((message) => message.is_error) ? msg(" \u00b7 includes failures") : ""}
+                        </summary>
+                        <ul>
+                          ${repeat(
+                            group,
+                            (message) => message.id,
+                            (message) => this.renderMessage(message, true),
+                          )}
+                        </ul>
+                      </details>
+                    </li>`
+              }
+              ${this.renderTurnEdits(editsByTurnEnd.get(group[group.length - 1].id))}
+            `,
+          )}
+          ${
+            this.messages.some(({ tool_name }) => isSubagentTool(tool_name))
+              ? html` <li>
+                  <details
+                    @toggle=${(event: Event) => {
+                      this.subagentPanelOpen = (event.currentTarget as HTMLDetailsElement).open;
+                      if (this.subagentPanelOpen) void this.loadSubagent(this.selectedSubagent);
+                      else this.stopSubagentRefresh();
+                    }}
+                  >
+                    <summary>${msg("Subagent conversations")}</summary>
+                    <div class="history-controls">
+                      <select
+                        aria-label=${msg("Subagent")}
+                        @change=${(event: Event) => this.loadSubagent((event.target as HTMLSelectElement).value)}
+                      >
+                        <option value="">${msg("Choose conversation")}</option>
+                        ${this.subagentIDs.map((id) => html`<option value=${id} ?selected=${id === this.selectedSubagent}>${id}</option>`)}
+                      </select>
+                      <button
+                        type="button"
+                        @click=${() => this.loadSubagent(this.selectedSubagent)}
+                      >
+                        ${msg("Refresh record")}
+                      </button>
+                      ${this.subagentStatus ? html`<small role="status">${this.subagentStatus}</small>` : null}
+                    </div>
+                    <ul aria-label=${msg("Subagent messages")}>
+                      ${this.subagentMessages.map((message) => this.renderMessage(message))}
+                    </ul>
+                  </details>
+                </li>`
+              : null
+          }
+          ${this.pendingMessages.map(
+            (pending) =>
+              html`<li class="user">
+                ${pending.text}<small role="status"
+                  >${pending.state === "received" ? msg("Claude received") : pending.state === "sending" ? msg("Sending") : pending.state === "waiting" ? msg("Checking receipt") : msg("Receipt unconfirmed")}</small
+                >
+              </li>`,
+          )}
+        </ol>
+      </div>
       <form @submit=${this.onSubmit}>
         <div class="history-controls">
-          <button
-            type="button"
-            aria-pressed=${this.searching}
-            @click=${() => {
-              this.searching = !this.searching;
-              this.requestUpdate();
-              if (this.searching)
-                void this.updateComplete.then(() =>
-                  this.renderRoot.querySelector<HTMLInputElement>("input[type=search]")?.focus(),
-                );
-            }}
-          >
-            ${msg("Search conversation")}
-          </button>
           ${
             !this.following
               ? html`<button type="button" @click=${this.followLatest}>
                   ${msg("Latest messages")}${this.unseenMessages ? msg(str` · ${this.unseenMessages} new`) : ""}
                 </button>`
-              : null
-          }
-          ${
-            this.searching
-              ? html`
-                  <input
-                    type="search"
-                    aria-label=${msg("Conversation search text")}
-                    .value=${this.search}
-                    @keydown=${(event: KeyboardEvent) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        this.findMessage(event.shiftKey ? -1 : 1);
-                      }
-                    }}
-                    @input=${(event: Event) => {
-                      this.search = (event.target as HTMLInputElement).value;
-                      this.searchIndex = 0;
-                      this.findMessage(0);
-                      this.requestUpdate();
-                    }}
-                  />
-                  <button
-                    type="button"
-                    ?disabled=${!this.searchResults.length}
-                    @click=${() => this.findMessage(-1)}
-                  >
-                    ${msg("Previous result")}
-                  </button>
-                  <button
-                    type="button"
-                    ?disabled=${!this.searchResults.length}
-                    @click=${() => this.findMessage(1)}
-                  >
-                    ${msg("Next result")}
-                  </button>
-                  <small role="status"
-                    >${this.searchResults.length ? `${this.searchIndex + 1} / ${this.searchResults.length}` : msg("No results")}</small
-                  >
-                `
               : null
           }
         </div>
