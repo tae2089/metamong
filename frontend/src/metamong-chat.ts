@@ -526,6 +526,8 @@ export class MetamongChat extends LitElement {
         min-height: 0;
         margin: 0;
         padding: 24px clamp(12px, 3.5%, 28px);
+        /* Room for the jump rail on the right edge. */
+        padding-inline-end: max(clamp(12px, 3.5%, 28px), 30px);
         overflow-y: auto;
         display: grid;
         gap: 14px;
@@ -545,6 +547,63 @@ export class MetamongChat extends LitElement {
         max-width: 100%;
         box-sizing: border-box;
         line-height: 1.6;
+      }
+      /* Marks for my messages; overflow stays visible so the hover label shows. */
+      .jump-rail {
+        position: absolute;
+        top: 50%;
+        right: 4px;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        max-height: 70%;
+        transform: translateY(-50%);
+      }
+      .jump-rail button {
+        position: relative;
+        flex: 0 1 10px;
+        min-height: 3px;
+        width: 22px;
+        padding: 0 4px;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+      }
+      .jump-rail button::before {
+        content: "";
+        display: block;
+        width: 8px;
+        height: 2px;
+        margin-inline-start: auto;
+        border-radius: 1px;
+        background: var(--mm-border-strong);
+        transition: width 120ms;
+      }
+      .jump-rail button:hover::before,
+      .jump-rail button:focus::before {
+        width: 14px;
+        background: var(--mm-text);
+      }
+      .jump-rail span {
+        display: none;
+        position: absolute;
+        top: 50%;
+        right: calc(100% + 4px);
+        max-width: 280px;
+        overflow: hidden;
+        padding: 4px 8px;
+        transform: translateY(-50%);
+        border: 1px solid var(--mm-border-strong);
+        border-radius: 6px;
+        background: var(--mm-raised);
+        color: var(--mm-text);
+        font-size: 12px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .jump-rail button:hover span,
+      .jump-rail button:focus span {
+        display: block;
       }
       .history-controls,
       .code-actions {
@@ -2082,7 +2141,6 @@ export class MetamongChat extends LitElement {
     return html`
       <!-- One element in the first grid row so the list stays in the 1fr row. -->
       <div>
-        ${this.renderViewControls(conversation)}
         ${
           this.status === "working" || this.status === "blocked"
             ? html`<div class="blocked">
@@ -2138,6 +2196,7 @@ export class MetamongChat extends LitElement {
               ></metamong-find-bar>`
             : null
         }
+        ${this.renderJumpRail(conversation)}
         <ol style=${column} @scroll=${this.onTranscriptScroll}>
           ${repeat(
             groupActivity(conversation),
@@ -2821,36 +2880,35 @@ export class MetamongChat extends LitElement {
     return true;
   }
 
-  /** The jump list, shown once there are two or more messages of mine. */
-  private renderViewControls(conversation: ChatMessage[]) {
+  /**
+   * The jump rail on the right edge of the conversation: one mark per message
+   * of mine, shown once there are two or more. Hovering a mark shows its first line.
+   */
+  private renderJumpRail(conversation: ChatMessage[]) {
     const mine = conversation.filter(({ role, kind }) => role === "user" && kind === "text");
     if (mine.length < 2) return null;
-    return html`<div class="history-controls">
-      <select aria-label=${msg("Jump to my message")} @change=${this.jumpToMessage}>
-        <option value="" selected>${msg("Jump to my message")}</option>
-        ${mine.map(
-          (m, i) =>
-            html`<option value=${m.id}>${`${String(i + 1)}. ${jumpPreview(m.text)}`}</option>`,
-        )}
-      </select>
-    </div>`;
+    return html`<nav class="jump-rail" aria-label=${msg("Jump to my message")}>
+      ${mine.map((m, i) => {
+        const label = `${String(i + 1)}. ${jumpPreview(m.text)}`;
+        return html`<button type="button" aria-label=${label} @click=${() => this.jumpTo(m.id)}>
+          <span aria-hidden="true">${label}</span>
+        </button>`;
+      })}
+    </nav>`;
   }
 
   private onDisplayChange = (event: Event) => {
     this.display = parseDisplay((event as CustomEvent<unknown>).detail);
   };
 
-  private jumpToMessage = (event: Event) => {
-    const select = event.currentTarget as HTMLSelectElement;
-    const id = select.value;
-    select.value = "";
+  private jumpTo(id: string) {
     const item = [...this.renderRoot.querySelectorAll<HTMLElement>("li[data-chat-id]")].find(
       (li) => li.dataset.chatId === id,
     );
     if (!item) return;
     item.scrollIntoView({ block: "start" });
     item.focus({ preventScroll: true });
-  };
+  }
 
   private toggleFold(id: string) {
     if (!this.unfolded.delete(id)) this.unfolded.add(id);

@@ -355,6 +355,45 @@ test("runs clear in the same session after confirmation and keeps the canvas", a
   await expect(page.getByText("보존할 주문 카드")).toBeVisible();
 });
 
+test("jumps to my message from the rail", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  const filler = Array.from({ length: 40 }, (_, i) => `line ${String(i)}`).join("\n");
+  await page.evaluate(
+    (text) =>
+      window.__metamong.chat("s1", {
+        replace: true,
+        messages: [
+          { id: "u1", role: "user", kind: "text", text: "첫 질문", tool_name: "", is_error: false },
+          { id: "a1", role: "assistant", kind: "text", text, tool_name: "", is_error: false },
+          {
+            id: "u2",
+            role: "user",
+            kind: "text",
+            text: "둘째 질문",
+            tool_name: "",
+            is_error: false,
+          },
+          { id: "a2", role: "assistant", kind: "text", text, tool_name: "", is_error: false },
+        ],
+      }),
+    filler,
+  );
+  const rail = page.getByRole("navigation", { name: "내 메시지로 이동" });
+  const second = rail.getByRole("button", { name: "2. 둘째 질문" });
+  await second.hover();
+  await expect(rail.getByText("2. 둘째 질문")).toBeVisible();
+  await expect(page.locator('li[data-chat-id="u2"]')).not.toBeInViewport();
+  await second.click();
+  await expect(page.locator('li[data-chat-id="u2"]')).toBeFocused();
+  await expect(page.locator('li[data-chat-id="u2"]')).toBeInViewport();
+
+  await page.mouse.move(0, 0);
+  await rail.getByRole("button", { name: "1. 첫 질문" }).focus();
+  await expect(rail.getByText("1. 첫 질문")).toBeVisible();
+});
+
 test("closes the display settings on Escape after a click", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();

@@ -1174,11 +1174,10 @@ describe("metamong-chat", () => {
 
   describe("jump to my message", () => {
     const jump = (el: MetamongChat) =>
-      el.shadowRoot?.querySelector<HTMLSelectElement>('select[aria-label="내 메시지로 이동"]');
-    const choices = (el: MetamongChat) =>
-      Array.from(jump(el)?.options ?? [])
-        .filter((option) => option.value)
-        .map((option) => option.textContent?.trim());
+      el.shadowRoot?.querySelector<HTMLElement>('nav[aria-label="내 메시지로 이동"]');
+    const marks = (el: MetamongChat) =>
+      Array.from(jump(el)?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+    const choices = (el: MetamongChat) => marks(el).map((mark) => mark.getAttribute("aria-label"));
 
     it("lists my messages by their first line", async () => {
       const el = await mount();
@@ -1219,16 +1218,14 @@ describe("metamong-chat", () => {
           text("u2", "user", "second"),
         ]);
         await el.updateComplete;
-        const select = jump(el);
-        if (!select) throw new Error("no jump list");
+        const first = marks(el).find((mark) => mark.getAttribute("aria-label") === "1. first");
+        if (!first) throw new Error("no mark for the first message");
 
-        select.value = "u1";
-        select.dispatchEvent(new Event("change"));
+        first.click();
         await el.updateComplete;
 
         expect(scrolled).toContain("u1");
         expect(el.shadowRoot?.activeElement?.getAttribute("data-chat-id")).toBe("u1");
-        expect(select.value).toBe("");
       } finally {
         scroll.mockRestore();
         if (!hadScroll) Reflect.deleteProperty(Element.prototype, "scrollIntoView");
