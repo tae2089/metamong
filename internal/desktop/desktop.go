@@ -313,6 +313,10 @@ type tab struct {
 	// closed means the tab is gone. closedSent means session:changed with
 	// StatusClosed was sent.
 	closed, closedSent bool
+	// forgotten means the user closed the session and its file is deleted,
+	// so no save may write it again. App Close leaves it false, so a save
+	// queued before Close still writes the file.
+	forgotten bool
 }
 
 // NewController returns a Controller that starts agents with cfg.Launcher in
@@ -722,7 +726,7 @@ func (c *Controller) watch(t *tab, sess *session.Session) {
 // remove drops t after a failed New and reports it closed.
 func (c *Controller) remove(t *tab) {
 	c.mu.Lock()
-	t.closed = true
+	t.closed, t.forgotten = true, true
 	if c.tabs[t.id] == t {
 		delete(c.tabs, t.id)
 	}
@@ -794,7 +798,7 @@ func (c *Controller) closeSession(sessionID string) error {
 		c.mu.Unlock()
 		return err
 	}
-	t.closed = true
+	t.closed, t.forgotten = true, true
 	delete(c.tabs, sessionID)
 	if t.starting {
 		t.abandoned = true
@@ -963,8 +967,8 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 }
 
 // save writes the current state of t to its session file (spec §4.8). It
-// writes nothing for a closed tab. A failed write is logged, and the session
-// goes on.
+// writes nothing for a tab the user closed; a save queued before the app closes
+// still writes. A failed write is logged, and the session goes on.
 func (c *Controller) save(t *tab) {
 	if c.saver == nil {
 		return
@@ -972,7 +976,7 @@ func (c *Controller) save(t *tab) {
 	c.saveMu.Lock()
 	defer c.saveMu.Unlock()
 	c.mu.Lock()
-	if t.closed {
+	if t.forgotten {
 		c.mu.Unlock()
 		return
 	}
