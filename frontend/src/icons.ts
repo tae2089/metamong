@@ -94,6 +94,7 @@ export function chevronIcon(size: number, down: boolean) {
     fill="none"
     stroke="currentColor"
     stroke-width="1.5"
+    aria-hidden="true"
   >
     <path d=${down ? "M3.5 6 8 10.5 12.5 6" : "M3.5 10 8 5.5 12.5 10"} />
   </svg>`;
@@ -144,6 +145,7 @@ function strokeIcon(size: number, path: string) {
     stroke-width="1.5"
     stroke-linecap="round"
     stroke-linejoin="round"
+    aria-hidden="true"
   >
     <path d=${path} />
   </svg>`;
@@ -185,4 +187,51 @@ export function stopIcon(size: number) {
   return svg`<svg viewBox="0 0 16 16" width=${size} height=${size} fill="currentColor">
     <rect x="4" y="4" width="8" height="8" rx="1.5" />
   </svg>`;
+}
+
+/** A pencil for tools that edit a file. */
+export function pencilIcon(size: number) {
+  return strokeIcon(size, "M10.5 2.5 13.5 5.5 6 13H3v-3zM9 4l3 3");
+}
+
+/** A magnifier for tools that search. */
+export function searchIcon(size: number) {
+  return strokeIcon(size, "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.25 10.25 13.5 13.5");
+}
+
+/** A globe for tools that reach the web. */
+export function globeIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2M2 8h12M8 2c-2 2-2 10 0 12M8 2c2 2 2 10 0 12",
+  );
+}
+
+/** A four-point sparkle for subagents. */
+export function sparkleIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M8 2c.5 3 1 3.5 4 4-3 .5-3.5 1-4 4-.5-3-1-3.5-4-4 3-.5 3.5-1 4-4M12.5 10.5v3M11 12h3",
+  );
+}
+
+/** A framed picture for Metamong's own screen tools. */
+export function screenIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1M2.5 6h11M6 6v7.5",
+  );
+}
+
+/** A plug for tools from other MCP servers. */
+export function plugIcon(size: number) {
+  return strokeIcon(size, "M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3");
+}
+
+/** A wrench for any other tool. */
+export function wrenchIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M10.5 2.5a3 3 0 0 0-2.8 4L2.5 11.7a1.3 1.3 0 0 0 1.8 1.8L9.5 8.3a3 3 0 0 0 4-2.8L11.8 7.2 10 6.5l-.7-1.8z",
+  );
 }

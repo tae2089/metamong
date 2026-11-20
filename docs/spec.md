@@ -429,7 +429,7 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
   - `duration_ms`: `tool_use` 줄과 `tool_result` 줄의 `timestamp` 차이. 둘 중 하나를 읽지 못하거나 음수면 비운다.
   - `links`: `WebSearch`만. `toolUseResult.results[].content[]`의 `{title, url}` 중 `http`·`https` 주소만 20개까지. `title`은 200 바이트까지다.
   - `change`: 성공한 `Edit`·`MultiEdit`·`Write`. `{"file", "added", "removed"}`. `file`은 `toolUseResult.filePath`의 파일 이름, 줄 수는 `structuredPatch`의 `+`·`-` 줄 수다. 새로 만든 `Write`(`type: "create"`)는 `content` 줄 수가 `added`다.
-  - 화면은 도구 줄에 `detail`, 걸린 시간, `Bash`의 종료 코드를 보이고, 펼치면 `output`을 고정폭 글로, `links`를 링크로 보인다. 링크는 누르면 기본 브라우저로 연다. 메타몽 MCP가 아닌 MCP 도구는 `서버 · 도구`로 표시한다.
+  - 화면은 도구 줄을 한 줄로 보인다. 왼쪽부터 도구 종류 아이콘(명령 · 파일 읽기/쓰기 · 파일 수정 · 검색 · 웹 · 하위 에이전트 · 메타몽 화면 · 다른 MCP · 그 밖), 굵은 도구 이름, `detail`, 오른쪽 끝에 걸린 시간과 `Bash`의 종료 코드, 펼침 화살표를 둔다. 응답 중에 실행 중인 도구는 아이콘 자리에 회전 표시를 보인다. 마우스를 올리면 줄 배경이 바뀌고, 펼치면 화살표가 아래로 돌고 테두리 상자 안에 `output`을 고정폭 글로, `links`를 링크로 보인다. 연속으로 끝난 도구를 묶은 **도구 활동 N건** 줄도 같은 펼침 화살표를 둔다. 링크는 누르면 기본 브라우저로 연다. 메타몽 MCP가 아닌 MCP 도구는 `서버 · 도구`로 표시한다.
   - 한 턴의 `change`는 파일 이름별로 모아(다른 폴더의 같은 이름 파일은 하나로 센다) 턴 끝에 **파일 변경 N · +추가 −삭제**로 보이고, 파일마다 줄 수와 미리보기(있으면)를 보인다.
 - 메시지 모양: `{"id", "role", "kind", "text", "tool_name", "is_error"}`. `id`는 transcript 줄의 `uuid`와 블록 순서로 만든다. 작업 목록 메시지만 `kind: "tasks"`, `role: "system"`, 고정 `id: "tasks"`이고 `tasks` 배열(`id`, `text`, `status`)을 담는다.
 - `uuid`가 없는 줄은 건너뛴다. `ai-title` 줄은 `uuid`가 없어도 제목으로 읽는다.

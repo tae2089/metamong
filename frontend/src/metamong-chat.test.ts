@@ -627,6 +627,52 @@ describe("metamong-chat", () => {
     await vi.waitFor(() => expect(el.shadowRoot?.textContent).toContain("링크를 열 수 없습니다"));
   });
 
+  it("lays a finished tool out as icon, name, target, run time and a turning arrow", async () => {
+    const el = await mount();
+    emit([{ ...tool("b3", "Bash"), completed: true, detail: "ls", duration_ms: 350, output: "a" }]);
+    await el.updateComplete;
+    const summary = el.shadowRoot?.querySelector("li.tool summary");
+    const parts = [...(summary?.children ?? [])];
+    expect(parts[0]?.querySelector("svg") ?? null).not.toBeNull();
+    expect(parts.map((p) => p.textContent?.trim()).filter(Boolean)).toEqual([
+      "Bash",
+      "ls",
+      "350ms",
+    ]);
+    expect(parts.at(-1)?.querySelector("svg") ?? null).not.toBeNull();
+    expect(el.shadowRoot?.querySelector("li.tool details > .tool-body pre")?.textContent).toBe("a");
+  });
+
+  it("gives a running tool a spinner in place of its icon", async () => {
+    const el = await mount("working");
+    emit([{ ...tool("b4", "Bash"), detail: "sleep 1" }]);
+    await el.updateComplete;
+    const row = el.shadowRoot?.querySelector("li.tool");
+    expect(row?.firstElementChild?.classList.contains("spinner")).toBe(true);
+    expect(row?.textContent?.replace(/\s+/g, " ").trim()).toBe("Bash sleep 1");
+  });
+
+  it("shows the tool icon, not a spinner, once Claude stops responding", async () => {
+    const el = await mount("done");
+    emit([{ ...tool("b5", "Bash"), detail: "sleep 1" }]);
+    await el.updateComplete;
+    const row = el.shadowRoot?.querySelector("li.tool");
+    expect(row?.querySelector(".spinner")).toBeNull();
+    expect(row?.firstElementChild?.querySelector("svg") ?? null).not.toBeNull();
+  });
+
+  it("puts a turning arrow on a tool activity group", async () => {
+    const el = await mount();
+    emit([
+      { ...tool("g1", "Bash"), completed: true },
+      { ...tool("g2", "Bash"), completed: true },
+    ]);
+    await el.updateComplete;
+    const summary = el.shadowRoot?.querySelector("li.activity summary");
+    expect(summary?.textContent?.trim()).toBe("도구 활동 2건");
+    expect(summary?.lastElementChild?.querySelector("svg") ?? null).not.toBeNull();
+  });
+
   it("shows sub-second durations and a zero exit code", async () => {
     const el = await mount();
     emit([
@@ -651,7 +697,11 @@ describe("metamong-chat", () => {
     emit([tool("t1", "Bash", true)]);
     await el.updateComplete;
 
-    const line = el.shadowRoot?.querySelector("[data-message]")?.textContent ?? "";
+    // Hidden icons are not text the user sees.
+    const row = el.shadowRoot?.querySelector("[data-message]")?.cloneNode(true) as Element;
+    row.querySelectorAll('[aria-hidden="true"]').forEach((icon) => icon.remove());
+    const line = row.textContent ?? "";
+    expect(line).toBe("Bash (실패)");
     expect(line).not.toMatch(/\n/);
     expect(line).toBe(line.trim());
   });

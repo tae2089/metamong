@@ -8,14 +8,23 @@ import { highlightCode } from "./chat-code";
 import {
   arrowUpIcon,
   checkIcon,
+  chevronIcon,
   copyIcon,
   fileIcon,
+  globeIcon,
   newTabIcon,
+  pencilIcon,
+  plugIcon,
   plusIcon,
   queueIcon,
   rewindIcon,
+  screenIcon,
+  searchIcon,
   slashIcon,
+  sparkleIcon,
   stopIcon,
+  terminalIcon,
+  wrenchIcon,
 } from "./icons";
 import { controls } from "./styles";
 import {
@@ -529,6 +538,8 @@ export class MetamongChat extends LitElement {
         font-size: 0.9em;
       }
       .spinner {
+        flex: none;
+        box-sizing: border-box;
         width: 12px;
         height: 12px;
         border: 2px solid var(--mm-border-strong);
@@ -780,10 +791,72 @@ export class MetamongChat extends LitElement {
         padding: 1px 8px;
         background: transparent;
       }
+      li.tool,
       li.tool summary {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      li.tool:has(details) {
+        display: block;
+      }
+      li.tool summary,
+      li.activity summary {
         cursor: pointer;
+        list-style: none;
+        border-radius: 4px;
+        padding: 1px 4px;
+        margin: 0 -4px;
+      }
+      li.tool summary::-webkit-details-marker,
+      li.activity summary::-webkit-details-marker {
+        display: none;
+      }
+      li.tool summary:hover,
+      li.activity summary:hover {
+        background: var(--mm-raised);
+      }
+      .tool-icon {
+        display: inline-flex;
+        flex: none;
+      }
+      .tool-name {
+        flex: none;
+        font-weight: 600;
+      }
+      .tool-detail {
+        flex: 0 1 auto;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
+        font-family: var(--mm-mono, ui-monospace, monospace);
+      }
+      .tool-meta {
+        flex: none;
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+      li.tool .chevron,
+      li.activity .chevron {
+        display: inline-flex;
+        flex: none;
+        transform: rotate(-90deg);
+        transition: transform 0.15s;
+      }
+      li.tool:not(:has(.tool-meta)) summary .chevron {
+        margin-left: auto;
+      }
+      details[open] > summary > .chevron {
+        transform: none;
+      }
+      .tool-body {
+        white-space: normal;
+        margin: 4px 0 6px 20px;
+        padding: 6px 8px;
+        border: 1px solid var(--mm-border);
+        border-radius: 6px;
+        background: var(--mm-raised);
       }
       li.tool pre.tool-output {
         white-space: pre-wrap;
@@ -896,8 +969,13 @@ export class MetamongChat extends LitElement {
         color: var(--mm-muted);
         font-size: 12px;
       }
-      .activity summary {
-        cursor: pointer;
+      li.activity:has(> details) {
+        border-left: none;
+      }
+      li.activity > details > summary {
+        display: flex;
+        align-items: center;
+        gap: 6px;
       }
       .activity ul {
         list-style: none;
@@ -2251,6 +2329,7 @@ export class MetamongChat extends LitElement {
                       <details>
                         <summary>
                           ${msg(str`Tool activity ${group.length}`)}${group.some((message) => message.is_error) ? msg(" \u00b7 includes failures") : ""}
+                          <span class="chevron">${chevronIcon(12, true)}</span>
                         </summary>
                         <ul>
                           ${repeat(
@@ -2867,14 +2946,20 @@ export class MetamongChat extends LitElement {
         : subagent && !m.completed
           ? msg(str`${label} running`)
           : label;
-      const line = [
-        name,
-        m.detail,
+      const meta = [
         m.duration_ms ? durationText(m.duration_ms) : "",
         m.exit_code != null ? msg(str`Exit code ${m.exit_code}`) : "",
       ]
         .filter(Boolean)
         .join(" · ");
+      const running = !m.completed && !m.is_error && this.responding;
+      // No template whitespace: the row keeps white-space, so spaces go inside the parts.
+      const icon = running
+        ? html`<span class="spinner" aria-hidden="true"></span>`
+        : html`<span class="tool-icon">${toolIcon(m.tool_name)}</span>`;
+      const detail = m.detail ? html`<span class="tool-detail"> ${m.detail}</span>` : null;
+      const metaPart = meta ? html`<span class="tool-meta"> ${meta}</span>` : null;
+      const line = html`${icon}<span class="tool-name">${name}</span>${detail}${metaPart}`;
       const outcome = subagent
         ? m.is_error
           ? msg("Subagent failed")
@@ -2885,50 +2970,52 @@ export class MetamongChat extends LitElement {
       if (m.completed) {
         return html`<li data-message class=${cls}>
           <details>
-            <summary>${line}</summary>
-            <div>${outcome}</div>
-            ${
-              m.changed_paths?.length
-                ? html`<div>
-                    ${msg("File changes seen while running")}
-                    <ul>
-                      ${m.changed_paths.map((path) => html`<li>${path}</li>`)}
-                    </ul>
-                  </div>`
-                : null
-            }
-            ${m.input_fields?.length ? html`<div>${msg(str`Input fields · ${m.input_fields.join(", ")}`)}</div>` : null}
-            ${m.result_bytes ? html`<div>${msg(str`Result size · ${m.result_bytes.toLocaleString()} bytes`)}</div>` : null}
-            ${m.output ? html`<pre class="tool-output">${m.output}</pre>` : null}
-            ${
-              m.links?.some((link) => isWebURL(link.url))
-                ? html`<ul class="web-links" aria-label=${msg("Search results")}>
-                    ${m.links
-                      .filter((link) => isWebURL(link.url))
-                      .map(
-                        (link) =>
-                          html`<li>
-                            <button
-                              type="button"
-                              class="web-link"
-                              title=${link.url}
-                              @click=${() => this.openLink(link.url)}
-                            >
-                              ${link.title || link.url}
-                            </button>
-                          </li>`,
-                      )}
-                  </ul>`
-                : null
-            }
-            ${
-              m.edit
-                ? html`<div class="code-block">
-                    <strong>${m.edit.file}</strong>
-                    ${renderEditText(m.edit)}
-                  </div>`
-                : null
-            }
+            <summary>${line}<span class="chevron">${chevronIcon(12, true)}</span></summary>
+            <div class="tool-body">
+              <div>${outcome}</div>
+              ${
+                m.changed_paths?.length
+                  ? html`<div>
+                      ${msg("File changes seen while running")}
+                      <ul>
+                        ${m.changed_paths.map((path) => html`<li>${path}</li>`)}
+                      </ul>
+                    </div>`
+                  : null
+              }
+              ${m.input_fields?.length ? html`<div>${msg(str`Input fields · ${m.input_fields.join(", ")}`)}</div>` : null}
+              ${m.result_bytes ? html`<div>${msg(str`Result size · ${m.result_bytes.toLocaleString()} bytes`)}</div>` : null}
+              ${m.output ? html`<pre class="tool-output">${m.output}</pre>` : null}
+              ${
+                m.links?.some((link) => isWebURL(link.url))
+                  ? html`<ul class="web-links" aria-label=${msg("Search results")}>
+                      ${m.links
+                        .filter((link) => isWebURL(link.url))
+                        .map(
+                          (link) =>
+                            html`<li>
+                              <button
+                                type="button"
+                                class="web-link"
+                                title=${link.url}
+                                @click=${() => this.openLink(link.url)}
+                              >
+                                ${link.title || link.url}
+                              </button>
+                            </li>`,
+                        )}
+                    </ul>`
+                  : null
+              }
+              ${
+                m.edit
+                  ? html`<div class="code-block">
+                      <strong>${m.edit.file}</strong>
+                      ${renderEditText(m.edit)}
+                    </div>`
+                  : null
+              }
+            </div>
           </details>
         </li>`;
       }
@@ -3344,6 +3431,34 @@ function toolLabel(name: string): string {
   if (own) return own();
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   return mcp ? `${mcp[1]} · ${mcp[2]}` : name;
+}
+
+/** The icon a tool row shows for the kind of work the tool does. */
+function toolIcon(name: string) {
+  if (isSubagentTool(name)) return sparkleIcon(14);
+  if (ownTools.has(name)) return screenIcon(14);
+  if (name.startsWith("mcp__")) return plugIcon(14);
+  switch (name) {
+    case "Bash":
+    case "BashOutput":
+      return terminalIcon(14);
+    case "Read":
+    case "Write":
+      return fileIcon(14);
+    case "Edit":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return pencilIcon(14);
+    case "Grep":
+    case "Glob":
+    case "ToolSearch":
+      return searchIcon(14);
+    case "WebSearch":
+    case "WebFetch":
+      return globeIcon(14);
+    default:
+      return wrenchIcon(14);
+  }
 }
 
 function isSubagentTool(name: string) {
