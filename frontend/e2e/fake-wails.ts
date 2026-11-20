@@ -50,6 +50,7 @@ let rejectAll = false;
 let allowCanvasDelete = true;
 let allowConversationClear = true;
 let failCanvasAPI = false;
+let failTerminalRestore = false;
 
 const sessionListeners = new Set<(s: SessionInfo) => void>();
 const surfaceListeners = new Set<(sessionId: string, s: Surface) => void>();
@@ -144,6 +145,8 @@ declare global {
       allowCanvasDelete(on: boolean): void;
       allowConversationClear(on: boolean): void;
       failCanvasAPI(on: boolean): void;
+      /** While on, reading earlier terminal output rejects. */
+      failTerminalRestore(on: boolean): void;
     };
   }
 }
@@ -197,6 +200,9 @@ window.__metamong = {
   },
   failCanvasAPI: (on) => {
     failCanvasAPI = on;
+  },
+  failTerminalRestore: (on) => {
+    failTerminalRestore = on;
   },
 };
 
@@ -450,6 +456,7 @@ export function onTerminalOutput(
 }
 
 export async function terminalOutput(sessionId: string): Promise<{ data: string; end: number }> {
+  if (failTerminalRestore) throw new Error("terminal output unavailable");
   const stream = terminalStreams.get(sessionId) ?? "";
   return { data: btoa(stream), end: stream.length };
 }

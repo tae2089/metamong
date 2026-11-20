@@ -38,6 +38,7 @@ export class MetamongTerminal extends LitElement {
     sessionId: { attribute: false },
     active: { type: Boolean },
     writeError: { state: true },
+    restoreFailed: { state: true },
     preedit: { state: true },
   };
 
@@ -47,6 +48,8 @@ export class MetamongTerminal extends LitElement {
   declare active: boolean;
   /** Why the last keystrokes did not reach the PTY; empty after a write succeeds. */
   declare writeError: string;
+  /** True when earlier output could not be read; new output still appears. */
+  declare restoreFailed: boolean;
   /** The Hangul syllable being typed and where its cursor cell is, or undefined. */
   declare preedit: Preedit | undefined;
 
@@ -196,6 +199,7 @@ export class MetamongTerminal extends LitElement {
 
   private async restoreOutput(term: Terminal) {
     this.streamEnd = 0;
+    this.restoreFailed = false;
     try {
       const snapshot = await terminalOutput(this.sessionId);
       if (this.term !== term) return;
@@ -206,6 +210,7 @@ export class MetamongTerminal extends LitElement {
       }
     } catch (error) {
       console.warn("terminal output could not be restored", error);
+      if (this.term === term) this.restoreFailed = true;
     }
     if (this.term !== term) return;
     const pending = this.pending ?? [];
@@ -307,7 +312,11 @@ export class MetamongTerminal extends LitElement {
     return html`${
         this.writeError
           ? html`<p class="error" role="alert">입력을 보내지 못했습니다: ${this.writeError}</p>`
-          : null
+          : this.restoreFailed
+            ? html`<p class="error" role="status">
+                이전 터미널 출력을 불러오지 못했습니다. 새 출력부터 표시합니다.
+              </p>`
+            : null
       }
       <div class="screen"></div>
       ${

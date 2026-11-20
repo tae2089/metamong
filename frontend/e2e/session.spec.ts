@@ -781,3 +781,14 @@ test("switching views does not resend an unchanged terminal size", async ({ page
   await expect(page.locator("metamong-terminal .xterm")).toBeVisible();
   expect(await page.evaluate(() => window.__metamong.calls.resizes.length)).toBe(1);
 });
+
+test("tells the user when earlier terminal output cannot be restored", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => window.__metamong.failTerminalRestore(true));
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await expect(page.locator("metamong-terminal").getByRole("status")).toContainText(
+    "이전 터미널 출력을 불러오지 못했습니다",
+  );
+  await page.evaluate(() => window.__metamong.output("s1", "after\r\n"));
+  await expect(page.locator("metamong-terminal .xterm-rows")).toContainText("after");
+});
