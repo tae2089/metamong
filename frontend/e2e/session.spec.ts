@@ -371,9 +371,16 @@ test("shows usage reported by the selected Claude session", async ({ page }) => 
       },
     }),
   );
-  await expect(page.getByText(/컨텍스트 0%/u)).toBeVisible();
-  await expect(page.getByText("5시간 사용량 21%")).toHaveAttribute("title", /초기화/u);
-  await expect(page.getByText(/7일 사용량/u)).toHaveCount(0);
+  const ring = page.getByRole("button", { name: "컨텍스트 사용량" });
+  await expect(ring).toHaveAttribute("title", /컨텍스트 0%/u);
+  await ring.click();
+  const usage = page.getByRole("group", { name: "Claude 사용량" });
+  await expect(usage.getByText(/컨텍스트 0%/u)).toBeVisible();
+  await expect(usage.getByText("5시간 사용량 21%")).toBeVisible();
+  await expect(usage.getByText(/초기화/u)).toBeVisible();
+  await expect(usage.getByText(/7일 사용량/u)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(usage).toHaveCount(0);
 });
 
 test("rewinds from an in-chat list into a new tab without leaving the conversation", async ({

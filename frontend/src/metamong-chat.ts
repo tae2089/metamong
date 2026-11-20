@@ -42,6 +42,8 @@ import { msg, str } from "@lit/localize";
 import { errorText } from "./errors";
 import { findTextRanges } from "./text-find";
 import "./metamong-find-bar";
+import "./metamong-usage-ring";
+import { renderRateDetail } from "./usage";
 
 const slashCommands = [
   {
@@ -2080,39 +2082,7 @@ export class MetamongChat extends LitElement {
     return html`
       <!-- One element in the first grid row so the list stays in the 1fr row. -->
       <div>
-        ${
-          this.usage
-            ? html`<div class="history-controls" aria-label=${msg("Claude usage")}>
-                ${
-                  this.usage.context_window?.used_percentage !== undefined
-                    ? html` <small
-                        >${msg(str`Context ${usagePercent(this.usage.context_window.used_percentage)} · limit ${this.usage.context_window.context_window_size.toLocaleString()} tokens`)}</small
-                      >`
-                    : null
-                }
-                ${renderRateWindow(msg("5 hours"), this.usage.rate_limits?.five_hour)}
-                ${renderRateWindow(msg("7 days"), this.usage.rate_limits?.seven_day)}
-              </div>`
-            : null
-        }
         ${this.renderViewControls(conversation)}
-        ${
-          contextTokens
-            ? html`<div class="history-controls">
-                <small
-                  title=${msg("Input tokens of the last request Claude recorded, including cached input.")}
-                  >${msg(str`Last request input · ${contextTokens.toLocaleString()} tokens`)}</small
-                >
-                <button
-                  type="button"
-                  ?disabled=${!(this.status === "idle" || this.status === "done") || !!this.waitingForms.length || !!this.permissions.length}
-                  @click=${() => this.dispatchEvent(new CustomEvent("open-context"))}
-                >
-                  ${msg("Context details")}
-                </button>
-              </div>`
-            : null
-        }
         ${
           this.status === "working" || this.status === "blocked"
             ? html`<div class="blocked">
@@ -2351,6 +2321,12 @@ export class MetamongChat extends LitElement {
               ${msg("Attach")}
             </button>
             <input type="file" multiple hidden @change=${this.onPickFiles} />
+            <metamong-usage-ring
+              .usage=${this.usage}
+              .contextTokens=${contextTokens ?? 0}
+              .canOpenDetails=${!this.settledReason()}
+              @open-context=${() => this.dispatchEvent(new CustomEvent("open-context"))}
+            ></metamong-usage-ring>
             <div class="composer-send">
               ${
                 this.status === "working"
@@ -3006,19 +2982,6 @@ export class MetamongChat extends LitElement {
   }
 }
 
-function usagePercent(value: number) {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + "%";
-}
-
-function renderRateDetail(label: string, window?: { used_percentage: number; resets_at?: number }) {
-  if (!window) return null;
-  const reset = window.resets_at ? new Date(window.resets_at * 1000) : null;
-  return html`<li>
-    ${msg(str`${label} usage ${usagePercent(window.used_percentage)}`)}
-    ${reset ? html`<small>${msg(str`Resets · ${reset.toLocaleString()}`)}</small>` : null}
-  </li>`;
-}
-
 /** Shows a message's local time, with the full date on hover. */
 function renderMessageTime(at?: string) {
   const time = at ? new Date(at) : null;
@@ -3045,14 +3008,6 @@ function rewindChoices(messages: ChatMessage[]) {
     answerId = "";
   }
   return choices.reverse();
-}
-
-function renderRateWindow(label: string, window?: { used_percentage: number; resets_at?: number }) {
-  if (!window) return null;
-  const reset = window.resets_at ? new Date(window.resets_at * 1000) : null;
-  return html`<small title=${reset ? msg(str`Resets · ${reset.toLocaleString()}`) : ""}
-    >${msg(str`${label} usage ${usagePercent(window.used_percentage)}`)}</small
-  >`;
 }
 
 function isQueueableText(text: string) {

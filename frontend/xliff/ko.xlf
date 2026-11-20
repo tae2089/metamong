@@ -751,7 +751,7 @@
   <target>Claude 사용량</target>
 </trans-unit>
 <trans-unit id="s3b0fd158231f4c2c">
-  <source>Context <x id="0" equiv-text="${usagePercent(this.usage.context_window.used_percentage)}"/> · limit <x id="1" equiv-text="${this.usage.context_window.context_window_size.toLocaleString()}"/> tokens</source>
+  <source>Context <x id="0" equiv-text="${usagePercent(used)}"/> · limit <x id="1" equiv-text="${context.context_window_size.toLocaleString()}"/> tokens</source>
   <target>컨텍스트 <x id="0" equiv-text="${usagePercent(this.usage.context_window.used_percentage)}"/> · 한도 <x id="1" equiv-text="${this.usage.context_window.context_window_size.toLocaleString()}"/> 토큰</target>
 </trans-unit>
 <trans-unit id="sac8dcb1be0ba740f">
@@ -767,7 +767,7 @@
   <target>Claude가 마지막으로 기록한 요청의 입력 토큰 수. 캐시 입력 포함.</target>
 </trans-unit>
 <trans-unit id="s427a788fef4b3fe7">
-  <source>Last request input · <x id="0" equiv-text="${contextTokens.toLocaleString()}"/> tokens</source>
+  <source>Last request input · <x id="0" equiv-text="${this.contextTokens.toLocaleString()}"/> tokens</source>
   <target>최근 요청 입력 · <x id="0" equiv-text="${contextTokens.toLocaleString()}"/> 토큰</target>
 </trans-unit>
 <trans-unit id="s91e5337b69152e62">

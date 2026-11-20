@@ -136,6 +136,20 @@ function permission(id: string, command: string, extra: Partial<PermissionReques
   return { id, command, expires_at: new Date().toISOString(), ...extra };
 }
 
+/** Opens the context ring by the input and returns the text of its usage panel. */
+async function openUsage(el: HTMLElement) {
+  const ring = el.shadowRoot?.querySelector("metamong-usage-ring");
+  const button = ring?.shadowRoot?.querySelector<HTMLButtonElement>(
+    'button[aria-label="컨텍스트 사용량"]',
+  );
+  if (!ring || !button) throw new Error("no context ring by the input");
+  button.click();
+  await ring.updateComplete;
+  const panel = ring.shadowRoot?.querySelector('[role="group"]');
+  if (!panel) throw new Error("usage panel did not open");
+  return panel.textContent ?? "";
+}
+
 describe("metamong-chat", () => {
   beforeEach(() => {
     fake.latestReceipt = "";
@@ -924,9 +938,10 @@ describe("metamong-chat", () => {
       rate_limits: { five_hour: { used_percentage: 21, resets_at: 1780000000 } },
     };
     await el.updateComplete;
-    expect(shadowText(el)).toContain("컨텍스트 0%");
-    expect(shadowText(el)).toContain("5시간 사용량 21%");
-    expect(shadowText(el)).not.toContain("7일 사용량");
+    const usage = await openUsage(el);
+    expect(usage).toContain("컨텍스트 0%");
+    expect(usage).toContain("5시간 사용량 21%");
+    expect(usage).not.toContain("7일 사용량");
   });
 
   it("shows the latest reported context input tokens", async () => {
@@ -936,7 +951,30 @@ describe("metamong-chat", () => {
       { ...text("a2", "assistant", "second"), context_input_tokens: 90 },
     ]);
     await el.updateComplete;
-    expect(shadowText(el)).toContain("최근 요청 입력 · 90 토큰");
+    expect(await openUsage(el)).toContain("최근 요청 입력 · 90 토큰");
+  });
+
+  it("asks for context details from the ring only while Claude is idle", async () => {
+    const el = await mount();
+    el.status = "idle";
+    emit([{ ...text("a1", "assistant", "first"), context_input_tokens: 90 }]);
+    await el.updateComplete;
+    let asked = 0;
+    el.addEventListener("open-context", () => asked++);
+    await openUsage(el);
+    const ring = el.shadowRoot?.querySelector("metamong-usage-ring");
+    const details = () =>
+      [...(ring?.shadowRoot?.querySelectorAll("button") ?? [])].find(
+        (button) => button.textContent?.trim() === "컨텍스트 상세",
+      );
+
+    details()?.click();
+    expect(asked).toBe(1);
+
+    el.status = "working";
+    await el.updateComplete;
+    await openUsage(el);
+    expect(details()?.disabled).toBe(true);
   });
 
   it("highlights known code languages and keeps code text literal", async () => {
