@@ -1,12 +1,17 @@
 import { msg } from "@lit/localize";
 import type { SessionInfo } from "./wails";
 
+/** What a notice tells; its text is chosen when drawn, in the current language. */
+export type NoticeKind = "ended" | "settings";
+
 /** One notice in the title bar list (docs/frontend.md). */
 export interface Notice {
   id: string;
   sessionId: string;
   sessionTitle: string;
-  text: string;
+  kind?: NoticeKind;
+  /** The text of a notice stored before notices had a kind, in the language it was made in. */
+  text?: string;
   /** Extra lines, such as settings file paths; drawn as text only. */
   lines: string[];
 }
@@ -29,17 +34,25 @@ export function running(s: SessionInfo): boolean {
 export function noticeFor(before: SessionInfo | undefined, after: SessionInfo): NoticeDraft | null {
   const base = { sessionId: after.session_id, sessionTitle: after.title };
   if (before && running(before) && after.status === "exited") {
-    return { ...base, text: msg("The session ended"), lines: [] };
+    return { ...base, kind: "ended", lines: [] };
   }
   const started = before === undefined || before.status === "exited";
   if (started && running(after) && after.warnings.length > 0) {
-    return {
-      ...base,
-      text: msg("The work folder has settings files. They can change how the agent works."),
-      lines: [...after.warnings],
-    };
+    return { ...base, kind: "settings", lines: [...after.warnings] };
   }
   return null;
+}
+
+/** The notice text in the current UI language. */
+export function noticeText(n: Notice): string {
+  switch (n.kind) {
+    case "ended":
+      return msg("The session ended");
+    case "settings":
+      return msg("The work folder has settings files. They can change how the agent works.");
+    default:
+      return n.text ?? "";
+  }
 }
 
 let seq = 0;
@@ -58,7 +71,9 @@ function isNotice(v: unknown): v is Notice {
     typeof n.id === "string" &&
     typeof n.sessionId === "string" &&
     typeof n.sessionTitle === "string" &&
-    typeof n.text === "string" &&
+    (n.kind === "ended" ||
+      n.kind === "settings" ||
+      (n.kind === undefined && typeof n.text === "string")) &&
     Array.isArray(n.lines) &&
     n.lines.every((l) => typeof l === "string")
   );

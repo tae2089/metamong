@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { addNotice, noticeFor, readNotices, writeNotices, type Notice } from "./notices";
+import { setLocale } from "./i18n";
+import {
+  addNotice,
+  noticeFor,
+  noticeText,
+  readNotices,
+  writeNotices,
+  type Notice,
+} from "./notices";
 import type { SessionInfo } from "./wails";
 
 function info(status: SessionInfo["status"], warnings: string[] = []): SessionInfo {
@@ -7,7 +15,7 @@ function info(status: SessionInfo["status"], warnings: string[] = []): SessionIn
 }
 
 function notice(id: string): Notice {
-  return { id, sessionId: "s1", sessionTitle: "새 세션", text: "세션이 종료되었습니다", lines: [] };
+  return { id, sessionId: "s1", sessionTitle: "새 세션", kind: "ended", lines: [] };
 }
 
 describe("noticeFor", () => {
@@ -15,7 +23,7 @@ describe("noticeFor", () => {
     expect(noticeFor(info("working"), info("exited"))).toMatchObject({
       sessionId: "s1",
       sessionTitle: "새 세션",
-      text: "세션이 종료되었습니다",
+      kind: "ended",
     });
   });
 
@@ -56,7 +64,7 @@ describe("addNotice", () => {
     const list = addNotice([notice("old")], {
       sessionId: "s2",
       sessionTitle: "다른 세션",
-      text: "세션이 종료되었습니다",
+      kind: "ended",
       lines: [],
     });
 
@@ -78,6 +86,40 @@ describe("addNotice", () => {
     const two = addNotice(one, notice("x"));
 
     expect(two[0]?.id).not.toBe(two[1]?.id);
+  });
+});
+
+describe("noticeText", () => {
+  afterEach(async () => {
+    localStorage.clear();
+    await setLocale("ko");
+  });
+
+  it("shows a notice made in another language in the current language", async () => {
+    await setLocale("en");
+    const ended = noticeFor(info("working"), info("exited"));
+    const settings = noticeFor(undefined, info("idle", [".mcp.json"]));
+    if (!ended || !settings) throw new Error("no notice");
+    writeNotices(
+      [addNotice([], ended)[0], addNotice([], settings)[0]].filter((n) => n !== undefined),
+    );
+    await setLocale("ko");
+
+    expect(readNotices().map(noticeText)).toEqual([
+      "세션이 종료되었습니다",
+      "작업 폴더에 설정 파일이 있습니다. Agent 동작에 영향을 줄 수 있습니다.",
+    ]);
+  });
+
+  it("shows the saved text of a notice stored without a kind", () => {
+    localStorage.setItem(
+      "metamong.notices",
+      JSON.stringify([
+        { id: "a", sessionId: "s1", sessionTitle: "", text: "The session ended", lines: [] },
+      ]),
+    );
+
+    expect(readNotices().map(noticeText)).toEqual(["The session ended"]);
   });
 });
 
@@ -103,7 +145,14 @@ describe("stored notices", () => {
   it("drops stored items of the wrong shape", () => {
     localStorage.setItem(
       "metamong.notices",
-      JSON.stringify([notice("a"), { id: 1 }, { ...notice("b"), lines: [2] }, null]),
+      JSON.stringify([
+        notice("a"),
+        { id: 1 },
+        { ...notice("b"), lines: [2] },
+        { ...notice("c"), kind: "x" },
+        { ...notice("d"), kind: undefined },
+        null,
+      ]),
     );
 
     expect(readNotices()).toEqual([notice("a")]);

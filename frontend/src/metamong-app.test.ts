@@ -43,6 +43,11 @@ vi.mock("./metamong-session", () => ({}));
 import "./metamong-app";
 import type { MetamongApp } from "./metamong-app";
 import type { MetamongNotices } from "./metamong-notices";
+import { noticeText, type Notice } from "./notices";
+
+function textOf(n: Notice | undefined): string | undefined {
+  return n && noticeText(n);
+}
 
 function info(id: string, title = "", status: SessionStatus = "idle"): SessionInfo {
   return { session_id: id, title, status, warnings: [] };
@@ -384,7 +389,7 @@ describe("metamong-app", () => {
     button(tabs(el)[0], "세션 다시 열기").click();
 
     await vi.waitFor(async () => expect(await bellCount(el)).toBe("1"));
-    expect(notices(el).notices[0]?.text).toBe("세션이 종료되었습니다");
+    expect(textOf(notices(el).notices[0])).toBe("세션이 종료되었습니다");
   });
 
   it("tells both settings files and the exit when a reopened agent exits before the reopen returns", async () => {
@@ -400,7 +405,7 @@ describe("metamong-app", () => {
 
     await vi.waitFor(async () => expect(await bellCount(el)).toBe("2"));
     expect(notices(el).notices.map((n) => n.lines)).toContainEqual([".mcp.json"]);
-    expect(notices(el).notices.map((n) => n.text)).toContain("세션이 종료되었습니다");
+    expect(notices(el).notices.map(noticeText)).toContain("세션이 종료되었습니다");
   });
 
   it("tells nothing when a reopened agent starts without settings files", async () => {
@@ -459,7 +464,7 @@ describe("metamong-app", () => {
     emit(info("a", "first", "exited"));
 
     expect(await bellCount(el)).toBe("1");
-    expect(notices(el).notices[0]?.text).toBe("세션이 종료되었습니다");
+    expect(textOf(notices(el).notices[0])).toBe("세션이 종료되었습니다");
   });
 
   it("tells with a notice when a running session exits", async () => {
@@ -504,7 +509,8 @@ describe("metamong-app", () => {
 
     await vi.waitFor(async () => expect(await tabLabels(el)).toHaveLength(2));
     expect(await bellCount(el)).toBe("1");
-    expect(notices(el).notices[0]).toMatchObject({ sessionId: "b", text: "세션이 종료되었습니다" });
+    expect(notices(el).notices[0]?.sessionId).toBe("b");
+    expect(textOf(notices(el).notices[0])).toBe("세션이 종료되었습니다");
   });
 
   it("tells about a session that a change during the load brings and the list lacks", async () => {

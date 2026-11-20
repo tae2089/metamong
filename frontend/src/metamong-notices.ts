@@ -1,7 +1,7 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import type { Notice } from "./notices";
+import { noticeText, type Notice } from "./notices";
 import { controls } from "./styles";
 
 /** How long a new notice stays as a toast, in ms (docs/frontend.md). */
@@ -295,7 +295,7 @@ export class MetamongNotices extends LitElement {
   /** Text only: lines can hold file paths from the agent's folder. */
   private renderNotice(n: Notice) {
     return html`<span class="session">${n.sessionTitle || msg("New session")}</span>
-      <span>${n.text}</span>
+      <span>${noticeText(n)}</span>
       ${
         n.lines.length > 0
           ? html`<ul>

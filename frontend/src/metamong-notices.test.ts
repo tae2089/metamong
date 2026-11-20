@@ -8,7 +8,7 @@ function notice(id: string, sessionId = "s1"): Notice {
     id,
     sessionId,
     sessionTitle: "새 세션",
-    text: "세션이 종료되었습니다",
+    kind: "ended",
     lines: [],
   };
 }
