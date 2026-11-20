@@ -108,13 +108,18 @@ function pressEnter(el: MetamongChat, init: KeyboardEventInit = {}) {
   );
 }
 
+/** A button's accessible name: its aria-label, or else its text. */
+function nameOf(button: Element): string {
+  return button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "";
+}
+
 function shadowText(el: MetamongChat): string {
   return el.shadowRoot?.textContent ?? "";
 }
 
 function button(el: MetamongChat, label: string): HTMLButtonElement {
   const found = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
-    (b) => b.textContent?.trim() === label,
+    (b) => nameOf(b) === label,
   );
   if (!found) throw new Error(`no button ${label}`);
   return found;
@@ -375,7 +380,7 @@ describe("metamong-chat", () => {
       await settle(el);
 
       const queue = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
-        (b) => b.textContent?.trim() === "대기 목록에 추가",
+        (b) => nameOf(b) === "대기 목록에 추가",
       );
 
       expect(queue?.disabled).toBe(false);
@@ -759,7 +764,7 @@ describe("metamong-chat", () => {
       await el.updateComplete;
       expect(stop(el)?.disabled).toBe(true);
       [...(el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".queued-drafts button") ?? [])]
-        .find((b) => b.textContent?.trim() === "삭제")
+        .find((b) => nameOf(b) === "삭제")
         ?.click();
       await el.updateComplete;
       expect(stop(el)?.textContent?.trim()).toBe("중지");
@@ -965,7 +970,7 @@ describe("metamong-chat", () => {
     const ring = el.shadowRoot?.querySelector("metamong-usage-ring");
     const details = () =>
       [...(ring?.shadowRoot?.querySelectorAll("button") ?? [])].find(
-        (button) => button.textContent?.trim() === "컨텍스트 상세",
+        (button) => nameOf(button) === "컨텍스트 상세",
       );
 
     details()?.click();
@@ -1060,7 +1065,7 @@ describe("metamong-chat", () => {
       const el = await mount("working");
       await type(el, value);
       const queue = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-        (item) => item.textContent?.trim() === "대기 목록에 추가",
+        (item) => nameOf(item) === "대기 목록에 추가",
       );
       expect(queue?.disabled).toBe(true);
       queue?.click();
@@ -1075,7 +1080,7 @@ describe("metamong-chat", () => {
     await type(el, "queued request");
     const button = (label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-        (item) => item.textContent?.trim() === label,
+        (item) => nameOf(item) === label,
       );
     button("대기 목록에 추가")?.click();
     await type(el, "second queued request");
@@ -1236,7 +1241,7 @@ describe("metamong-chat", () => {
   describe("long user messages", () => {
     const button = (el: MetamongChat, label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-        (item) => item.textContent?.trim() === label,
+        (item) => nameOf(item) === label,
       );
     const userText = (el: MetamongChat) =>
       el.shadowRoot?.querySelector<HTMLElement>("li.user .message-text");
@@ -1306,7 +1311,7 @@ describe("metamong-chat", () => {
   describe("steering a queued message", () => {
     const button = (el: MetamongChat, label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-        (item) => item.textContent?.trim() === label,
+        (item) => nameOf(item) === label,
       );
 
     it("sends a queued message into the running response and keeps the draft", async () => {
@@ -1371,7 +1376,7 @@ describe("metamong-chat", () => {
       await el.updateComplete;
 
       const steers = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).filter(
-        (item) => item.textContent?.trim() === "응답에 끼워 넣기",
+        (item) => nameOf(item) === "응답에 끼워 넣기",
       );
       expect(steers.map((b) => b.disabled)).toEqual([true, true]);
     });
@@ -1407,7 +1412,7 @@ describe("metamong-chat", () => {
     const el = await mount("working");
     const button = (label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-        (item) => item.textContent?.trim() === label,
+        (item) => nameOf(item) === label,
       );
     expect(button("종료 확인 중단")).toBeUndefined();
     el.status = "done";
@@ -1430,7 +1435,7 @@ describe("metamong-chat", () => {
     );
     const el = await mount("done");
     const recover = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-      (item) => item.textContent?.trim() === "수신 확인 중단",
+      (item) => nameOf(item) === "수신 확인 중단",
     );
     expect(recover).toBeDefined();
     recover?.click();
@@ -1443,7 +1448,7 @@ describe("metamong-chat", () => {
     const el = await mount("working");
     const button = (label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-        (item) => item.textContent?.trim() === label,
+        (item) => nameOf(item) === label,
       );
     await type(el, "queued request");
     button("대기 목록에 추가")?.click();
@@ -1462,7 +1467,7 @@ describe("metamong-chat", () => {
     const el = await mount("working");
     await type(el, "next message");
     const button = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
-      (item) => item.textContent?.trim() === "대기 목록에 추가",
+      (item) => nameOf(item) === "대기 목록에 추가",
     );
     if (!button) throw new Error("missing queue button");
     button.click();
@@ -1476,7 +1481,7 @@ describe("metamong-chat", () => {
     const reopened = await mount("done");
     expect(fake.sent).toEqual([]);
     const restore = Array.from(reopened.shadowRoot?.querySelectorAll("button") ?? []).find(
-      (item) => item.textContent?.trim() === "입력창으로",
+      (item) => nameOf(item) === "입력창으로",
     );
     restore?.click();
     await reopened.updateComplete;
@@ -1499,7 +1504,7 @@ describe("metamong-chat", () => {
     const el = await mount("working");
     await type(el, "next message");
     const stop = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
-      (button) => button.textContent?.trim() === "응답 중단",
+      (button) => nameOf(button) === "응답 중단",
     );
     if (!stop) throw new Error("Missing interrupt button");
     stop.click();
@@ -1670,9 +1675,7 @@ describe("metamong-chat", () => {
     await el.updateComplete;
 
     const panel = el.shadowRoot?.querySelector('[aria-label="대화 되감기"]');
-    [...(panel?.querySelectorAll("button") ?? [])]
-      .find((b) => b.textContent?.trim() === "닫기")
-      ?.click();
+    [...(panel?.querySelectorAll("button") ?? [])].find((b) => nameOf(b) === "닫기")?.click();
     await el.updateComplete;
 
     expect(el.shadowRoot?.querySelector('[aria-label="대화 되감기"]')).toBeNull();
@@ -1745,9 +1748,7 @@ describe("metamong-chat", () => {
       kind: "limit",
     });
     const continueButton = (el: MetamongChat) =>
-      [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
-        (b) => b.textContent?.trim() === "계속",
-      );
+      [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find((b) => nameOf(b) === "계속");
 
     it("shows Claude's limit text as a notice with a continue button", async () => {
       const el = await mount();
@@ -1793,7 +1794,7 @@ describe("metamong-chat", () => {
   describe("reply cut off by quitting", () => {
     const continueButton = (el: MetamongChat) =>
       [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
-        (b) => b.textContent?.trim() === "다시 열고 이어 하기",
+        (b) => nameOf(b) === "다시 열고 이어 하기",
       );
 
     it("offers to continue only in an ended session cut off mid-reply", async () => {
