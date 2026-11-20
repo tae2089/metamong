@@ -29,13 +29,13 @@ func TestQuestionReturnsOnlyOfferedChoicesToPreToolUse(t *testing.T) {
 		t.Fatalf("got %d pending requests", len(requests))
 	}
 	id := requests[0].ID
-	if err := p.resolve(id, "allow"); err == nil {
+	if err := p.resolve(id, "allow", ""); err == nil {
 		t.Fatal("generic approval answered a question")
 	}
-	if err := p.choose(id, "allow", map[string][]string{"Color?": {"Green"}}); err == nil {
+	if err := p.answer(id, map[string][]string{"Color?": {"Green"}}); err == nil {
 		t.Fatal("unsupported answer was accepted")
 	}
-	if err := p.choose(id, "allow", map[string][]string{"Color?": {"Blue"}}); err != nil {
+	if err := p.answer(id, map[string][]string{"Color?": {"Blue"}}); err != nil {
 		t.Fatal(err)
 	}
 	var response struct {

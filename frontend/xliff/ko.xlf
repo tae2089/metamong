@@ -867,7 +867,7 @@
   <target>결과 없음</target>
 </trans-unit>
 <trans-unit id="s394443c00af17f74">
-  <source><x id="0" equiv-text="${request.tool ?? &quot;Bash&quot;}"/> permission</source>
+  <source><x id="0" equiv-text="${tool}"/> permission</source>
   <target><x id="0" equiv-text="${request.tool ?? &quot;Bash&quot;}"/> 실행 권한</target>
 </trans-unit>
 <trans-unit id="sb6fa8b5eb62ca073">
@@ -1713,6 +1713,70 @@
 <trans-unit id="s33a82022419b75b2">
   <source>Could not open the link: <x id="0" equiv-text="${errorText(err)}"/></source>
         <target>링크를 열 수 없습니다: <x id="0" equiv-text="${errorText(err)}"/></target>
+</trans-unit>
+<trans-unit id="sb9d50f8435e8c0e1">
+  <source>Deny reasons can be at most 500 bytes.</source>
+        <target>거절 사유는 500바이트까지 쓸 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s84d81f9cdc2d03f9">
+  <source>Deny reason</source>
+        <target>거절 사유</target>
+</trans-unit>
+<trans-unit id="s25a541c8b6b33c94">
+  <source>Deny reason (optional)</source>
+        <target>거절 사유 (선택)</target>
+</trans-unit>
+<trans-unit id="s343f7c89f2ca0d22">
+  <source>Claude plan</source>
+        <target>Claude 계획</target>
+</trans-unit>
+<trans-unit id="sea8f8bb388badc75">
+  <source>Approve plan</source>
+        <target>계획 승인</target>
+</trans-unit>
+<trans-unit id="sb47eb4a36f60cc3f">
+  <source>Feedback on the plan</source>
+        <target>계획에 대한 의견</target>
+</trans-unit>
+<trans-unit id="s6005ad1bded0634a">
+  <source>Feedback on the plan (optional)</source>
+        <target>계획에 대한 의견 (선택)</target>
+</trans-unit>
+<trans-unit id="s69d9ab23accbef99">
+  <source>Keep planning</source>
+        <target>계속 계획</target>
+</trans-unit>
+<trans-unit id="s10aaf4a9e27925df">
+  <source>Reason: <x id="0" equiv-text="${record.reason}"/></source>
+        <target>사유: <x id="0" equiv-text="${record.reason}"/></target>
+</trans-unit>
+<trans-unit id="sa834816bc79b5f62">
+  <source>Kept planning</source>
+        <target>계속 계획함</target>
+</trans-unit>
+<trans-unit id="scb6d68b39e7ad8c8">
+  <source>Approved the plan</source>
+        <target>계획 승인함</target>
+</trans-unit>
+<trans-unit id="s51f02611a3be6124">
+  <source>Allowed for the session · <x id="0" equiv-text="${label}"/></source>
+        <target>세션 동안 허용함 · <x id="0" equiv-text="${label}"/></target>
+</trans-unit>
+<trans-unit id="sdbede5f074e46779">
+  <source>Denied · <x id="0" equiv-text="${label}"/></source>
+        <target>거절함 · <x id="0" equiv-text="${label}"/></target>
+</trans-unit>
+<trans-unit id="saf3fec03e14a4aa0">
+  <source>Allowed · <x id="0" equiv-text="${label}"/></source>
+        <target>허용함 · <x id="0" equiv-text="${label}"/></target>
+</trans-unit>
+<trans-unit id="s713d3aabf5c1e92f">
+  <source>Allow this command for the session</source>
+        <target>이 명령은 세션 동안 허용</target>
+</trans-unit>
+<trans-unit id="s5fe908230d7eeee9">
+  <source>Allow file edits for the session</source>
+        <target>파일 편집은 세션 동안 허용</target>
 </trans-unit>
 </body>
 </file>

@@ -43,6 +43,11 @@ export interface PermissionRequest {
     "command": string;
     "expires_at": string;
     "questions"?: ChoiceQuestion[] | null;
+
+    /**
+     * SessionAllow reports whether "allow_session" is a valid decision.
+     */
+    "session_allow"?: boolean;
 }
 
 /**

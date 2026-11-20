@@ -183,10 +183,11 @@ export function Reopen(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
- * ResolvePermission responds to one outstanding tool permission request.
+ * ResolvePermission responds to one outstanding tool permission request with
+ * "allow", "allow_session" or "deny" and an optional deny reason.
  */
-export function ResolvePermission(sessionID: string, requestID: string, decision: string): $CancellablePromise<void> {
-    return $Call.ByID(568527443, sessionID, requestID, decision);
+export function ResolvePermission(sessionID: string, requestID: string, decision: string, reason: string): $CancellablePromise<void> {
+    return $Call.ByID(568527443, sessionID, requestID, decision, reason);
 }
 
 /**

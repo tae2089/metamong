@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -25,18 +26,68 @@ type PermissionRequest struct {
 	Command   string           `json:"command"`
 	ExpiresAt time.Time        `json:"expires_at"`
 	Questions []ChoiceQuestion `json:"questions,omitempty"`
+	// SessionAllow reports whether "allow_session" is a valid decision.
+	SessionAllow bool `json:"session_allow,omitempty"`
 }
 
 var errPermissionUnavailable = errors.New("permission request is no longer available")
 
+// Permission decisions (spec §4.6).
+const (
+	decisionAllow        = "allow"
+	decisionAllowSession = "allow_session"
+	decisionDeny         = "deny"
+	maxDenyReasonBytes   = 500
+)
+
+// permissionChoice is the answer sent back to the waiting hook.
+// questionInput answers the AskUserQuestion PreToolUse hook; the other
+// fields fill a PermissionRequest decision.
 type permissionChoice struct {
-	behavior string
-	input    map[string]json.RawMessage
-	result   chan error
+	behavior      string
+	questionInput map[string]json.RawMessage
+	updatedInput  json.RawMessage
+	rules         []permissionRule
+	message       string
+	result        chan error
+}
+
+// permissionRule is one Claude permission rule in the hook's wire format.
+type permissionRule struct {
+	ToolName    string `json:"toolName"`              //nolint:tagliatelle // Claude wire field
+	RuleContent string `json:"ruleContent,omitempty"` //nolint:tagliatelle // Claude wire field
+}
+
+// permissionOffer is what the chat shows for one PermissionRequest hook and
+// what an allow sends back with it.
+type permissionOffer struct {
+	tool    string
+	details string
+	// input is returned as updatedInput on allow; ExitPlanMode needs it.
+	input json.RawMessage
+	// sessionRules are added for the session on "allow_session". None means
+	// that decision is not offered.
+	sessionRules []permissionRule
+}
+
+// choice turns a validated decision into the hook answer.
+func (o permissionOffer) choice(decision, reason string) (permissionChoice, error) {
+	switch decision {
+	case decisionDeny:
+		return permissionChoice{behavior: decisionDeny, message: reason}, nil
+	case decisionAllowSession:
+		if len(o.sessionRules) == 0 {
+			return permissionChoice{}, errors.New("this request cannot be allowed for the session")
+		}
+		return permissionChoice{behavior: decisionAllow, updatedInput: o.input, rules: o.sessionRules}, nil
+	default:
+		return permissionChoice{behavior: decisionAllow, updatedInput: o.input}, nil
+	}
 }
 
 type pendingPermission struct {
 	request       PermissionRequest
+	offer         permissionOffer
 	choice        chan permissionChoice
 	done          <-chan struct{}
 	claimed       bool
@@ -72,29 +123,36 @@ func (p *permissions) notify() {
 
 // Chat permission cards show the whole input, so inputs larger than this go to
 // Claude's own prompt instead: padding must not push part of a command out of view.
+// A plan is Markdown text that the card lays out, so only its size is bounded.
 const (
 	maxPermissionDetailBytes = 8 << 10
 	maxPermissionDetailLines = 64
+	maxPlanBytes             = 64 << 10
 )
 
-func permissionDetails(body []byte) (string, string) {
+// permissionDetails reads a PermissionRequest hook body. It reports false
+// when the chat does not handle the request and Claude's own prompt should.
+func permissionDetails(body []byte) (permissionOffer, bool) {
 	var hook struct {
 		Tool  string          `json:"tool_name"`
 		Input json.RawMessage `json:"tool_input"`
 	}
 	if json.Unmarshal(body, &hook) != nil {
-		return "", ""
+		return permissionOffer{}, false
 	}
-	var details string
+	var offer permissionOffer
 	switch hook.Tool {
 	case "Bash":
 		var input struct {
 			Command string `json:"command"`
 		}
 		if json.Unmarshal(hook.Input, &input) != nil {
-			return "", ""
+			return permissionOffer{}, false
 		}
-		details = input.Command
+		offer.details = input.Command
+		if exactBashRule(input.Command) {
+			offer.sessionRules = []permissionRule{{ToolName: "Bash", RuleContent: input.Command}}
+		}
 	case "Edit", "Write", "MultiEdit":
 		var input struct {
 			Path string `json:"file_path"`
@@ -102,28 +160,62 @@ func permissionDetails(body []byte) (string, string) {
 		var formatted bytes.Buffer
 		if json.Unmarshal(hook.Input, &input) != nil || input.Path == "" ||
 			json.Indent(&formatted, hook.Input, "", "  ") != nil {
-			return "", ""
+			return permissionOffer{}, false
 		}
-		details = formatted.String()
+		offer.details = formatted.String()
+		// An Edit rule covers every built-in file editing tool.
+		offer.sessionRules = []permissionRule{{ToolName: "Edit"}}
+	case "ExitPlanMode":
+		return planOffer(hook.Input)
 	default:
-		return "", ""
+		return permissionOffer{}, false
 	}
-	if len(details) > maxPermissionDetailBytes || strings.Count(details, "\n") >= maxPermissionDetailLines {
-		return "", ""
+	if len(offer.details) > maxPermissionDetailBytes || strings.Count(offer.details, "\n") >= maxPermissionDetailLines ||
+		!plainText(offer.details) || strings.TrimSpace(offer.details) == "" {
+		return permissionOffer{}, false
 	}
-	for _, r := range details {
+	offer.tool = hook.Tool
+	return offer, true
+}
+
+// planOffer reads ExitPlanMode's input. Allowing it must return the input.
+func planOffer(raw json.RawMessage) (permissionOffer, bool) {
+	var input struct {
+		Plan string `json:"plan"`
+	}
+	if json.Unmarshal(raw, &input) != nil || strings.TrimSpace(input.Plan) == "" ||
+		len(input.Plan) > maxPlanBytes || !plainText(input.Plan) {
+		return permissionOffer{}, false
+	}
+	return permissionOffer{tool: "ExitPlanMode", details: input.Plan, input: raw}, true
+}
+
+// plainText reports whether s has no control or format characters other
+// than newline and tab, which could hide part of the text.
+func plainText(s string) bool {
+	for _, r := range s {
 		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
-			return "", ""
+			return false
 		}
 	}
-	return hook.Tool, details
+	return true
 }
 
-func (p *permissions) handle(ctx context.Context, w http.ResponseWriter, tool, command string) {
-	p.wait(ctx, w, PermissionRequest{Tool: tool, Command: command}, nil)
+// exactBashRule reports whether a session rule with this command as its
+// content allows exactly this command. Claude reads "*" as a wildcard and
+// splits commands at shell operators, so such commands get no session rule.
+func exactBashRule(command string) bool {
+	return strings.TrimSpace(command) != "" && !strings.ContainsAny(command, "*&|;`()\n")
 }
 
-func (p *permissions) wait(ctx context.Context, w http.ResponseWriter, request PermissionRequest, questionInput json.RawMessage) {
+func (p *permissions) handle(ctx context.Context, w http.ResponseWriter, offer permissionOffer) {
+	request := PermissionRequest{Tool: offer.tool, Command: offer.details, SessionAllow: len(offer.sessionRules) > 0}
+	p.wait(ctx, w, request, offer, nil)
+}
+
+func (p *permissions) wait(
+	ctx context.Context, w http.ResponseWriter, request PermissionRequest, offer permissionOffer, questionInput json.RawMessage,
+) {
 	id, err := randomHex(16)
 	if err != nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -135,6 +227,7 @@ func (p *permissions) wait(ctx context.Context, w http.ResponseWriter, request P
 	request.ID, request.ExpiresAt = id, deadline
 	item := &pendingPermission{
 		request:       request,
+		offer:         offer,
 		questionInput: questionInput,
 		choice:        make(chan permissionChoice, 1),
 		done:          ctx.Done(),
@@ -184,12 +277,21 @@ func writePermissionResponse(w http.ResponseWriter, choice permissionChoice) err
 	// Bound response I/O so a stalled hook cannot hold a UI call open.
 	_ = response.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	w.Header().Set("Content-Type", "application/json")
-	output := map[string]any{
-		"hookEventName": "PermissionRequest",
-		"decision":      map[string]string{"behavior": choice.behavior},
+	decision := map[string]any{"behavior": choice.behavior}
+	if choice.updatedInput != nil {
+		decision["updatedInput"] = choice.updatedInput
 	}
-	if choice.input != nil {
-		output = map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": choice.input}
+	if len(choice.rules) > 0 {
+		decision["updatedPermissions"] = []map[string]any{{
+			"type": "addRules", "rules": choice.rules, "behavior": decisionAllow, "destination": "session",
+		}}
+	}
+	if choice.message != "" {
+		decision["message"] = choice.message
+	}
+	output := map[string]any{"hookEventName": "PermissionRequest", "decision": decision}
+	if choice.questionInput != nil {
+		output = map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": choice.questionInput}
 	}
 	err := json.NewEncoder(w).Encode(map[string]any{"hookSpecificOutput": output})
 	if err != nil {
@@ -214,32 +316,42 @@ func (p *permissions) list() []PermissionRequest {
 	return list
 }
 
-func (p *permissions) resolve(id, behavior string) error {
-	if behavior != "allow" && behavior != "deny" {
+// resolve answers a permission request with "allow", "allow_session" or
+// "deny". reason goes to Claude and is accepted only with "deny".
+func (p *permissions) resolve(id, decision, reason string) error {
+	switch {
+	case decision != decisionAllow && decision != decisionAllowSession && decision != decisionDeny:
 		return errors.New("invalid permission decision")
+	case reason != "" && decision != decisionDeny:
+		return errors.New("a reason is accepted only with deny")
+	case len(reason) > maxDenyReasonBytes || !utf8.ValidString(reason):
+		return errors.New("the deny reason must be valid UTF-8 of at most 500 bytes")
 	}
-	return p.choose(id, behavior, nil)
+	return p.choose(id, func(item *pendingPermission) (permissionChoice, error) {
+		if item.questionInput != nil {
+			return permissionChoice{}, errors.New("a question needs answers")
+		}
+		return item.offer.choice(decision, reason)
+	})
 }
 
-func (p *permissions) choose(id, behavior string, answers map[string][]string) error {
+// choose sends the choice that answer builds for a pending request.
+func (p *permissions) choose(id string, answer func(*pendingPermission) (permissionChoice, error)) error {
 	p.mu.Lock()
 	item := p.pending[id]
 	if p.closed || !p.chat || item == nil || item.claimed || item.expired() {
 		p.mu.Unlock()
 		return errPermissionUnavailable
 	}
-	var input map[string]json.RawMessage
-	if item.questionInput != nil || answers != nil {
-		var err error
-		input, err = questionAnswer(item, answers)
-		if err != nil {
-			p.mu.Unlock()
-			return err
-		}
+	choice, err := answer(item)
+	if err != nil {
+		p.mu.Unlock()
+		return err
 	}
 	item.claimed = true
 	result := make(chan error, 1)
-	item.choice <- permissionChoice{behavior: behavior, input: input, result: result}
+	choice.result = result
+	item.choice <- choice
 	p.mu.Unlock()
 	return <-result
 }
@@ -280,9 +392,10 @@ func (p *permissions) close() {
 // Permissions returns the session's pending decisions.
 func (s *Session) Permissions() []PermissionRequest { return s.status.permissions.list() }
 
-// ResolvePermission delivers a one-time decision to the original hook.
-func (s *Session) ResolvePermission(id, decision string) error {
-	return s.status.permissions.resolve(id, decision)
+// ResolvePermission delivers a one-time decision to the original hook:
+// "allow", "allow_session" or "deny" with an optional reason (spec §4.6).
+func (s *Session) ResolvePermission(id, decision, reason string) error {
+	return s.status.permissions.resolve(id, decision, reason)
 }
 
 // SetChatPermissions selects whether supported permissions are offered in chat.

@@ -222,8 +222,8 @@ func (r *statusReporter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if event == "PermissionRequest" {
-		if tool, details := permissionDetails(body); strings.TrimSpace(details) != "" {
-			r.permissions.handle(req.Context(), w, tool, details)
+		if offer, ok := permissionDetails(body); ok {
+			r.permissions.handle(req.Context(), w, offer)
 			return
 		}
 	}

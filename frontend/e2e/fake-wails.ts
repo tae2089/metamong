@@ -29,7 +29,12 @@ export type {
 type Calls = {
   modelChanges: { sessionId: string; model: string; effort: string; fastMode: boolean }[];
   answers: { sessionId: string; requestId: string; answers: Record<string, string[]> }[];
-  decisions: { sessionId: string; requestId: string; decision: "allow" | "deny" }[];
+  decisions: {
+    sessionId: string;
+    requestId: string;
+    decision: "allow" | "allow_session" | "deny";
+    reason: string;
+  }[];
   api: APICall[];
   copied: string[];
   writes: { sessionId: string; data: string }[];
@@ -392,11 +397,12 @@ export async function answerQuestion(
 export async function resolvePermission(
   sessionId: string,
   requestId: string,
-  decision: "allow" | "deny",
+  decision: "allow" | "allow_session" | "deny",
+  reason = "",
 ) {
   const requests = permissions.get(sessionId) ?? [];
   if (!requests.some(({ id }) => id === requestId)) throw new Error("Permission expired");
-  calls.decisions.push({ sessionId, requestId, decision });
+  calls.decisions.push({ sessionId, requestId, decision, reason });
   window.__metamong.permissions(
     sessionId,
     requests.filter(({ id }) => id !== requestId),

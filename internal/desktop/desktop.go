@@ -1655,13 +1655,14 @@ func (s *SessionService) Permissions(sessionID string) ([]session.PermissionRequ
 	return sess.Permissions(), nil
 }
 
-// ResolvePermission responds to one outstanding tool permission request.
-func (s *SessionService) ResolvePermission(sessionID, requestID, decision string) error {
+// ResolvePermission responds to one outstanding tool permission request with
+// "allow", "allow_session" or "deny" and an optional deny reason.
+func (s *SessionService) ResolvePermission(sessionID, requestID, decision, reason string) error {
 	sess, err := s.c.running(sessionID)
 	if err != nil {
 		return err
 	}
-	return sess.ResolvePermission(requestID, decision)
+	return sess.ResolvePermission(requestID, decision, reason)
 }
 
 // AnswerQuestion sends a response to one pending Claude question.

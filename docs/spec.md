@@ -223,7 +223,7 @@ Claude Code가 보낸 hook 이벤트로 상태를 정한다.
 - 이벤트는 URL 경로로만 구분한다. Hook 요청 본문에서 최상위 `transcript_path`를 읽고, 권한 요청은 도구 이름과, Bash면 명령, `Edit`·`Write`·`MultiEdit`면 도구 입력 미리보기도 읽는다(§4.6). 본문은 로그에 남기지 않는다. 본문이 1MiB를 넘거나 JSON이 아니면 상태만 처리한다.
 - 대화 훅에서 transcript 경로를 받는다. 현재 기록의 `SessionEnd` 훅에 `reason: clear`가 오면 이전 대화를 숨기고 그 기록의 후속 훅을 무시한다. 새 경로는 `source: clear`인 `SessionStart` 또는 다음 `UserPromptSubmit`에서 받는다(§10).
 - 모르는 이벤트 이름은 404로 거부한다.
-- 대화에서 사용자가 Bash·`Edit`·`Write`·`MultiEdit` 실행을 허용·거절하면 원래 훅의 응답으로 해당 결정을 반환한다. 대기 시간은 최대 60초이고 Claude의 `PermissionRequest` 제한은 75초다. 그 외 훅이나 결정 없이 끝난 훅은 빈 본문의 204로 응답한다.
+- 대화에서 사용자가 Bash·`Edit`·`Write`·`MultiEdit` 실행이나 `ExitPlanMode` 계획을 허용·거절하면 원래 훅의 응답으로 해당 결정을 반환한다. 세션 동안 허용 규칙(`updatedPermissions`), 거절 사유(`message`), 계획 승인 때 원래 입력(`updatedInput`)도 같은 응답에 담는다(§4.6). 대기 시간은 최대 60초이고 Claude의 `PermissionRequest` 제한은 75초다. 그 외 훅이나 결정 없이 끝난 훅은 빈 본문의 204로 응답한다.
 - 대기 중인 권한·질문 요청 수에는 상한이 없다. 각 요청은 60초 대기 시간으로만 끝난다. 토큰을 가진 쪽은 `claude`와 그 자식 프로세스뿐이고 이들은 이미 사용자 권한으로 실행되므로 개수 상한이 막는 위협이 없다.
 - 상태는 참고용이다. 관리 설정(`allowManagedHooksOnly`, `allowedHttpHookUrls`)이 hook을 막거나, 사용자가 응답 중에 중단하면 상태가 늦거나 틀릴 수 있다. 이때도 터미널, 캔버스, MCP 도구는 그대로 동작한다.
 
@@ -265,7 +265,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.DeleteCanvasPanel(session_id, panel)` | 확인한 패널의 ID·revision | 전용 패널 surface를 삭제한다(§4.11) |
 | `SessionService.Send(session_id, text)` | 입력창의 글. UTF-8, 64KiB 이하 | §4.6의 입력 규칙으로 그 세션 PTY에 쓴다 |
 | `SessionService.Permissions(session_id)` | 세션 ID | 현재 대기 중인 권한·질문 요청(도구 이름, Bash 명령 또는 `Edit`·`Write`·`MultiEdit` 입력 미리보기, 질문), 요청 ID와 만료 시각을 읽는다 |
-| `SessionService.ResolvePermission(session_id, request_id, decision)` | 세션 ID, 요청 ID, `allow` 또는 `deny` | 해당 권한 요청에 한 번 응답한다 |
+| `SessionService.ResolvePermission(session_id, request_id, decision, reason)` | 세션 ID, 요청 ID, 결정(`allow`, `allow_session`, `deny`), 거절 사유(`deny`일 때만, 500바이트 이하, 빈 문자열이면 없음) | 해당 권한 요청에 한 번 응답한다 |
 | `SessionService.SetChatPermissions(session_id, chat)` | 세션 ID, 대화 보기 여부 | 권한 표시 위치를 전환한다. 터미널 보기로 전환하면 미결정을 Claude로 인계한다 |
 | `canvas.Service.Surfaces(session_id)` | 세션 ID | 그 세션 SurfaceStore의 surface 저장값 목록(§5.1) |
 | `canvas.API.Run(call)` | API 작업 이름, 인자, 세션·surface ID, revision | 등록된 읽기 작업의 결과를 돌려준다(§4.13) |
@@ -365,7 +365,7 @@ Claude 답변 아래에는 아이콘 버튼을 둔다. **답변 복사**(`aria-l
 
 `AskUserQuestion`은 채팅에 선택형 질문을 표시한다. 답변은 원래 질문과 함께 해당 `PreToolUse` 훅에 돌려준다. 60초 안에 보낸 답이 없거나 사용자가 터미널 인계를 선택하면 Claude의 기본 질문을 사용한다. 로그인·폴더 신뢰·MCP 초기 승인은 대화 화면의 카드로 처리한다(D24). Claude의 원래 화면은 머리말의 **터미널** 보기 버튼(터미널 아이콘)으로 언제든 볼 수 있다.
 
-대화 보기의 Bash, Edit, Write, MultiEdit 권한 요청은 명령 또는 파일 입력 전문과 **이번만 허용**, **거절**을 표시한다. 입력이 8KiB나 64줄을 넘으면 대화 보기에 표시하지 않고 Claude의 기본 확인 화면에 맡긴다. 표시하는 입력은 잘리거나 스크롤 상자에 숨지 않는다. 결정은 원래 권한 훅에 한 번만 반환한다. 앱의 60초 대기가 끝나거나 사용자가 **터미널에서 확인**을 선택하면 Claude의 기본 확인 화면에서 이어서 처리한다. 대기 중인 캔버스 폼은 이름과 이동 버튼을 표시한다. 확인 대기 중에는 작성한 메시지를 보존한다.
+대화 보기의 Bash, Edit, Write, MultiEdit 권한 요청은 명령 또는 파일 입력 전문과 **이번만 허용**, **거절**을 표시한다. 거절 사유 입력란은 선택 사항이며, 사유는 Claude에게 거절 메시지로 전달된다. 사유가 500바이트를 넘으면 보내지 않고 이유를 표시한다. **세션 동안 허용**은 이번 Claude 실행 동안 같은 요청을 다시 묻지 않게 하는 허용 규칙을 Claude 메모리에만 추가한다(`destination: session`). 설정 파일에는 쓰지 않는다. Bash는 명령 전문과 똑같은 명령 하나만 허용한다(**이 명령은 세션 동안 허용**). 명령에 `*`, `&`, `|`, `;`, `` ` ``, `(`, `)`, 줄바꿈이 있으면 규칙이 와일드카드로 넓어지거나 하위 명령으로 나뉘어 맞지 않으므로 이 버튼을 표시하지 않는다. Edit·Write·MultiEdit는 파일 편집 도구 전체를 허용한다(**파일 편집은 세션 동안 허용**, 규칙 `Edit`). 계획 모드의 `ExitPlanMode` 요청은 계획 승인 카드로 표시한다. 카드는 계획 본문을 Markdown으로 보이고 **계획 승인**과 **계속 계획**을 둔다. **계획 승인**은 원래 입력을 그대로 돌려주어 허용하고, **계속 계획**은 거절 사유와 함께 거절한다. 계획이 비었거나 64KiB를 넘거나 제어 문자가 있으면 Claude의 기본 확인 화면에 맡긴다. 결정이 전달되면 대화에서 그 시점의 메시지 뒤에 결정 기록(**허용함**, **세션 동안 허용함**, **거절함**과 사유, **계획 승인함**, **계속 계획함**)을 남긴다. 결정 기록은 앱 화면에만 있고 화면을 다시 불러오면 사라진다. 입력이 8KiB나 64줄을 넘으면 대화 보기에 표시하지 않고 Claude의 기본 확인 화면에 맡긴다. 표시하는 입력은 잘리거나 스크롤 상자에 숨지 않는다. 결정은 원래 권한 훅에 한 번만 반환한다. 앱의 60초 대기가 끝나거나 사용자가 **터미널에서 확인**을 선택하면 Claude의 기본 확인 화면에서 이어서 처리한다. 대기 중인 캔버스 폼은 이름과 이동 버튼을 표시한다. 확인 대기 중에는 작성한 메시지를 보존한다.
 
 **transcript 경로 받기**
 

@@ -218,6 +218,10 @@ type Attachment =
 const longPasteChars = 2000;
 const longPasteLines = 40;
 const maxAttachmentBytes = 20 << 20;
+const maxDenyReasonBytes = 500;
+type PermissionDecision = "allow" | "allow_session" | "deny";
+/** One permission decision shown in the transcript (spec §4.6). */
+type DecisionRecord = { id: string; afterId: string; text: string; reason: string };
 type Completion =
   | AppCommand
   | {
@@ -265,6 +269,7 @@ export class MetamongChat extends LitElement {
     loadError: { state: true },
     permissions: { state: true },
     permissionFeedback: { state: true },
+    decisionRecords: { state: true },
     deciding: { state: true },
     waitingForms: { attribute: false },
     commandIndex: { state: true },
@@ -295,6 +300,7 @@ export class MetamongChat extends LitElement {
   declare loadError: string;
   declare permissions: PermissionRequest[];
   declare permissionFeedback: string;
+  declare decisionRecords: DecisionRecord[];
   declare deciding: boolean;
   declare waitingForms: WaitingForm[];
   declare commandIndex: number;
@@ -374,6 +380,7 @@ export class MetamongChat extends LitElement {
 
   override willUpdate(changed: PropertyValues) {
     if (changed.has("status")) this.trackWorkingTime();
+    if (changed.get("sessionId") !== undefined) this.decisionRecords = [];
     if (
       this.awaitingQueuedCompletion &&
       this.awaitingQueuedCompletion === this.completedPromptId &&
@@ -846,6 +853,18 @@ export class MetamongChat extends LitElement {
         border: 1px solid var(--mm-border);
         border-radius: 6px;
       }
+      .permission .reason {
+        margin: 0 4px;
+        min-width: 0;
+      }
+      .permission .plan {
+        overflow-wrap: anywhere;
+      }
+      .decision {
+        padding: 4px 16px;
+        color: var(--mm-muted);
+        font-size: 12px;
+      }
       .permission label {
         display: flex;
         align-items: baseline;
@@ -873,6 +892,7 @@ export class MetamongChat extends LitElement {
     this.loadError = "";
     this.permissions = [];
     this.permissionFeedback = "";
+    this.decisionRecords = [];
     this.deciding = false;
     this.waitingForms = [];
     this.commandIndex = 0;
@@ -986,14 +1006,34 @@ export class MetamongChat extends LitElement {
     }
   }
 
-  private async decide(requestId: string, decision: "allow" | "deny" | Record<string, string[]>) {
-    if (this.deciding || !this.permissions.some(({ id }) => id === requestId)) return;
+  /** Messages shown in the transcript; the task list shows above the input. */
+  private get conversation() {
+    return this.messages.filter(({ kind }) => kind !== "tasks");
+  }
+
+  private async decide(
+    requestId: string,
+    decision: PermissionDecision | Record<string, string[]>,
+    reason = "",
+  ) {
+    const request = this.permissions.find(({ id }) => id === requestId);
+    if (this.deciding || !request) return;
+    if (new TextEncoder().encode(reason).length > maxDenyReasonBytes) {
+      this.permissionFeedback = msg("Deny reasons can be at most 500 bytes.");
+      return;
+    }
     this.deciding = true;
     this.permissionFeedback = "";
+    const conversation = this.conversation;
+    const afterId = conversation[conversation.length - 1]?.id ?? "";
     try {
       if (typeof decision === "string") {
-        await resolvePermission(this.sessionId, requestId, decision);
-        this.permissionFeedback = decision === "allow" ? msg("Sent allow.") : msg("Sent deny.");
+        await resolvePermission(this.sessionId, requestId, decision, reason);
+        this.permissionFeedback = decision === "deny" ? msg("Sent deny.") : msg("Sent allow.");
+        this.decisionRecords = [
+          ...this.decisionRecords,
+          { id: requestId, afterId, text: decisionText(request, decision), reason },
+        ];
       } else {
         await answerQuestion(this.sessionId, requestId, decision);
         this.permissionFeedback = msg("Sent the selected answers.");
@@ -1849,7 +1889,7 @@ export class MetamongChat extends LitElement {
   override render() {
     const matches = this.commandMatches;
     // The task list is shown above the input, not in the conversation.
-    const conversation = this.messages.filter(({ kind }) => kind !== "tasks");
+    const conversation = this.conversation;
     const editsByTurnEnd = turnEdits(conversation);
     const latest = conversation.at(-1);
     const contextTokens = this.messages.findLast(
@@ -1973,7 +2013,17 @@ export class MetamongChat extends LitElement {
                     </li>`
               }
               ${this.renderTurnEdits(editsByTurnEnd.get(group[group.length - 1].id))}
+              ${this.renderDecisions(
+                this.decisionRecords.filter(({ afterId }) =>
+                  group.some(({ id }) => id === afterId),
+                ),
+              )}
             `,
+          )}
+          ${this.renderDecisions(
+            this.decisionRecords.filter(
+              ({ afterId }) => !conversation.some(({ id }) => id === afterId),
+            ),
           )}
           ${
             this.messages.some(({ tool_name }) => isSubagentTool(tool_name))
@@ -2051,32 +2101,9 @@ export class MetamongChat extends LitElement {
           (request) =>
             request.questions?.length
               ? this.renderQuestion(request)
-              : html`
-                  <section
-                    class="permission"
-                    aria-label=${msg(str`${request.tool ?? "Bash"} permission`)}
-                  >
-                    <strong>${msg(str`${request.tool ?? "Bash"} permission`)}</strong>
-                    <pre>${request.command}</pre>
-                    <button
-                      type="button"
-                      ?disabled=${this.deciding}
-                      @click=${() => this.decide(request.id, "allow")}
-                    >
-                      ${msg("Allow once")}
-                    </button>
-                    <button
-                      type="button"
-                      ?disabled=${this.deciding}
-                      @click=${() => this.decide(request.id, "deny")}
-                    >
-                      ${msg("Deny")}
-                    </button>
-                    <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
-                      ${msg("Check in terminal")}
-                    </button>
-                  </section>
-                `,
+              : request.tool === "ExitPlanMode"
+                ? this.renderPlan(request)
+                : this.renderPermission(request),
         )}
         ${this.permissionFeedback ? html`<p class="load" role="status">${this.permissionFeedback}</p>` : null}
         ${
@@ -2200,6 +2227,92 @@ export class MetamongChat extends LitElement {
           </li>`,
       )}
     </ul>`;
+  }
+
+  private renderPermission(request: PermissionRequest) {
+    const tool = request.tool ?? "Bash";
+    const sessionLabel = sessionAllowLabel(request);
+    return html`
+      <section class="permission" aria-label=${msg(str`${tool} permission`)}>
+        <strong>${msg(str`${tool} permission`)}</strong>
+        <pre>${request.command}</pre>
+        <button
+          type="button"
+          ?disabled=${this.deciding}
+          @click=${() => this.decide(request.id, "allow")}
+        >
+          ${msg("Allow once")}
+        </button>
+        ${
+          sessionLabel
+            ? html`<button
+                type="button"
+                ?disabled=${this.deciding}
+                @click=${() => this.decide(request.id, "allow_session")}
+              >
+                ${sessionLabel}
+              </button>`
+            : null
+        }
+        <input
+          type="text"
+          class="reason"
+          aria-label=${msg("Deny reason")}
+          placeholder=${msg("Deny reason (optional)")}
+        />
+        <button
+          type="button"
+          ?disabled=${this.deciding}
+          @click=${(event: Event) => this.decide(request.id, "deny", cardReason(event))}
+        >
+          ${msg("Deny")}
+        </button>
+        <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
+          ${msg("Check in terminal")}
+        </button>
+      </section>
+    `;
+  }
+
+  private renderPlan(request: PermissionRequest) {
+    return html`
+      <section class="permission" aria-label=${msg("Claude plan")}>
+        <strong>${msg("Claude plan")}</strong>
+        <div class="plan">${this.renderAnswer(request.command)}</div>
+        <button
+          type="button"
+          ?disabled=${this.deciding}
+          @click=${() => this.decide(request.id, "allow")}
+        >
+          ${msg("Approve plan")}
+        </button>
+        <input
+          type="text"
+          class="reason"
+          aria-label=${msg("Feedback on the plan")}
+          placeholder=${msg("Feedback on the plan (optional)")}
+        />
+        <button
+          type="button"
+          ?disabled=${this.deciding}
+          @click=${(event: Event) => this.decide(request.id, "deny", cardReason(event))}
+        >
+          ${msg("Keep planning")}
+        </button>
+        <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
+          ${msg("Check in terminal")}
+        </button>
+      </section>
+    `;
+  }
+
+  private renderDecisions(records: DecisionRecord[]) {
+    return records.map(
+      (record) =>
+        html`<li class="decision" role="note">
+          ${record.text}${record.reason ? html`<br /><small>${msg(str`Reason: ${record.reason}`)}</small>` : null}
+        </li>`,
+    );
   }
 
   private renderQuestion(request: PermissionRequest) {
@@ -2811,4 +2924,37 @@ declare global {
   interface HTMLElementTagNameMap {
     "metamong-chat": MetamongChat;
   }
+}
+
+/** Returns the transcript record text for a permission decision. */
+function decisionText(request: PermissionRequest, decision: PermissionDecision) {
+  if (request.tool === "ExitPlanMode") {
+    return decision === "deny" ? msg("Kept planning") : msg("Approved the plan");
+  }
+  const first = request.command.split("\n", 1)[0];
+  const label = `${request.tool ?? "Bash"} · ${first.length > 80 ? `${first.slice(0, 80)}…` : first}`;
+  switch (decision) {
+    case "allow_session":
+      return msg(str`Allowed for the session · ${label}`);
+    case "deny":
+      return msg(str`Denied · ${label}`);
+    default:
+      return msg(str`Allowed · ${label}`);
+  }
+}
+
+/** Returns the session allow button label for a request, or "" if none. */
+function sessionAllowLabel(request: PermissionRequest) {
+  if (!request.session_allow) return "";
+  return (request.tool ?? "Bash") === "Bash"
+    ? msg("Allow this command for the session")
+    : msg("Allow file edits for the session");
+}
+
+/** Reads the reason input in the card that holds the clicked button. */
+function cardReason(event: Event) {
+  return (
+    (event.currentTarget as HTMLElement).closest("section")?.querySelector("input")?.value.trim() ??
+    ""
+  );
 }

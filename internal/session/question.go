@@ -48,7 +48,7 @@ func (r *statusReporter) offerQuestion(w http.ResponseWriter, req *http.Request,
 		seen[q.Question] = true
 		questions = append(questions, ChoiceQuestion{Question: q.Question, Options: q.Options, Multiple: q.MultiSelect})
 	}
-	r.permissions.wait(req.Context(), w, PermissionRequest{Tool: hook.Tool, Questions: questions}, hook.Input)
+	r.permissions.wait(req.Context(), w, PermissionRequest{Tool: hook.Tool, Questions: questions}, permissionOffer{}, hook.Input)
 }
 
 func questionAnswer(item *pendingPermission, answers map[string][]string) (map[string]json.RawMessage, error) {
@@ -88,5 +88,13 @@ func (s *Session) AnswerQuestion(id string, answers map[string][]string) error {
 	if len(answers) == 0 {
 		return errors.New("answers are required")
 	}
-	return s.status.permissions.choose(id, "allow", answers)
+	return s.status.permissions.answer(id, answers)
+}
+
+// answer returns the selected choices to a pending question.
+func (p *permissions) answer(id string, answers map[string][]string) error {
+	return p.choose(id, func(item *pendingPermission) (permissionChoice, error) {
+		input, err := questionAnswer(item, answers)
+		return permissionChoice{behavior: decisionAllow, questionInput: input}, err
+	})
 }

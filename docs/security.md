@@ -20,7 +20,7 @@
 ## 3. 토큰 검증
 
 - 모든 MCP 요청과 hook 요청(`/hooks/<event>`)은 같은 토큰 middleware(`mcpserver.RequireToken`)를 거친다. middleware를 거치지 않는 경로를 만들지 않는다.
-- Hook 요청 본문은 로그에 남기지 않는다. 이벤트는 URL 경로로만 구분한다. 본문은 1MiB로 제한하고 `transcript_path`를 읽는다. Bash 명령과 Edit·Write·MultiEdit 입력은 해당 세션의 권한 대기 카드에 사용한다. `AskUserQuestion`은 같은 세션에 질문을 표시하고 검증된 선택값을 원래 HTTP 요청에 돌려준다. 권한 결정은 지속 허용 규칙을 생성하지 않는다.
+- Hook 요청 본문은 로그에 남기지 않는다. 이벤트는 URL 경로로만 구분한다. 본문은 1MiB로 제한하고 `transcript_path`를 읽는다. Bash 명령과 Edit·Write·MultiEdit 입력, `ExitPlanMode` 계획은 해당 세션의 권한 대기 카드에 사용한다. 권한 결정은 설정 파일에 허용 규칙을 쓰지 않는다. 사용자가 **세션 동안 허용**을 고를 때만 Claude 메모리에 `destination: session` 규칙을 하나 더하며, Bash는 와일드카드·명령 구분자가 없는 명령 하나, 편집은 파일 편집 도구로 한정한다(spec §4.6). `AskUserQuestion`은 같은 세션에 질문을 표시하고 검증된 선택값을 원래 HTTP 요청에 돌려준다. 권한 결정은 설정 파일에 남는 지속 허용 규칙을 생성하지 않는다.
 - transcript 경로는 절대 경로, `.jsonl`, 심볼릭 링크를 푼 실제 경로가 `<Claude 설정 폴더>/projects/` 아래일 때만 연다(spec §4.6). 경로 값은 로그에 남기지 않는다. 대화 화면으로는 spec §4.6이 정한 필드만 크기를 제한해 보낸다. 도구 입력은 `detail` 한 줄(500 바이트)과 편집 미리보기만, 결과 본문은 `output`(4 KiB)만 보낸다. `Read`·편집 도구·서브에이전트의 결과 본문은 보내지 않는다. 명령 줄과 `Bash`·`Grep` 출력은 사용자가 같은 세션의 터미널에서 이미 보는 글이고 앱 밖으로 나가지 않으므로 보낸다. 파일 본문을 통째로 다시 보이지 않으려고 `Read`는 뺀다. 모두 Lit 텍스트 바인딩으로만 그린다. 결과 링크는 `http`·`https`만 사용자가 누를 때 기본 브라우저로 열고, 앱 안에서 불러오지 않는다.
 - 비교는 `crypto/subtle.ConstantTimeCompare`로 한다. `==`, `bytes.Equal`, `strings.EqualFold`를 쓰지 않는다.
 - 헤더가 없거나, `Bearer ` 형식이 아니거나, 값이 틀리면 401로 거부한다. 거부 응답에 기대 값의 힌트를 넣지 않는다.

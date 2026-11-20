@@ -57,9 +57,10 @@ export async function listPermissions(sessionId: string): Promise<PermissionRequ
 export async function resolvePermission(
   sessionId: string,
   requestId: string,
-  decision: "allow" | "deny",
+  decision: "allow" | "allow_session" | "deny",
+  reason = "",
 ) {
-  await SessionService.ResolvePermission(sessionId, requestId, decision);
+  await SessionService.ResolvePermission(sessionId, requestId, decision, reason);
 }
 
 export async function setChatPermissions(sessionId: string, chat: boolean) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatBatch, ChatMessage, SessionStatus } from "./wails";
+import type { ChatBatch, ChatMessage, PermissionRequest, SessionStatus } from "./wails";
 
 type Listener = (sessionId: string, b: ChatBatch) => void;
 const fake = vi.hoisted(() => ({
@@ -14,6 +14,9 @@ const fake = vi.hoisted(() => ({
   listed: [] as string[],
   saved: [] as string[],
   save: ((name: string) => Promise.resolve(`/att/${name}`)) as (name: string) => Promise<string>,
+  permissions: [] as PermissionRequest[],
+  resolved: [] as { requestId: string; decision: string; reason: string }[],
+  resolveFails: false,
 }));
 
 vi.mock("./wails", () => ({
@@ -24,7 +27,13 @@ vi.mock("./wails", () => ({
   searchSessionFiles: () => Promise.resolve(["orders.txt"]),
   interruptSession: fake.interrupt,
   onPermissionsChanged: () => () => undefined,
-  listPermissions: () => Promise.resolve([]),
+  listPermissions: () => Promise.resolve(fake.permissions),
+  resolvePermission: (_sessionId: string, requestId: string, decision: string, reason: string) => {
+    if (fake.resolveFails) return Promise.reject(new Error("Permission expired"));
+    fake.resolved.push({ requestId, decision, reason });
+    fake.permissions = fake.permissions.filter(({ id }) => id !== requestId);
+    return Promise.resolve();
+  },
   onChatMessages: (cb: Listener) => {
     fake.listeners.add(cb);
     return () => fake.listeners.delete(cb);
@@ -102,6 +111,30 @@ function shadowText(el: MetamongChat): string {
   return el.shadowRoot?.textContent ?? "";
 }
 
+function button(el: MetamongChat, label: string): HTMLButtonElement {
+  const found = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent?.trim() === label,
+  );
+  if (!found) throw new Error(`no button ${label}`);
+  return found;
+}
+
+async function mountWithPermissions(requests: PermissionRequest[]): Promise<MetamongChat> {
+  fake.permissions = requests;
+  const el = await mount("blocked");
+  await vi.waitFor(() => expect(el.shadowRoot?.querySelector("section.permission")).not.toBeNull());
+  return el;
+}
+
+async function settle(el: MetamongChat) {
+  await new Promise((resolve) => setTimeout(resolve));
+  await el.updateComplete;
+}
+
+function permission(id: string, command: string, extra: Partial<PermissionRequest> = {}) {
+  return { id, command, expires_at: new Date().toISOString(), ...extra };
+}
+
 describe("metamong-chat", () => {
   beforeEach(() => {
     fake.latestReceipt = "";
@@ -116,6 +149,9 @@ describe("metamong-chat", () => {
     fake.listed = [];
     fake.saved = [];
     fake.save = (name) => Promise.resolve(`/att/${name}`);
+    fake.permissions = [];
+    fake.resolved = [];
+    fake.resolveFails = false;
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -1349,5 +1385,112 @@ describe("metamong-chat", () => {
     el.remove();
 
     expect(fake.listeners.size).toBe(0);
+  });
+
+  describe("permission cards", () => {
+    it("allows one Bash command for the session and records the decision after the last message", async () => {
+      fake.list = () => Promise.resolve([text("u1", "user", "first")]);
+      const el = await mountWithPermissions([
+        permission("p1", "npm test", { tool: "Bash", session_allow: true }),
+      ]);
+
+      button(el, "이 명령은 세션 동안 허용").click();
+      await settle(el);
+      emit([text("a2", "assistant", "second")]);
+      await el.updateComplete;
+
+      expect(fake.resolved).toEqual([{ requestId: "p1", decision: "allow_session", reason: "" }]);
+      const transcript = el.shadowRoot?.querySelector("ol")?.textContent ?? "";
+      const record = transcript.indexOf("세션 동안 허용함 · Bash · npm test");
+      expect(record).toBeGreaterThan(transcript.indexOf("first"));
+      expect(record).toBeLessThan(transcript.indexOf("second"));
+    });
+
+    it("offers file edits for the session and hides session allow when not offered", async () => {
+      const el = await mountWithPermissions([
+        permission("p1", "a.txt", { tool: "Edit", session_allow: true }),
+        permission("p2", "ls | wc", { tool: "Bash" }),
+      ]);
+
+      expect(() => button(el, "파일 편집은 세션 동안 허용")).not.toThrow();
+      expect(() => button(el, "이 명령은 세션 동안 허용")).toThrow();
+    });
+
+    it("sends the deny reason and shows it in the record", async () => {
+      const el = await mountWithPermissions([permission("p1", "rm -rf build", { tool: "Bash" })]);
+      const reason = el.shadowRoot?.querySelector<HTMLInputElement>(
+        'input[aria-label="거절 사유"]',
+      );
+      if (!reason) throw new Error("no reason input");
+
+      reason.value = "use the clean task";
+      button(el, "거절").click();
+      await settle(el);
+
+      expect(fake.resolved).toEqual([
+        { requestId: "p1", decision: "deny", reason: "use the clean task" },
+      ]);
+      expect(shadowText(el)).toContain("거절함 · Bash · rm -rf build");
+      expect(shadowText(el)).toContain("사유: use the clean task");
+    });
+
+    it("rejects a deny reason over 500 bytes without sending", async () => {
+      const el = await mountWithPermissions([permission("p1", "rm x", { tool: "Bash" })]);
+      const reason = el.shadowRoot?.querySelector<HTMLInputElement>(
+        'input[aria-label="거절 사유"]',
+      );
+      if (!reason) throw new Error("no reason input");
+
+      reason.value = "가".repeat(167);
+      button(el, "거절").click();
+      await settle(el);
+
+      expect(fake.resolved).toEqual([]);
+      expect(shadowText(el)).toContain("거절 사유는 500바이트까지 쓸 수 있습니다.");
+    });
+
+    it("shows a plan as Markdown and sends plan approval", async () => {
+      const el = await mountWithPermissions([
+        permission("p1", "Plan **one**\n```sh\nnpm test\n```", { tool: "ExitPlanMode" }),
+      ]);
+      const card = el.shadowRoot?.querySelector('section[aria-label="Claude 계획"]');
+
+      expect(card?.querySelector("strong")?.textContent).toContain("Claude 계획");
+      expect(card?.querySelector(".code-block")).not.toBeNull();
+      button(el, "계획 승인").click();
+      await settle(el);
+
+      expect(fake.resolved).toEqual([{ requestId: "p1", decision: "allow", reason: "" }]);
+      expect(shadowText(el)).toContain("계획 승인함");
+    });
+
+    it("keeps the card and adds no record when the decision fails", async () => {
+      const el = await mountWithPermissions([permission("p1", "npm test", { tool: "Bash" })]);
+      fake.resolveFails = true;
+
+      button(el, "이번만 허용").click();
+      await settle(el);
+
+      expect(shadowText(el)).toContain("권한 결정을 전달하지 못했습니다");
+      expect(shadowText(el)).not.toContain("허용함");
+      expect(el.shadowRoot?.querySelector("section.permission")).not.toBeNull();
+    });
+
+    it("keeps planning with feedback for Claude", async () => {
+      const el = await mountWithPermissions([permission("p1", "Plan", { tool: "ExitPlanMode" })]);
+      const feedback = el.shadowRoot?.querySelector<HTMLInputElement>(
+        'input[aria-label="계획에 대한 의견"]',
+      );
+      if (!feedback) throw new Error("no feedback input");
+
+      feedback.value = "add tests first";
+      button(el, "계속 계획").click();
+      await settle(el);
+
+      expect(fake.resolved).toEqual([
+        { requestId: "p1", decision: "deny", reason: "add tests first" },
+      ]);
+      expect(shadowText(el)).toContain("계속 계획함");
+    });
   });
 });

@@ -724,7 +724,7 @@ test("handles a Bash decision in chat and hands other requests to the terminal",
   await card.getByRole("button", { name: "거절" }).click();
   await expect(page.getByText("거절 응답을 보냈습니다.")).toBeVisible();
   expect(await page.evaluate(() => window.__metamong.calls.decisions)).toEqual([
-    { sessionId: "s1", requestId: "p1", decision: "deny" },
+    { sessionId: "s1", requestId: "p1", decision: "deny", reason: "" },
   ]);
   await expect(draft).toHaveValue("continue after confirmation");
   await page.getByRole("button", { name: "터미널에서 확인" }).click();
@@ -734,6 +734,39 @@ test("handles a Bash decision in chat and hands other requests to the terminal",
   );
   await page.getByRole("button", { name: "대화" }).click();
   await expect(page.getByRole("region", { name: "Bash 실행 권한" })).toHaveCount(0);
+});
+
+test("allows a command for the session and approves a plan in chat", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화" }).click();
+  await page.evaluate(() =>
+    window.__metamong.permissions("s1", [
+      {
+        id: "p1",
+        tool: "Bash",
+        command: "npm test",
+        session_allow: true,
+        expires_at: new Date().toISOString(),
+      },
+      {
+        id: "plan",
+        tool: "ExitPlanMode",
+        command: "## Steps\n- write the test",
+        expires_at: new Date().toISOString(),
+      },
+    ]),
+  );
+  await page.getByRole("button", { name: "이 명령은 세션 동안 허용" }).click();
+  await expect(page.getByText("세션 동안 허용함 · Bash · npm test")).toBeVisible();
+  const plan = page.getByRole("region", { name: "Claude 계획" });
+  await plan.getByRole("textbox", { name: "계획에 대한 의견" }).fill("add a rollback step");
+  await plan.getByRole("button", { name: "계속 계획" }).click();
+  await expect(page.getByText("사유: add a rollback step")).toBeVisible();
+  expect(await page.evaluate(() => window.__metamong.calls.decisions)).toEqual([
+    { sessionId: "s1", requestId: "p1", decision: "allow_session", reason: "" },
+    { sessionId: "s1", requestId: "plan", decision: "deny", reason: "add a rollback step" },
+  ]);
 });
 
 test("new sessions open as tabs and closing moves to the neighbour", async ({ page }) => {
