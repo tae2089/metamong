@@ -10,6 +10,13 @@ import (
 	"github.com/doodlincorp/metamong/internal/session"
 )
 
+// promptReceiptTimeout is how long a tracked chat message waits for Claude's
+// UserPromptSubmit hook before another tracked message may be sent.
+const promptReceiptTimeout = 10 * time.Second
+
+// promptReceiptID limits client receipt IDs to short ASCII tokens.
+var promptReceiptID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,79}$`)
+
 type promptReceipt struct {
 	id       string
 	digest   [sha256.Size]byte
@@ -18,7 +25,7 @@ type promptReceipt struct {
 
 // SendTracked submits a chat message and associates a client ID with a matching Claude hook.
 func (s *SessionService) SendTracked(sessionID, text, receiptID string) error {
-	if !commandName.MatchString(receiptID) {
+	if !promptReceiptID.MatchString(receiptID) {
 		return errors.New("메시지 확인 ID가 올바르지 않습니다")
 	}
 	return s.send(sessionID, text, receiptID)
@@ -29,7 +36,7 @@ func (c *Controller) expectPrompt(id string, sess *session.Session, text, receip
 		return nil, nil
 	}
 	now := time.Now()
-	receipt := &promptReceipt{id: receiptID, digest: promptDigest(text), deadline: now.Add(10 * time.Second)}
+	receipt := &promptReceipt{id: receiptID, digest: promptDigest(text), deadline: now.Add(promptReceiptTimeout)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t := c.tabs[id]; t != nil && t.sess == sess {

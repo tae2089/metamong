@@ -299,8 +299,8 @@ type tab struct {
 	sess   *session.Session
 	inputs *mcpserver.Inputs
 	// starting means an agent start runs. Reopen waits until it ends.
-	starting      bool
-	changingModel bool
+	starting   bool
+	restarting bool
 	// abandoned means the tab closed while starting and counts in
 	// Controller.abandoned.
 	abandoned bool
@@ -520,8 +520,7 @@ func (c *Controller) newSession(model, forkFrom, checkpoint string) (string, err
 			return "", ErrUnknownSession
 		}
 		resume = resumeID(original.lastTranscript)
-		if resume == "" || original.starting || (original.status != StatusIdle &&
-			original.status != session.StatusDone && original.status != session.StatusExited) {
+		if resume == "" || !original.finishedResponding() {
 			c.mu.Unlock()
 			return "", errors.New("분기할 수 있는 대화 기록이 없습니다. 응답이 끝난 뒤 다시 시도해 주세요")
 		}
@@ -585,7 +584,7 @@ type launchOptions struct {
 }
 
 func savedLaunchOptions(r sessionstore.Record) launchOptions {
-	if !validModel(r.Model) || !validEffort(r.Effort) {
+	if !session.ValidModel(r.Model) || !validEffort(r.Effort) {
 		return launchOptions{}
 	}
 	options := launchOptions{model: r.Model, effort: r.Effort}
@@ -831,7 +830,7 @@ func (c *Controller) running(sessionID string) (*session.Session, error) {
 	switch {
 	case !ok:
 		return nil, c.missing(sessionID)
-	case !t.live || t.sess == nil || t.changingModel:
+	case !t.live || t.sess == nil || t.restarting:
 		return nil, fmt.Errorf("%w: %q", ErrNotRunning, sessionID)
 	}
 	return t.sess, nil
@@ -1342,23 +1341,10 @@ func (s *SessionService) Fork(sessionID string) (string, error) {
 
 // NewWithModel starts a new Claude session with the selected model.
 func (s *SessionService) NewWithModel(model string) (string, error) {
-	if !validModel(model) {
+	if !session.ValidModel(model) {
 		return "", errors.New("지원하지 않는 Claude 모델입니다")
 	}
 	return s.c.newSession(model, "", "")
-}
-
-func validModel(model string) bool {
-	return model == "sonnet" || model == "opus" || model == "haiku"
-}
-
-func validEffort(effort string) bool {
-	switch effort {
-	case "", "low", "medium", "high", "xhigh", "max":
-		return true
-	default:
-		return false
-	}
 }
 
 // Reopen starts a new agent for an exited session (spec §4.7).
@@ -1369,7 +1355,7 @@ func (s *SessionService) ChangeModel(sessionID, model, effort string, fastMode b
 	if fastMode && model != "opus" {
 		return errors.New("빠른 모드는 Opus에서 설정할 수 있습니다")
 	}
-	if !validModel(model) {
+	if !session.ValidModel(model) {
 		return errors.New("지원하지 않는 Claude 모델입니다")
 	}
 	if !validEffort(effort) {
@@ -1382,9 +1368,7 @@ func (s *SessionService) ChangeModel(sessionID, model, effort string, fastMode b
 
 // ChangePermissionMode resumes an idle conversation under the chosen mode.
 func (s *SessionService) ChangePermissionMode(sessionID, mode string) error {
-	switch mode {
-	case "manual", "plan", "acceptEdits":
-	default:
+	if !session.ValidPermissionMode(mode) {
 		return errors.New("지원하지 않는 권한 모드입니다")
 	}
 	return s.restartWithOptions(sessionID, func(options *launchOptions) {
@@ -1396,18 +1380,18 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 	c := s.c
 	c.mu.Lock()
 	t := c.tabs[sessionID]
-	if c.closed || !t.canChangeModel() {
+	if c.closed || !t.canRestart() {
 		c.mu.Unlock()
 		return errors.New("이전 대화가 기록되고 Claude 응답이 끝난 뒤 세션 설정을 바꿀 수 있습니다")
 	}
 	sess := t.sess
 	options := t.launchOptions
 	update(&options)
-	t.changingModel = true
+	t.restarting = true
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
-		t.changingModel = false
+		t.restarting = false
 		c.mu.Unlock()
 	}()
 	if sess.WaitingForConfirmation() {
@@ -1416,7 +1400,7 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
 	defer cancel()
 	if err := sess.Close(ctx); err != nil {
-		return fmt.Errorf("stop agent for model change: %w", err)
+		return fmt.Errorf("stop agent to apply session settings: %w", err)
 	}
 	chat := sess.ChatHandlesPermissions()
 	if err := c.reopen(sessionID, &options); err != nil {
@@ -1430,9 +1414,16 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 	return t.sess.SetChatPermissions(chat)
 }
 
-// canChangeModel is called with the controller lock held.
-func (t *tab) canChangeModel() bool {
-	if t == nil || !t.live || t.sess == nil || t.changingModel {
+// finishedResponding reports whether the tab's agent is not starting and has
+// no reply in progress. It is called with the controller lock held.
+func (t *tab) finishedResponding() bool {
+	return !t.starting && (t.status == StatusIdle || t.status == session.StatusDone || t.status == session.StatusExited)
+}
+
+// canRestart reports whether the tab can restart its agent with new
+// launch options. It is called with the controller lock held.
+func (t *tab) canRestart() bool {
+	if t == nil || !t.live || t.sess == nil || t.restarting {
 		return false
 	}
 	if t.status == StatusIdle && t.lastTranscript == "" {
@@ -1440,6 +1431,9 @@ func (t *tab) canChangeModel() bool {
 	}
 	return (t.status == StatusIdle || t.status == session.StatusDone) && resumeID(t.lastTranscript) != ""
 }
+
+// validEffort accepts the empty effort, which keeps Claude's default.
+func validEffort(effort string) bool { return effort == "" || session.ValidEffort(effort) }
 
 // Close ends a session (spec §4.3) and removes its tab.
 func (s *SessionService) Close(sessionID string) error { return s.c.closeSession(sessionID) }

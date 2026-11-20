@@ -15,7 +15,7 @@ func (s *SessionService) ForkThrough(sessionID, messageID string) (string, error
 	c := s.c
 	c.mu.Lock()
 	t := c.tabs[sessionID]
-	if t == nil || t.closed || c.closed || t.starting || (t.status != StatusIdle && t.status != session.StatusDone && t.status != session.StatusExited) {
+	if t == nil || t.closed || c.closed || !t.finishedResponding() {
 		c.mu.Unlock()
 		return "", errors.New("응답이 끝난 뒤 대화 지점을 열 수 있습니다")
 	}

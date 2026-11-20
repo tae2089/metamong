@@ -117,12 +117,11 @@ func (c ClaudeCode) Command(lc LaunchConfig) (*exec.Cmd, error) {
 	// The session stops the agent by signal to its process group (spec
 	// §4.3), not by context.
 	args := []string{"--mcp-config", lc.MCPConfigPath, "--settings", lc.SettingsPath}
-	switch lc.Model {
-	case "":
-	case "sonnet", "opus", "haiku":
+	if lc.Model != "" {
+		if !ValidModel(lc.Model) {
+			return nil, fmt.Errorf("%w: unknown Claude model", ErrInvalidConfig)
+		}
 		args = append(args, "--model", lc.Model)
-	default:
-		return nil, fmt.Errorf("%w: unknown Claude model", ErrInvalidConfig)
 	}
 	if lc.Resume != "" {
 		args = append(args, "--resume", lc.Resume)
@@ -130,19 +129,17 @@ func (c ClaudeCode) Command(lc LaunchConfig) (*exec.Cmd, error) {
 			args = append(args, "--fork-session")
 		}
 	}
-	switch lc.Effort {
-	case "":
-	case "low", "medium", "high", "xhigh", "max":
+	if lc.Effort != "" {
+		if !ValidEffort(lc.Effort) {
+			return nil, fmt.Errorf("%w: unknown Claude effort", ErrInvalidConfig)
+		}
 		args = append(args, "--effort", lc.Effort)
-	default:
-		return nil, fmt.Errorf("%w: unknown Claude effort", ErrInvalidConfig)
 	}
-	switch lc.PermissionMode {
-	case "":
-	case "manual", "plan", "acceptEdits":
+	if lc.PermissionMode != "" {
+		if !ValidPermissionMode(lc.PermissionMode) {
+			return nil, fmt.Errorf("%w: unknown Claude permission mode", ErrInvalidConfig)
+		}
 		args = append(args, "--permission-mode", lc.PermissionMode)
-	default:
-		return nil, fmt.Errorf("%w: unknown Claude permission mode", ErrInvalidConfig)
 	}
 	args = append(args, "--allowedTools", renderUITool, requestInputTool)
 	//nolint:gosec // G204: path comes from LookPath; args are a list, no shell
@@ -195,5 +192,35 @@ func checkMCPServerName(path, dir string) error {
 		// Only the error is logged; Claude's output can name the user's servers.
 		slog.Warn("cannot check the MCP server name; starting anyway", "error", err)
 		return nil
+	}
+}
+
+// ValidModel reports whether model is a Claude model alias the launcher accepts.
+func ValidModel(model string) bool {
+	switch model {
+	case "sonnet", "opus", "haiku":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidEffort reports whether effort is a Claude reasoning effort the launcher accepts.
+func ValidEffort(effort string) bool {
+	switch effort {
+	case "low", "medium", "high", "xhigh", "max":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidPermissionMode reports whether mode is a Claude permission mode the launcher accepts.
+func ValidPermissionMode(mode string) bool {
+	switch mode {
+	case "manual", "plan", "acceptEdits":
+		return true
+	default:
+		return false
 	}
 }

@@ -43,6 +43,9 @@ const (
 
 // hookEvents maps each Claude Code hook event Metamong listens to onto the
 // status it means (spec §4.4). An empty status only updates transcript metadata.
+// hookSettings also adds two PreToolUse groups that are not in this map: the
+// AskUserQuestion and Bash matchers post to the "AskUserQuestion" and
+// "PreBash" paths, which ServeHTTP handles before the status lookup.
 var hookEvents = map[string]Status{
 	"SessionEnd":         "",
 	"SessionStart":       "",
@@ -89,19 +92,23 @@ func hookSettings(baseURL string, fastMode *bool, statusline string) ([]byte, er
 			g.Hooks[0].Timeout = permissionHookTimeoutSeconds
 		case "PreToolUse":
 			g.Matcher = requestInputTool
-		case "idle_prompt":
-			g.Matcher = event
-			event = "Notification"
 		}
-		hooks[event] = []group{g}
+		// Claude Code reports idle_prompt as a Notification with that matcher.
+		claudeEvent := event
+		if event == "idle_prompt" {
+			g.Matcher = event
+			claudeEvent = "Notification"
+		}
+		hooks[claudeEvent] = []group{g}
 		if event == "PreToolUse" {
 			question := g.Hooks[0]
 			question.URL = baseURL + hookPathPrefix + "AskUserQuestion"
 			question.Timeout = permissionHookTimeoutSeconds
-			hooks[event] = append(hooks[event], group{Matcher: "AskUserQuestion", Hooks: []hook{question}})
 			beforeBash := g.Hooks[0]
 			beforeBash.URL = baseURL + hookPathPrefix + "PreBash"
-			hooks[event] = append(hooks[event], group{Matcher: "Bash", Hooks: []hook{beforeBash}})
+			hooks[event] = append(hooks[event],
+				group{Matcher: "AskUserQuestion", Hooks: []hook{question}},
+				group{Matcher: "Bash", Hooks: []hook{beforeBash}})
 		}
 	}
 	settings := map[string]any{"hooks": hooks}
