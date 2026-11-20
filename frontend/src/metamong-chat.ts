@@ -1987,6 +1987,7 @@ export class MetamongChat extends LitElement {
               </div>`
             : null
         }
+        ${this.renderJumpList(conversation)}
         ${
           contextTokens
             ? html`<div class="history-controls">
@@ -2681,7 +2682,12 @@ export class MetamongChat extends LitElement {
     const body = m.role === "assistant" ? this.renderAnswer(m.text) : m.text;
     const foldable = m.role === "user" && isLongUserText(m.text);
     const folded = foldable && !this.unfolded.has(m.id);
-    return html`<li data-message data-chat-id=${m.id} class=${m.role}>
+    return html`<li
+      data-message
+      data-chat-id=${m.id}
+      class=${m.role}
+      tabindex=${m.role === "user" ? "-1" : nothing}
+    >
       <div class=${folded ? "message-text folded" : "message-text"}>${body}</div>
       ${
         foldable
@@ -2708,6 +2714,33 @@ export class MetamongChat extends LitElement {
     this.requestUpdate();
     return true;
   }
+
+  /** A list of my messages that moves the view to one (spec §4.6). */
+  private renderJumpList(conversation: ChatMessage[]) {
+    const mine = conversation.filter(({ role, kind }) => role === "user" && kind === "text");
+    if (mine.length < 2) return null;
+    return html`<div class="history-controls">
+      <select aria-label=${msg("Jump to my message")} @change=${this.jumpToMessage}>
+        <option value="" selected>${msg("Jump to my message")}</option>
+        ${mine.map(
+          (m, i) =>
+            html`<option value=${m.id}>${`${String(i + 1)}. ${jumpPreview(m.text)}`}</option>`,
+        )}
+      </select>
+    </div>`;
+  }
+
+  private jumpToMessage = (event: Event) => {
+    const select = event.currentTarget as HTMLSelectElement;
+    const id = select.value;
+    select.value = "";
+    const item = [...this.renderRoot.querySelectorAll<HTMLElement>("li[data-chat-id]")].find(
+      (li) => li.dataset.chatId === id,
+    );
+    if (!item) return;
+    item.scrollIntoView({ block: "start" });
+    item.focus({ preventScroll: true });
+  };
 
   private toggleFold(id: string) {
     if (!this.unfolded.delete(id)) this.unfolded.add(id);
@@ -3123,4 +3156,16 @@ const foldLines = 10;
 /** Whether a user message is long enough to fold (spec §4.6). */
 function isLongUserText(text: string) {
   return text.length > foldChars || text.split("\n").length > foldLines;
+}
+
+const jumpPreviewChars = 60;
+
+/** The first non-empty line of a message, clipped for the jump list. */
+function jumpPreview(text: string) {
+  const line =
+    text
+      .split("\n")
+      .map((part) => part.trim())
+      .find((part) => part !== "") ?? "";
+  return line.length > jumpPreviewChars ? `${line.slice(0, jumpPreviewChars)}\u2026` : line;
 }

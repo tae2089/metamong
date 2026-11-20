@@ -960,6 +960,70 @@ describe("metamong-chat", () => {
     expect(button("지금 보내기")?.disabled).toBe(false);
   });
 
+  describe("jump to my message", () => {
+    const jump = (el: MetamongChat) =>
+      el.shadowRoot?.querySelector<HTMLSelectElement>('select[aria-label="내 메시지로 이동"]');
+    const choices = (el: MetamongChat) =>
+      Array.from(jump(el)?.options ?? [])
+        .filter((option) => option.value)
+        .map((option) => option.textContent?.trim());
+
+    it("lists my messages by their first line", async () => {
+      const el = await mount();
+      emit([
+        text("u1", "user", "\n  fix the login page\nmore detail"),
+        text("a1", "assistant", "done"),
+        text("u2", "user", "x".repeat(70)),
+        text("a2", "assistant", "done"),
+      ]);
+      await el.updateComplete;
+
+      expect(choices(el)).toEqual(["1. fix the login page", `2. ${"x".repeat(60)}\u2026`]);
+    });
+
+    it("stays hidden with fewer than two messages of mine", async () => {
+      const el = await mount();
+      emit([text("u1", "user", "only one"), text("a1", "assistant", "done")]);
+      await el.updateComplete;
+
+      expect(jump(el)).toBeFalsy();
+    });
+
+    it("scrolls to and focuses the chosen message", async () => {
+      const scrolled: string[] = [];
+
+      const hadScroll = "scrollIntoView" in Element.prototype;
+      Element.prototype.scrollIntoView ??= () => undefined;
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+        this: Element,
+      ) {
+        scrolled.push(this.getAttribute("data-chat-id") ?? "");
+      });
+      try {
+        const el = await mount();
+        emit([
+          text("u1", "user", "first"),
+          text("a1", "assistant", "ok"),
+          text("u2", "user", "second"),
+        ]);
+        await el.updateComplete;
+        const select = jump(el);
+        if (!select) throw new Error("no jump list");
+
+        select.value = "u1";
+        select.dispatchEvent(new Event("change"));
+        await el.updateComplete;
+
+        expect(scrolled).toContain("u1");
+        expect(el.shadowRoot?.activeElement?.getAttribute("data-chat-id")).toBe("u1");
+        expect(select.value).toBe("");
+      } finally {
+        scroll.mockRestore();
+        if (!hadScroll) Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+    });
+  });
+
   describe("long user messages", () => {
     const button = (el: MetamongChat, label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
