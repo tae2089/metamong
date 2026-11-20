@@ -10,6 +10,10 @@ import (
 	"github.com/doodlincorp/metamong/internal/workdir"
 )
 
+// maxPendingBashSnapshots bounds the snapshots kept for Bash calls that have
+// not reported PostToolUse yet. The oldest one is dropped first.
+const maxPendingBashSnapshots = 8
+
 type bashChangeSink interface {
 	AgentBashChanges(sessionID, toolUseID string, paths []string)
 }
@@ -58,11 +62,11 @@ func (b *bashChanges) observe(event string, body []byte) []string {
 	if b.dir == "" || json.Unmarshal(body, &call) != nil {
 		return nil
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	if event == "SessionEnd" {
 		if call.Reason == "clear" && call.Path != "" {
+			b.mu.Lock()
 			maps.DeleteFunc(b.pending, func(_ string, snapshot bashSnapshot) bool { return snapshot.transcript == call.Path })
+			b.mu.Unlock()
 		}
 		return nil
 	}
@@ -73,11 +77,16 @@ func (b *bashChanges) observe(event string, body []byte) []string {
 		b.capture(call.ID, call.Path)
 		return nil
 	}
+	b.mu.Lock()
 	before, ok := b.pending[call.ID]
+	if ok && before.transcript == call.Path {
+		delete(b.pending, call.ID)
+	}
+	b.mu.Unlock()
 	if !ok || before.transcript != call.Path {
 		return nil
 	}
-	delete(b.pending, call.ID)
+	// The capture walks the work folder, so it runs without the lock (docs/concurrency.md).
 	after, err := workdir.CaptureChanges(b.dir)
 	if err != nil {
 		slog.Debug("cannot capture Bash changes after the tool ran", "error", err)
@@ -87,10 +96,10 @@ func (b *bashChanges) observe(event string, body []byte) []string {
 }
 
 func (b *bashChanges) capture(id, transcript string) {
-	if b.pending == nil {
-		b.pending = make(map[string]bashSnapshot)
-	}
-	if _, exists := b.pending[id]; exists {
+	b.mu.Lock()
+	_, exists := b.pending[id]
+	b.mu.Unlock()
+	if exists {
 		return
 	}
 	snapshot, err := workdir.CaptureChanges(b.dir)
@@ -98,7 +107,15 @@ func (b *bashChanges) capture(id, transcript string) {
 		slog.Debug("cannot capture Bash changes before the tool ran", "error", err)
 		return
 	}
-	if len(b.pending) >= 8 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pending == nil {
+		b.pending = make(map[string]bashSnapshot)
+	}
+	if _, exists := b.pending[id]; exists {
+		return
+	}
+	if len(b.pending) >= maxPendingBashSnapshots {
 		oldest := id
 		now := time.Now()
 		for key, previous := range b.pending {

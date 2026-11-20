@@ -25,6 +25,7 @@ const (
 	apiTimeout        = 10 * time.Second
 	apiMaxBody        = 1 << 20
 	apiMaxQueryFields = 16
+	apiMaxArgBytes    = 4096
 )
 
 var apiName = regexp.MustCompile("^[A-Za-z0-9_.]{1,80}$")
@@ -61,8 +62,8 @@ type apiOperation struct {
 type API struct {
 	stores     RunningStores
 	path       string
-	mu         sync.RWMutex
-	configs    map[string]apiConfig
+	saveMu     sync.Mutex
+	mu         sync.RWMutex // guards operations
 	operations map[string]apiOperation
 	client     http.Client
 	pending    sync.Map
@@ -77,42 +78,52 @@ func LoadAPI(stores RunningStores, path string) (*API, error) {
 			return http.ErrUseLastResponse
 		}},
 	}
+	operations, _, err := readAPIConfig(path)
+	if err != nil {
+		return api, err
+	}
+	api.operations = operations
+	return api, nil
+}
+
+// readAPIConfig reads and compiles the operations saved at path. A missing
+// file or an empty path means no operations.
+func readAPIConfig(path string) (map[string]apiOperation, map[string]apiConfig, error) {
 	if path == "" {
-		return api, nil
+		return nil, nil, nil
 	}
 	entry, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return api, nil
+		return nil, nil, nil
 	}
 	if err != nil || !entry.Mode().IsRegular() {
-		return api, errors.New("canvas API config must be a private regular file")
+		return nil, nil, errors.New("canvas API config must be a private regular file")
 	}
 	//nolint:gosec // G304: the app supplies the user-config path, never the WebView.
 	f, err := os.Open(path)
 	if err != nil {
-		return api, errors.New("cannot open canvas API config")
+		return nil, nil, errors.New("cannot open canvas API config")
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !os.SameFile(entry, info) || info.Mode().Perm()&0o077 != 0 || info.Size() > apiMaxBody {
-		return api, errors.New("canvas API config must be a private regular file of at most 1 MiB")
+		return nil, nil, errors.New("canvas API config must be a private regular file of at most 1 MiB")
 	}
 	var configs map[string]apiConfig
 	decoder := json.NewDecoder(io.LimitReader(f, apiMaxBody+1))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&configs); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return api, errors.New("invalid canvas API config")
+		return nil, nil, errors.New("invalid canvas API config")
 	}
 	operations := make(map[string]apiOperation, len(configs))
 	for name, config := range configs {
 		operation, err := compileOperation(name, config)
 		if err != nil {
-			return api, err
+			return nil, nil, err
 		}
 		operations[name] = operation
 	}
-	api.configs, api.operations = configs, operations
-	return api, nil
+	return operations, configs, nil
 }
 
 // Register saves a new user-configured read operation and enables it immediately.
@@ -129,25 +140,29 @@ func (a *API) Register(name, endpoint string, query []string, schema string) err
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	current, err := LoadAPI(a.stores, a.path)
+	// saveMu serializes the read-modify-write of the config file; mu only
+	// guards the swap, so Run is not blocked by disk IO.
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	operations, configs, err := readAPIConfig(a.path)
 	if err != nil {
 		return err
 	}
-	if _, exists := current.configs[name]; exists {
+	if _, exists := configs[name]; exists {
 		return errors.New("이미 등록된 API 작업 이름입니다")
 	}
-	if current.configs == nil {
-		current.configs = make(map[string]apiConfig)
-		current.operations = make(map[string]apiOperation)
+	if configs == nil {
+		configs = make(map[string]apiConfig)
+		operations = make(map[string]apiOperation)
 	}
-	current.configs[name] = config
-	if err := saveAPIConfig(a.path, current.configs); err != nil {
+	configs[name] = config
+	if err := saveAPIConfig(a.path, configs); err != nil {
 		return err
 	}
-	current.operations[name] = operation
-	a.operations = current.operations
+	operations[name] = operation
+	a.mu.Lock()
+	a.operations = operations
+	a.mu.Unlock()
 	return nil
 }
 
@@ -266,8 +281,8 @@ func (op apiOperation) bind(args map[string]any) (url.URL, error) {
 	values := endpoint.Query()
 	for _, field := range op.query {
 		value, ok := args[field].(string)
-		if !ok || len(value) > 4096 {
-			return url.URL{}, fmt.Errorf("API 인자 %q는 4096바이트 이하의 문자열이어야 합니다", field)
+		if !ok || len(value) > apiMaxArgBytes {
+			return url.URL{}, fmt.Errorf("API 인자 %q는 %d바이트 이하의 문자열이어야 합니다", field, apiMaxArgBytes)
 		}
 		values.Set(field, value)
 	}
