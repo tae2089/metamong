@@ -2114,6 +2114,42 @@ describe("metamong-chat", () => {
   });
 
   describe("permission cards", () => {
+    it("heads a permission card with a shield and makes the first choice the main one", async () => {
+      const el = await mountWithPermissions([
+        permission("p1", "npm test", { tool: "Bash", session_allow: true }),
+      ]);
+      const card = el.shadowRoot?.querySelector("section.permission");
+      const head = card?.querySelector("header");
+      expect(head?.textContent?.trim()).toBe("Bash 실행 권한");
+      expect(head?.querySelector("svg") ?? null).not.toBeNull();
+      const actions = [...(card?.querySelectorAll(".actions button") ?? [])];
+      expect(actions.map((b) => b.textContent?.trim())).toEqual([
+        "이번만 허용",
+        "이 명령은 세션 동안 허용",
+        "거절",
+        "터미널에서 확인",
+      ]);
+      expect(actions.map((b) => b.classList.contains("primary"))).toEqual([
+        true,
+        false,
+        false,
+        false,
+      ]);
+    });
+
+    it("heads a plan card with a shield and makes approval the main choice", async () => {
+      const el = await mountWithPermissions([permission("p1", "Plan", { tool: "ExitPlanMode" })]);
+      const card = el.shadowRoot?.querySelector("section.permission");
+      expect(card?.querySelector("header svg") ?? null).not.toBeNull();
+      const actions = [...(card?.querySelectorAll(".actions button") ?? [])];
+      expect(actions.map((b) => b.textContent?.trim())).toEqual([
+        "계획 승인",
+        "계속 계획",
+        "터미널에서 확인",
+      ]);
+      expect(actions[0]?.classList.contains("primary")).toBe(true);
+    });
+
     it("allows one Bash command for the session and records the decision after the last message", async () => {
       fake.list = () => Promise.resolve([text("u1", "user", "first")]);
       const el = await mountWithPermissions([

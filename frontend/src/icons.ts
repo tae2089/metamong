@@ -235,3 +235,11 @@ export function wrenchIcon(size: number) {
     "M10.5 2.5a3 3 0 0 0-2.8 4L2.5 11.7a1.3 1.3 0 0 0 1.8 1.8L9.5 8.3a3 3 0 0 0 4-2.8L11.8 7.2 10 6.5l-.7-1.8z",
   );
 }
+
+/** A shield for permission requests. */
+export function shieldIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M8 1.75 13 3.5v4c0 3.1-2.1 5.6-5 6.75C5.1 13.1 3 10.6 3 7.5v-4zM5.75 8l1.6 1.6L10.5 6.5",
+  );
+}

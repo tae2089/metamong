@@ -20,6 +20,7 @@ import {
   rewindIcon,
   screenIcon,
   searchIcon,
+  shieldIcon,
   slashIcon,
   sparkleIcon,
   stopIcon,
@@ -1120,8 +1121,52 @@ export class MetamongChat extends LitElement {
         padding: 12px;
         border: 1px solid var(--mm-border);
         border-radius: 8px;
+        background: var(--mm-surface);
+      }
+      .permission > header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+        color: var(--mm-accent);
+      }
+      .permission > header strong {
+        color: var(--mm-text);
+      }
+      .permission .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .permission .actions button {
+        border: 1px solid var(--mm-border-strong);
+        border-radius: 6px;
+        padding: 4px 10px;
+      }
+      .permission .actions button.primary {
+        border-color: var(--mm-text);
+        background: var(--mm-text);
+        color: var(--mm-bg);
+      }
+      .permission .actions button.primary:hover:not(:disabled) {
+        border-color: var(--mm-accent);
+        background: var(--mm-accent);
+      }
+      .permission .reason {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        margin: 0;
       }
       .permission pre {
+        margin: 0 0 8px;
+        padding: 8px 10px;
+        border: 1px solid var(--mm-border);
+        border-radius: 6px;
+        background: var(--mm-raised);
+        font-family: var(--mm-mono, ui-monospace, monospace);
+        font-size: 12px;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         direction: ltr;
@@ -1132,10 +1177,6 @@ export class MetamongChat extends LitElement {
         margin: 0 0 8px;
         border: 1px solid var(--mm-border);
         border-radius: 6px;
-      }
-      .permission .reason {
-        margin: 0 4px;
-        min-width: 0;
       }
       .permission .plan {
         overflow-wrap: anywhere;
@@ -2617,42 +2658,45 @@ export class MetamongChat extends LitElement {
     const sessionLabel = sessionAllowLabel(request);
     return html`
       <section class="permission" aria-label=${msg(str`${tool} permission`)}>
-        <strong>${msg(str`${tool} permission`)}</strong>
+        <header>${shieldIcon(14)}<strong>${msg(str`${tool} permission`)}</strong></header>
         <pre>${request.command}</pre>
-        <button
-          type="button"
-          ?disabled=${this.deciding}
-          @click=${() => this.decide(request.id, "allow")}
-        >
-          ${msg("Allow once")}
-        </button>
-        ${
-          sessionLabel
-            ? html`<button
-                type="button"
-                ?disabled=${this.deciding}
-                @click=${() => this.decide(request.id, "allow_session")}
-              >
-                ${sessionLabel}
-              </button>`
-            : null
-        }
         <input
           type="text"
           class="reason"
           aria-label=${msg("Deny reason")}
           placeholder=${msg("Deny reason (optional)")}
         />
-        <button
-          type="button"
-          ?disabled=${this.deciding}
-          @click=${(event: Event) => this.decide(request.id, "deny", cardReason(event))}
-        >
-          ${msg("Deny")}
-        </button>
-        <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
-          ${msg("Check in terminal")}
-        </button>
+        <div class="actions">
+          <button
+            type="button"
+            class="primary"
+            ?disabled=${this.deciding}
+            @click=${() => this.decide(request.id, "allow")}
+          >
+            ${msg("Allow once")}
+          </button>
+          ${
+            sessionLabel
+              ? html`<button
+                  type="button"
+                  ?disabled=${this.deciding}
+                  @click=${() => this.decide(request.id, "allow_session")}
+                >
+                  ${sessionLabel}
+                </button>`
+              : null
+          }
+          <button
+            type="button"
+            ?disabled=${this.deciding}
+            @click=${(event: Event) => this.decide(request.id, "deny", cardReason(event))}
+          >
+            ${msg("Deny")}
+          </button>
+          <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
+            ${msg("Check in terminal")}
+          </button>
+        </div>
       </section>
     `;
   }
@@ -2660,31 +2704,34 @@ export class MetamongChat extends LitElement {
   private renderPlan(request: PermissionRequest) {
     return html`
       <section class="permission" aria-label=${msg("Claude plan")}>
-        <strong>${msg("Claude plan")}</strong>
+        <header>${shieldIcon(14)}<strong>${msg("Claude plan")}</strong></header>
         <div class="plan">${this.renderAnswer(request.command)}</div>
-        <button
-          type="button"
-          ?disabled=${this.deciding}
-          @click=${() => this.decide(request.id, "allow")}
-        >
-          ${msg("Approve plan")}
-        </button>
         <input
           type="text"
           class="reason"
           aria-label=${msg("Feedback on the plan")}
           placeholder=${msg("Feedback on the plan (optional)")}
         />
-        <button
-          type="button"
-          ?disabled=${this.deciding}
-          @click=${(event: Event) => this.decide(request.id, "deny", cardReason(event))}
-        >
-          ${msg("Keep planning")}
-        </button>
-        <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
-          ${msg("Check in terminal")}
-        </button>
+        <div class="actions">
+          <button
+            type="button"
+            class="primary"
+            ?disabled=${this.deciding}
+            @click=${() => this.decide(request.id, "allow")}
+          >
+            ${msg("Approve plan")}
+          </button>
+          <button
+            type="button"
+            ?disabled=${this.deciding}
+            @click=${(event: Event) => this.decide(request.id, "deny", cardReason(event))}
+          >
+            ${msg("Keep planning")}
+          </button>
+          <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
+            ${msg("Check in terminal")}
+          </button>
+        </div>
       </section>
     `;
   }
