@@ -16,7 +16,11 @@ const (
 	KindText      = "text"
 	KindTool      = "tool"
 	KindCompact   = "compact"
+	KindContext   = "context"
 )
+
+// contextUsageHeading starts the Markdown table Claude records after /context.
+const contextUsageHeading = "## Context Usage\n"
 
 // Message is one chat message shown in the conversation view (spec §4.6).
 // Only successful, supported edits expose a bounded before/after preview.
@@ -85,7 +89,10 @@ func (d *decoder) decode(line []byte) []Message {
 	if e.Type == "system" && e.Subtype == "compact_boundary" {
 		return []Message{{ID: messageID(e.UUID, 0), Role: "system", Kind: KindCompact}}
 	}
-	if e.IsMeta || (e.Type != RoleUser && e.Type != RoleAssistant) {
+	if e.IsMeta {
+		return contextUsage(e)
+	}
+	if e.Type != RoleUser && e.Type != RoleAssistant {
 		return nil
 	}
 	var s string
@@ -256,6 +263,16 @@ func boundedEdit(file, before, after string) *EditPreview {
 		return nil
 	}
 	return &EditPreview{File: filepath.Base(file), Before: before, After: after}
+}
+
+// contextUsage returns the /context result card for a meta user record, or
+// nil for any other meta record.
+func contextUsage(e entry) []Message {
+	var s string
+	if e.Type != RoleUser || json.Unmarshal(e.Message.Content, &s) != nil || !strings.HasPrefix(s, contextUsageHeading) {
+		return nil
+	}
+	return []Message{{ID: messageID(e.UUID, 0), Role: "system", Kind: KindContext, Text: s}}
 }
 
 // isCommand reports whether user text is a slash command record.

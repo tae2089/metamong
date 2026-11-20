@@ -322,49 +322,26 @@ describe("metamong-session", () => {
     expect(text(el)).not.toContain("로그인·초기 설정");
   });
 
-  it("switches to the terminal view and pastes /rewind without running it", async () => {
+  it("runs /context in Claude without leaving the conversation", async () => {
     const el = await mountChat();
 
-    chatEvent(el, "open-rewind");
+    chatEvent(el, "open-context");
 
-    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
-    await vi.waitFor(() => expect(fake.writes).toEqual(["\x1b[200~/rewind\x1b[201~"]));
-    await vi.waitFor(() =>
-      expect(el.shadowRoot?.querySelector('[role="status"] code')?.textContent).toBe("/rewind"),
-    );
-  });
-
-  it("drops the terminal command hint after going back to the conversation", async () => {
-    const el = await mountChat();
-    chatEvent(el, "open-rewind");
-    await vi.waitFor(() =>
-      expect(el.shadowRoot?.querySelector('[role="status"] code')?.textContent).toBe("/rewind"),
-    );
-
-    button(el, "대화").click();
-
-    await vi.waitFor(() => expect(view(el)).toBe("대화"));
-    expect(el.shadowRoot?.querySelector('[role="status"]')).toBeNull();
-  });
-
-  it("does not paste the command when the user goes back to the conversation first", async () => {
-    const el = await mountChat();
-    chatEvent(el, "open-rewind");
-    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
-
-    button(el, "대화").click();
-    await vi.waitFor(() => expect(view(el)).toBe("대화"));
-    await new Promise((resolve) => setTimeout(resolve, 250));
-
+    await vi.waitFor(() => expect(fake.sent).toEqual(["/context"]));
+    expect(view(el)).toBe("대화");
     expect(fake.writes).toEqual([]);
   });
 
-  it("switches to the terminal view to choose a permission mode", async () => {
+  it("offers no model or MCP control that hands the user to Claude's own screen", async () => {
     const el = await mountChat();
 
-    chatEvent(el, "open-permission-modes");
+    chatEvent(el, "open-model");
+    await el.updateComplete;
+    expect(text(el)).not.toContain("Claude에서");
 
-    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
-    expect(el.shadowRoot?.querySelector('[role="status"] kbd')?.textContent).toBe("Shift");
+    chatEvent(el, "open-mcp");
+    await el.updateComplete;
+    expect(text(el)).not.toContain("Claude에서");
+    expect(view(el)).toBe("대화");
   });
 });

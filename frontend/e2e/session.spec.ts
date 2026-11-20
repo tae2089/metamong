@@ -376,29 +376,52 @@ test("shows usage reported by the selected Claude session", async ({ page }) => 
   await expect(page.getByText(/7일 사용량/u)).toHaveCount(0);
 });
 
-test("opens the same Claude terminal for rewind without submitting the command", async ({
+test("rewinds from an in-chat list into a new tab without leaving the conversation", async ({
   page,
 }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() => {
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "done",
+      warnings: [],
+      can_fork: true,
+    });
+    const text = (id: string, role: "user" | "assistant", body: string) => ({
+      id,
+      role,
+      kind: "text" as const,
+      text: body,
+      tool_name: "",
+      is_error: false,
+    });
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        text("u1:0", "user", "첫 질문"),
+        text("a1:0", "assistant", "첫 답변"),
+        text("u2:0", "user", "둘째 질문"),
+        text("a2:0", "assistant", "둘째 답변"),
+      ],
+    });
+  });
   const editor = page.getByRole("textbox", { name: "메시지" });
   await editor.fill("/rewind");
   await editor.press("Enter");
-  await expect(page.locator("metamong-terminal")).toBeVisible();
-  await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/rewind");
-  await expect(page.getByRole("button", { name: "터미널", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(page.locator("metamong-chat")).toBeHidden();
-  const writes = await page.evaluate(() => window.__metamong.calls.writes);
-  expect(writes.every(({ data }) => !data.includes("\r"))).toBe(true);
+  const list = page.getByRole("region", { name: "대화 되감기" });
+  await expect(list).toContainText("작업 폴더의 파일은 되돌리지 않습니다");
+  await list.getByRole("button", { name: "둘째 질문" }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__metamong.calls.forks))
+    .toEqual([{ sessionId: "s1", through: "a1:0" }]);
+  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
 });
 
-test("shows the observed permission mode and opens the same Claude session for changes", async ({
-  page,
-}) => {
+test("shows the observed permission mode and requests changes in the menu", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
@@ -415,10 +438,23 @@ test("shows the observed permission mode and opens the same Claude session for c
   await expect(page.getByText("권한 모드 · 계획")).toBeVisible();
   await page.getByRole("combobox", { name: "권한 모드 변경" }).selectOption("manual");
   await expect(page.getByText("수동 확인 요청됨 · Claude 확인 전")).toBeVisible();
-  await page.getByRole("button", { name: "Claude에서 권한 모드 선택" }).click();
-  await expect(page.locator("metamong-session kbd").filter({ hasText: "Shift" })).toBeVisible();
-  await expect(page.locator("metamong-terminal")).toBeVisible();
-  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  await expect(page.getByRole("button", { name: /Claude에서/u })).toHaveCount(0);
+});
+
+test("opens the permission mode menu for /permissions in the conversation", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.waitForTimeout(150);
+  const editor = page.getByRole("textbox", { name: "메시지" });
+  await editor.fill("/permissions");
+  await editor.press("Enter");
+  await expect(page.getByRole("combobox", { name: "권한 모드 변경" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "대화", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("metamong-terminal")).toBeHidden();
 });
 
 test("requests an answer image only when the user opens its preview", async ({ page }) => {

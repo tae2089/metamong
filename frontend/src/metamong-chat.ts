@@ -67,9 +67,9 @@ const slashCommands = [
       return msg("Permission mode");
     },
     get description() {
-      return msg("Choose this session's permission mode in Claude");
+      return msg("Choose this session's permission mode");
     },
-    event: "open-permission-modes",
+    event: "plan",
   },
   {
     name: "/stop",
@@ -107,7 +107,7 @@ const slashCommands = [
       return msg("Rewind conversation");
     },
     get description() {
-      return msg("Choose the message and scope to restore in Claude");
+      return msg("Open the conversation before an earlier message in a new tab");
     },
     event: "open-rewind",
   },
@@ -257,6 +257,7 @@ export class MetamongChat extends LitElement {
     commandsOpen: { state: true },
     interrupting: { state: true },
     copiedAnswer: { state: true },
+    openPanel: { state: true },
   };
 
   /** The session this view belongs to. Set before connecting. */
@@ -284,6 +285,8 @@ export class MetamongChat extends LitElement {
   declare interrupting: boolean;
   /** The answer just copied and whether the copy worked; undefined otherwise. */
   declare copiedAnswer?: { id: string; ok: boolean };
+  /** The in-chat panel a slash command opened: /rewind or /usage. */
+  declare openPanel: "" | "rewind" | "usage";
   private permissionLoad = 0;
   private unsubscribePermissions?: () => void;
   private unsubscribe?: () => void;
@@ -583,6 +586,31 @@ export class MetamongChat extends LitElement {
       li.tool summary {
         cursor: pointer;
       }
+      .command-panel {
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--mm-border);
+      }
+      .command-panel ul {
+        list-style: none;
+        margin: 4px 0;
+        padding: 0;
+        max-height: 40vh;
+        overflow-y: auto;
+      }
+      .command-panel li {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 2px 0;
+      }
+      .command-panel li button {
+        text-align: left;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      li.context {
+        white-space: normal;
+      }
       li.activity {
         /* The group template is indented; only the message items keep white-space. */
         white-space: normal;
@@ -731,6 +759,7 @@ export class MetamongChat extends LitElement {
     this.commandsDismissed = false;
     this.commandsOpen = false;
     this.interrupting = false;
+    this.openPanel = "";
   }
 
   override connectedCallback() {
@@ -1122,6 +1151,15 @@ export class MetamongChat extends LitElement {
     ];
   }
 
+  /** Why a command that needs a settled session cannot run now, or "" when it can. */
+  private settledReason(): string {
+    return (this.status === "idle" || this.status === "done") &&
+      !this.waitingForms.length &&
+      !this.permissions.length
+      ? ""
+      : msg("Finish the Claude response and permission requests first");
+  }
+
   private commandUnavailable(command: Completion): string {
     switch (command.name) {
       case "/fork":
@@ -1142,17 +1180,15 @@ export class MetamongChat extends LitElement {
       case "/permissions":
         return this.status === "exited" ? msg("Reopen the session") : "";
       case "/rewind":
+        if (!this.canFork) return msg("Needs a conversation record with a finished response");
+        return this.settledReason();
       case "/compact":
       case "/clear":
       case "/plan":
       case "/context":
       case "/usage":
       case "/fast":
-        return (this.status === "idle" || this.status === "done") &&
-          !this.waitingForms.length &&
-          !this.permissions.length
-          ? ""
-          : msg("Finish the Claude response and permission requests first");
+        return this.settledReason();
       default:
         return "";
     }
@@ -1177,6 +1213,8 @@ export class MetamongChat extends LitElement {
     this.commandsOpen = false;
     if (command.name === "/stop") {
       await this.interrupt();
+    } else if (command.name === "/rewind" || command.name === "/usage") {
+      this.openPanel = command.name === "/rewind" ? "rewind" : "usage";
     } else {
       this.dispatchEvent(new CustomEvent(command.event));
     }
@@ -1569,6 +1607,7 @@ export class MetamongChat extends LitElement {
               </div>`
             : null
         }
+        ${this.renderCommandPanel()}
         ${
           this.loadError
             ? html`<div class="load">
@@ -1933,9 +1972,75 @@ export class MetamongChat extends LitElement {
     </li>`;
   }
 
+  private renderCommandPanel() {
+    if (this.openPanel === "rewind") {
+      const choices = rewindChoices(this.messages);
+      return html`<section class="command-panel" aria-label=${msg("Rewind conversation")}>
+        <p>
+          ${msg(
+            "Choose a message. A new tab opens with the conversation before it. This tab stays as it is, and files in the work folder are not restored.",
+          )}
+        </p>
+        ${
+          choices.length
+            ? html`<ul>
+                ${choices.map(
+                  ({ message, answerId }) =>
+                    html`<li>
+                      <button
+                        type="button"
+                        @click=${() => {
+                          this.openPanel = "";
+                          this.dispatchEvent(new CustomEvent("fork-session", { detail: answerId }));
+                        }}
+                      >
+                        ${message.text}
+                      </button>
+                    </li>`,
+                )}
+              </ul>`
+            : html`<p role="status">
+                ${msg("No message to rewind to. A message needs a Claude answer before it.")}
+              </p>`
+        }
+        <button type="button" @click=${this.closePanel}>${msg("Close")}</button>
+      </section>`;
+    }
+    if (this.openPanel === "usage") {
+      const limits = this.usage?.rate_limits;
+      return html`<section class="command-panel" aria-label=${msg("Account usage")}>
+        ${
+          limits?.five_hour || limits?.seven_day
+            ? html`<ul>
+                ${renderRateDetail(msg("5 hours"), limits.five_hour)}
+                ${renderRateDetail(msg("7 days"), limits.seven_day)}
+              </ul>`
+            : html`<p role="status">
+                <strong>${msg("No usage information")}</strong>
+                ${msg(
+                  "Claude reports usage after its first API response, and only for accounts that support it.",
+                )}
+              </p>`
+        }
+        <button type="button" @click=${this.closePanel}>${msg("Close")}</button>
+      </section>`;
+    }
+    return null;
+  }
+
+  private closePanel() {
+    this.openPanel = "";
+    this.focusComposer();
+  }
+
   private renderMessage(m: ChatMessage, mainConversation = false) {
     if (m.kind === "compact")
       return html`<li data-message class="activity">${msg("Conversation summarized")}</li>`;
+    if (m.kind === "context")
+      return html`<li data-message class="context">
+        <strong>${msg("Context usage")}</strong>
+        <div class="message-text">${this.renderAnswer(m.text)}</div>
+      </li>`;
     if (m.kind === "tool") {
       // One line: the list keeps white-space, so no template whitespace inside.
       const cls = m.is_error ? "tool failed" : "tool";
@@ -2082,6 +2187,34 @@ export class MetamongChat extends LitElement {
 
 function usagePercent(value: number) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + "%";
+}
+
+function renderRateDetail(label: string, window?: { used_percentage: number; resets_at?: number }) {
+  if (!window) return null;
+  const reset = window.resets_at ? new Date(window.resets_at * 1000) : null;
+  return html`<li>
+    ${msg(str`${label} usage ${usagePercent(window.used_percentage)}`)}
+    ${reset ? html`<small>${msg(str`Resets · ${reset.toLocaleString()}`)}</small>` : null}
+  </li>`;
+}
+
+/**
+ * The main-conversation messages /rewind offers, newest first, each with the
+ * Claude answer right before it (spec §4.6).
+ */
+function rewindChoices(messages: ChatMessage[]) {
+  const choices: { message: ChatMessage; answerId: string }[] = [];
+  let answerId = "";
+  for (const m of messages) {
+    if (m.kind !== "text") continue;
+    if (m.role === "assistant") {
+      answerId = m.id;
+      continue;
+    }
+    if (m.role === "user" && answerId && m.text.trim()) choices.push({ message: m, answerId });
+    answerId = "";
+  }
+  return choices.reverse();
 }
 
 function renderRateWindow(label: string, window?: { used_percentage: number; resets_at?: number }) {

@@ -13,7 +13,6 @@ import {
   listMCPServers,
   sendMessage,
   setChatPermissions,
-  writeTerminal,
   type SessionInfo,
   type MCPServerStatus,
 } from "./wails";
@@ -60,13 +59,6 @@ function permissionModeLabel(mode: string): string | undefined {
     default:
       return undefined;
   }
-}
-
-/** Puts part in place of token in a translated text. */
-function withPart(text: string, token: string, part: unknown) {
-  const at = text.indexOf(token);
-  if (at < 0) return text;
-  return html`${text.slice(0, at)}${part}${text.slice(at + token.length)}`;
 }
 
 const selectablePermissionModes = ["manual", "plan", "acceptEdits"];
@@ -122,9 +114,6 @@ export class MetamongSession extends LitElement {
   declare panelWidth: number;
   declare view: View;
   declare waitingForms: WaitingForm[];
-  /** The command or step the terminal view asks the user to finish in Claude's prompt. */
-  private terminalCommand = "";
-  private terminalCommandPrepared = false;
   declare chatFocus: boolean;
   declare modelPickerOpen: boolean;
   declare modelQuery: string;
@@ -357,7 +346,6 @@ export class MetamongSession extends LitElement {
     const before = changed.get("info");
     if (changed.has("info") && !before && this.info.chat_permissions) this.view = "chat";
     if (before?.status === "exited" && this.info.status !== "exited" && !this.changingModel) {
-      this.terminalCommand = "";
       this.view = "terminal";
     }
     const receipt = this.canvasReceipt;
@@ -442,7 +430,6 @@ export class MetamongSession extends LitElement {
     this.viewError = "";
     try {
       if (status !== "exited") await setChatPermissions(session_id, view === "chat");
-      this.terminalCommand = "";
       this.view = view;
     } catch {
       this.viewError = msg("Could not switch the session's permission view. Try again.");
@@ -490,32 +477,8 @@ export class MetamongSession extends LitElement {
     this.renderRoot.querySelector("metamong-chat")?.focusComposer();
   }
 
-  /** Shows the terminal and pastes a Claude command for the user to run (spec §4.6). */
-  private async openTerminalCommand(
-    command: "/model" | "/mcp" | "/rewind" | "/context" | "/usage" | "/fast",
-  ) {
-    if (this.info.status === "exited") return;
-    await this.selectView("terminal");
-    if (this.view !== "terminal") return;
-    this.terminalCommand = command;
-    this.terminalCommandPrepared = false;
-    this.requestUpdate();
-    await this.updateComplete;
-    // Showing the terminal can resize Claude and redraw its input box.
-    await new Promise<void>((resolve) => setTimeout(resolve, 160));
-    const terminal = this.renderRoot.querySelector("metamong-terminal");
-    if (this.terminalCommand !== command || !terminal?.claimClaudePrompt()) return;
-    try {
-      await writeTerminal(this.info.session_id, `\x1b[200~${command}\x1b[201~`);
-      if (this.terminalCommand === command) this.terminalCommandPrepared = true;
-    } catch {
-      // The status line still gives the user the exact command to enter.
-    }
-    this.requestUpdate();
-  }
-
-  /** Runs /compact or /clear in the same Claude session without showing the terminal (spec §4.6). */
-  private async runClaudeCommand(command: "/compact" | "/clear") {
+  /** Runs a Claude command in the same session without showing the terminal (spec §4.6). */
+  private async runClaudeCommand(command: "/compact" | "/clear" | "/context") {
     if (!this.active || !this.canChangeModel) return;
     this.viewError = "";
     try {
@@ -542,21 +505,13 @@ export class MetamongSession extends LitElement {
     await this.runClaudeCommand("/clear");
   }
 
-  private async openPermissionModes() {
-    if (this.info.status === "exited" || this.switchingView) return;
-    this.modelPickerOpen = false;
-    await this.selectView("terminal");
-    if (this.view === "terminal") this.terminalCommand = "permissions";
-    this.requestUpdate();
-  }
-
   private requestedPermissionMode = "";
 
   private async openPermissionPicker() {
     this.openModelPicker();
     await this.updateComplete;
     this.renderRoot
-      .querySelector<HTMLSelectElement>('select[aria-label=${msg("Change permission mode")}]')
+      .querySelector<HTMLSelectElement>(`select[aria-label="${msg("Change permission mode")}"]`)
       ?.focus();
   }
 
@@ -676,29 +631,6 @@ export class MetamongSession extends LitElement {
             }
           </div>
           ${this.viewError ? html`<p role="alert">${this.viewError}</p>` : null}
-          ${
-            this.view === "terminal" && this.terminalCommand
-              ? html`<p role="status">
-                  ${
-                    this.terminalCommand === "permissions"
-                      ? withPart(
-                          msg(
-                            "In Claude's main prompt, press {keys} to choose a permission mode. The chat shows the mode after Claude records it in its next event.",
-                          ),
-                          "{keys}",
-                          html`<kbd>Shift</kbd> + <kbd>Tab</kbd>`,
-                        )
-                      : withPart(
-                          this.terminalCommandPrepared
-                            ? msg("{command} is in the Claude prompt. Press Enter to run it.")
-                            : msg("Run {command} in the Claude prompt."),
-                          "{command}",
-                          html`<code>${this.terminalCommand}</code>`,
-                        )
-                  }
-                </p>`
-              : null
-          }
           <div class="views">
             <metamong-terminal
               .sessionId=${id}
@@ -721,13 +653,10 @@ export class MetamongSession extends LitElement {
               @show-terminal=${() => this.selectView("terminal")}
               @open-model=${this.openModelPicker}
               @open-mcp=${this.openMCPPanel}
-              @open-permission-modes=${this.openPermissionModes}
               @plan=${this.openPermissionPicker}
-              @open-rewind=${() => this.openTerminalCommand("/rewind")}
               @compact=${() => this.runClaudeCommand("/compact")}
               @clear=${this.clearConversation}
-              @open-context=${() => this.openTerminalCommand("/context")}
-              @open-usage=${() => this.openTerminalCommand("/usage")}
+              @open-context=${() => this.runClaudeCommand("/context")}
               @open-fast=${this.openModelPicker}
               @toggle-canvas=${() => {
                 if (!this.waitingForms.length) this.chatFocus = !this.chatFocus;
@@ -780,9 +709,6 @@ export class MetamongSession extends LitElement {
                               </li>`,
                           )}
                       </ul>
-                      <button type="button" @click=${() => this.openTerminalCommand("/mcp")}>
-                        ${msg("Manage MCP in Claude")}
-                      </button>
                     </section>`
                   : null
               }
@@ -842,9 +768,6 @@ export class MetamongSession extends LitElement {
                             ${selectablePermissionModes.map((mode) => html`<option value=${mode}>${permissionModeLabel(mode)}</option>`)}
                           </select>
                         </label>
-                        <button type="button" @click=${this.openPermissionModes}>
-                          ${msg("Choose permission mode in Claude")}
-                        </button>
                         <input
                           type="search"
                           aria-label=${msg("Search models")}
@@ -901,16 +824,6 @@ export class MetamongSession extends LitElement {
                             )}
                           </p>
                           ${this.info.fast_mode_requested ? html`<p role="status">${msg("Fast mode requested · not confirmed yet")}</p>` : null}
-                          <button
-                            type="button"
-                            ?disabled=${this.changingModel || !this.canChangeModel}
-                            @click=${() => {
-                              this.modelPickerOpen = false;
-                              void this.openTerminalCommand("/fast");
-                            }}
-                          >
-                            ${msg("Check fast mode in Claude")}
-                          </button>
                         </fieldset>
                         ${
                           currentModel &&
@@ -923,19 +836,6 @@ export class MetamongSession extends LitElement {
                                 @click=${() => this.selectModel(currentModel.id)}
                               >
                                 ${msg("Apply settings")}
-                              </button>`
-                            : null
-                        }
-                        ${
-                          this.info.status === "idle"
-                            ? html`<button
-                                type="button"
-                                @click=${() => {
-                                  this.modelPickerOpen = false;
-                                  void this.openTerminalCommand("/model");
-                                }}
-                              >
-                                ${msg("Choose model in Claude")}
                               </button>`
                             : null
                         }

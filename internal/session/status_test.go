@@ -357,3 +357,24 @@ func TestSession_Start_LeavesOutEmptyMCPServerDecisions(t *testing.T) {
 		}
 	}
 }
+
+func TestSession_Start_AlwaysRegistersUsageStatusLine(t *testing.T) {
+	env := startSession(t, "echo")
+	raw, err := os.ReadFile(env.launcher.launched().SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		StatusLine struct {
+			Type    string `json:"type"`
+			Command string `json:"command"`
+		} `json:"statusLine"` //nolint:tagliatelle // Claude Code key
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.StatusLine.Type != "command" ||
+		!strings.Contains(settings.StatusLine.Command, " --metamong-statusline ") {
+		t.Fatalf("statusLine = %+v, want the Metamong usage status line", settings.StatusLine)
+	}
+}

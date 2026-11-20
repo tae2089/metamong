@@ -123,9 +123,7 @@ func hookSettings(baseURL string, cfg Config, statusline string) ([]byte, error)
 	if len(cfg.DisabledMCPServers) > 0 {
 		settings["disabledMcpjsonServers"] = cfg.DisabledMCPServers
 	}
-	if statusline != "" {
-		settings["statusLine"] = map[string]string{"type": "command", "command": statusline}
-	}
+	settings["statusLine"] = map[string]string{"type": "command", "command": statusline}
 	b, err := json.Marshal(settings)
 	if err != nil {
 		return nil, fmt.Errorf("encode hook settings: %w", err)

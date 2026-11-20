@@ -623,8 +623,8 @@ describe("metamong-chat", () => {
 
   it.each([
     ["/context", "open-context"],
-    ["/usage", "open-usage"],
     ["/fast", "open-fast"],
+    ["/permissions", "plan"],
   ])("opens %s in the active session without sending a chat message", async (command, event) => {
     const el = await mount();
     const open = vi.fn();
@@ -635,14 +635,147 @@ describe("metamong-chat", () => {
     expect(fake.sent).toEqual([]);
   });
 
-  it("opens Claude's rewind controls without sending a chat message", async () => {
+  it("lists earlier messages for /rewind and forks through the answer before the chosen one", async () => {
     const el = await mount();
-    const open = vi.fn();
-    el.addEventListener("open-rewind", open);
+    el.canFork = true;
+    const forks: string[] = [];
+    el.addEventListener("fork-session", (e) => forks.push((e as CustomEvent<string>).detail));
+    emit([
+      text("u1:0", "user", "first question"),
+      text("a1:0", "assistant", "first answer"),
+      tool("t1:0", "Read"),
+      text("u2:0", "user", "second question"),
+      text("a2:0", "assistant", "second answer"),
+      text("u3:0", "user", "third question"),
+      text("a3:0", "assistant", "third answer"),
+    ]);
     await type(el, "/rewind");
     pressEnter(el);
-    expect(open).toHaveBeenCalledOnce();
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector('[aria-label="대화 되감기"]');
+    const choices = [...(panel?.querySelectorAll("li button") ?? [])].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(choices).toEqual(["third question", "second question"]);
+    expect(panel?.textContent).toContain("작업 폴더의 파일은 되돌리지 않습니다");
+    panel?.querySelector<HTMLButtonElement>("li button")?.click();
+    expect(forks).toEqual(["a2:0"]);
     expect(fake.sent).toEqual([]);
+  });
+
+  it("offers only user messages that directly follow an answer for /rewind", async () => {
+    const el = await mount();
+    el.canFork = true;
+    emit([
+      text("u1:0", "user", "first question"),
+      text("a1:0", "assistant", "first answer"),
+      text("u2:0", "user", "follow-up"),
+      text("u3:0", "user", "second follow-up"),
+      text("a2:0", "assistant", "second answer"),
+    ]);
+    await type(el, "/rewind");
+    pressEnter(el);
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector('[aria-label="대화 되감기"]');
+    const choices = [...(panel?.querySelectorAll("li button") ?? [])].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(choices).toEqual(["follow-up"]);
+  });
+
+  it.each([
+    ["without a finished conversation record", "done" as SessionStatus, false],
+    ["while Claude is responding", "working" as SessionStatus, true],
+  ])("does not open /rewind %s", async (_case, status, canFork) => {
+    const el = await mount(status);
+    el.canFork = canFork;
+    emit([text("u1:0", "user", "q"), text("a1:0", "assistant", "a"), text("u2:0", "user", "q2")]);
+    await type(el, "/rewind");
+    pressEnter(el);
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector('[aria-label="대화 되감기"]')).toBeNull();
+  });
+
+  it("closes the /rewind list without forking", async () => {
+    const el = await mount();
+    el.canFork = true;
+    const forks: string[] = [];
+    el.addEventListener("fork-session", (e) => forks.push((e as CustomEvent<string>).detail));
+    emit([text("u1:0", "user", "q"), text("a1:0", "assistant", "a"), text("u2:0", "user", "q2")]);
+    await type(el, "/rewind");
+    pressEnter(el);
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector('[aria-label="대화 되감기"]');
+    [...(panel?.querySelectorAll("button") ?? [])]
+      .find((b) => b.textContent?.trim() === "닫기")
+      ?.click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector('[aria-label="대화 되감기"]')).toBeNull();
+    expect(forks).toEqual([]);
+  });
+
+  it("says why /rewind has nothing to choose", async () => {
+    const el = await mount();
+    el.canFork = true;
+    emit([text("u1:0", "user", "only question"), text("a1:0", "assistant", "only answer")]);
+    await type(el, "/rewind");
+    pressEnter(el);
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector('[aria-label="대화 되감기"]');
+    expect(panel?.querySelector("li button")).toBeNull();
+    expect(panel?.textContent).toContain("되감을 수 있는 메시지가 없습니다");
+  });
+
+  it("shows account usage for /usage without sending a message", async () => {
+    const el = await mount();
+    el.usage = {
+      rate_limits: {
+        five_hour: { used_percentage: 21, resets_at: 1780000000 },
+        seven_day: { used_percentage: 4 },
+      },
+    };
+    await type(el, "/usage");
+    pressEnter(el);
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector('[aria-label="계정 사용량"]');
+    expect(panel?.textContent).toContain("5시간 사용량 21%");
+    expect(panel?.textContent).toContain(new Date(1780000000 * 1000).toLocaleString());
+    expect(panel?.textContent).toContain("7일 사용량 4%");
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("says no usage is known before Claude reports it", async () => {
+    const el = await mount();
+    await type(el, "/usage");
+    pressEnter(el);
+    await el.updateComplete;
+
+    const panel = el.shadowRoot?.querySelector('[aria-label="계정 사용량"]');
+    expect(panel?.textContent).toContain("사용량 정보 없음");
+  });
+
+  it("shows Claude's /context report as a context usage card", async () => {
+    const el = await mount();
+    emit([
+      {
+        ...text("c1:0", "user", "## Context Usage\n\n**Model:** opus"),
+        role: "system",
+        kind: "context",
+      },
+    ]);
+    await el.updateComplete;
+
+    const card = el.shadowRoot?.querySelector("[data-message]");
+    expect(card?.textContent).toContain("컨텍스트 사용량");
+    const bold = [...(card?.querySelectorAll("strong") ?? [])].map((b) => b.textContent);
+    expect(bold).toContain("Model:");
   });
 
   it("shows compact completion only after the transcript reports it", async () => {

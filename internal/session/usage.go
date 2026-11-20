@@ -112,9 +112,6 @@ func (r *contextRate) window() *UsageWindow {
 }
 
 func statuslineCommand(baseURL string) (string, error) {
-	if os.Getenv("METAMONG_CHAT_USAGE") != "1" {
-		return "", nil
-	}
 	executable, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("resolve status line executable: %w", err)

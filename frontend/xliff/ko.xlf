@@ -498,10 +498,6 @@
   <source>Permission mode</source>
   <target>권한 모드</target>
 </trans-unit>
-<trans-unit id="s16993850e17902a3">
-  <source>Choose this session's permission mode in Claude</source>
-  <target>Claude에서 현재 세션의 권한 모드 선택</target>
-</trans-unit>
 <trans-unit id="sd1d335acb1e8b90c">
   <source>Stop response</source>
   <target>응답 중단</target>
@@ -529,10 +525,6 @@
 <trans-unit id="sa94e0d035eb5a329">
   <source>Rewind conversation</source>
   <target>대화 되감기</target>
-</trans-unit>
-<trans-unit id="s34d54c97ab8818f7">
-  <source>Choose the message and scope to restore in Claude</source>
-  <target>Claude에서 복원할 메시지와 범위 선택</target>
 </trans-unit>
 <trans-unit id="s17f5e9adf58ebb9b">
   <source>Context usage</source>
@@ -1242,18 +1234,6 @@
   <source>Reopen</source>
   <target>다시 열기</target>
 </trans-unit>
-<trans-unit id="s2b64dbc372734eb1">
-  <source>In Claude's main prompt, press {keys} to choose a permission mode. The chat shows the mode after Claude records it in its next event.</source>
-  <target>Claude의 일반 입력창에서 {keys}으로 권한 모드를 고르세요. 선택한 모드는 Claude가 다음 이벤트에 기록하면 채팅에도 표시됩니다.</target>
-</trans-unit>
-<trans-unit id="s27767a4a8736414a">
-  <source>{command} is in the Claude prompt. Press Enter to run it.</source>
-  <target>Claude 입력창에 {command}를 넣었습니다. Enter로 실행하세요.</target>
-</trans-unit>
-<trans-unit id="s8acbceaf96b8b839">
-  <source>Run {command} in the Claude prompt.</source>
-  <target>Claude 입력창에서 {command}를 실행하세요.</target>
-</trans-unit>
 <trans-unit id="s108e409cdcc73ff7">
   <source>MCP servers</source>
   <target>MCP 서버</target>
@@ -1277,10 +1257,6 @@
 <trans-unit id="s263199ab47b8459b">
   <source>Provided by the app</source>
   <target>앱에서 제공</target>
-</trans-unit>
-<trans-unit id="se91240b03422318d">
-  <source>Manage MCP in Claude</source>
-  <target>Claude에서 MCP 관리</target>
 </trans-unit>
 <trans-unit id="sffde03c0bb7c3418">
   <source>Change this session's model</source>
@@ -1314,10 +1290,6 @@
   <source>Choose a mode</source>
   <target>모드 선택</target>
 </trans-unit>
-<trans-unit id="s3d66f20b51a45ab9">
-  <source>Choose permission mode in Claude</source>
-  <target>Claude에서 권한 모드 선택</target>
-</trans-unit>
 <trans-unit id="s5e237ecafd57e721">
   <source>Search models</source>
   <target>모델 검색</target>
@@ -1346,17 +1318,9 @@
   <source>Fast mode requested · not confirmed yet</source>
   <target>빠른 모드 요청됨 · 적용 여부 미확인</target>
 </trans-unit>
-<trans-unit id="s151b9bd901443761">
-  <source>Check fast mode in Claude</source>
-  <target>Claude에서 빠른 모드 확인</target>
-</trans-unit>
 <trans-unit id="sbd10cc48bae2410c">
   <source>Apply settings</source>
   <target>설정 적용</target>
-</trans-unit>
-<trans-unit id="s9c38dedc08f9812e">
-  <source>Choose model in Claude</source>
-  <target>Claude에서 모델 선택</target>
 </trans-unit>
 <trans-unit id="sd1ace032539d7122">
   <source>Submitted</source>
@@ -1649,6 +1613,30 @@
 <trans-unit id="s036952c03e1f8efa">
   <source>Choose fast mode for this session</source>
   <target>이 세션의 빠른 모드를 선택하세요</target>
+</trans-unit>
+<trans-unit id="sa06087da066a6f9c">
+  <source>Choose this session's permission mode</source>
+        <target>이 세션의 권한 모드를 선택하세요</target>
+</trans-unit>
+<trans-unit id="sae74fe89a685c661">
+  <source>Open the conversation before an earlier message in a new tab</source>
+        <target>이전 메시지 앞까지의 대화를 새 탭에서 엽니다</target>
+</trans-unit>
+<trans-unit id="s0ccb7e10325dfeb1">
+  <source>Choose a message. A new tab opens with the conversation before it. This tab stays as it is, and files in the work folder are not restored.</source>
+        <target>메시지를 선택하세요. 그 메시지 앞까지의 대화가 새 탭에서 열립니다. 이 탭은 그대로 두며, 작업 폴더의 파일은 되돌리지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s67f58600c1fc54c0">
+  <source>No message to rewind to. A message needs a Claude answer before it.</source>
+        <target>되감을 수 있는 메시지가 없습니다. 메시지 바로 앞에 Claude 답변이 있어야 합니다.</target>
+</trans-unit>
+<trans-unit id="sfc374d26b34f928f">
+  <source>No usage information</source>
+        <target>사용량 정보 없음</target>
+</trans-unit>
+<trans-unit id="sb04e3fab9ae8d849">
+  <source>Claude reports usage after its first API response, and only for accounts that support it.</source>
+        <target>Claude는 첫 API 응답 이후, 지원되는 계정에서만 사용량을 보고합니다.</target>
 </trans-unit>
 </body>
 </file>
