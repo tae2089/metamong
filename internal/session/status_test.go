@@ -319,3 +319,41 @@ func TestSession_Close_ReportsExitedAndRemovesHookSettings(t *testing.T) {
 		t.Error("hook path still accepts connections after Close")
 	}
 }
+
+func TestSession_Start_PassesMCPServerDecisions(t *testing.T) {
+	env := startSession(t, "echo", func(c *session.Config) {
+		c.EnabledMCPServers = []string{"alpha"}
+		c.DisabledMCPServers = []string{"beta", "gamma"}
+	})
+	raw, err := os.ReadFile(env.launcher.launched().SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Enabled  []string `json:"enabledMcpjsonServers"`  //nolint:tagliatelle // Claude Code key
+		Disabled []string `json:"disabledMcpjsonServers"` //nolint:tagliatelle // Claude Code key
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(settings.Enabled, []string{"alpha"}) || !slices.Equal(settings.Disabled, []string{"beta", "gamma"}) {
+		t.Fatalf("settings MCP decisions = %+v, want alpha enabled, beta and gamma disabled", settings)
+	}
+}
+
+func TestSession_Start_LeavesOutEmptyMCPServerDecisions(t *testing.T) {
+	env := startSession(t, "echo")
+	raw, err := os.ReadFile(env.launcher.launched().SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"enabledMcpjsonServers", "disabledMcpjsonServers"} {
+		if _, ok := settings[key]; ok {
+			t.Errorf("settings has %s without decisions", key)
+		}
+	}
+}

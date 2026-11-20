@@ -14,6 +14,7 @@
 | `internal/transcript` | transcript 파일 따라 읽기(`Follower`)와 대화 메시지로 바꾸기(spec §4.6). 다른 내부 패키지를 import하지 않는다 | 있음 |
 | `internal/uierr` | 사용자에게 보이는 바인딩 에러의 코드와 값(`Error`, `Cause`). 프론트엔드가 코드로 화면 언어 문구를 고른다(spec §4.14). 다른 내부 패키지를 import하지 않는다 | 있음 |
 | `internal/workdir` | Agent 작업 폴더 `~/.metamong` 준비와 검사(spec §4.2). 다른 내부 패키지를 import하지 않는다 | 있음 |
+| `internal/mcpapproval` | 작업 폴더 `.mcp.json`의 서버 이름 · 설정 지문 읽기와, 지문에 묶인 사용자의 서버별 허용 결정 저장(spec §4.2.2). 다른 내부 패키지를 import하지 않는다 | 있음 |
 | `internal/sessionstore` | 세션 저장 파일의 읽기 · 쓰기 · 지우기와 폴더 검사(spec §4.8). `surface`만 import한다 | 있음 |
 | `internal/desktop` | 앱과 세션 연결(spec §4.5, §4.7). 여러 세션(탭)의 시작 · 다시 열기 · 종료(`Controller`), 세션별 SurfaceStore와 transcript 읽기, 바인딩용 `TerminalService` · `SessionService`, 세션 · 입력 · 대화 알림을 프론트엔드 이벤트로 바꾸는 어댑터. Wails를 import하지 않는다 | 있음 |
 | `frontend/src` | Lit 컴포넌트. 캔버스와 카드는 있음. 터미널(xterm.js), A2UI · vega-embed 렌더러는 예정 | 일부 있음 |
@@ -67,6 +68,14 @@ login card code -> SubmitLoginCode -> Login.SubmitCode (검사한 한 줄) -> cl
 claude exit -> watchLogin -> "claude auth status" -> login:changed {done | failed | cancelled}
 ```
 
+### `.mcp.json` 서버 승인 (spec §4.2.2)
+
+```
+New · Reopen -> Controller.requireReady -> mcpapproval.ProjectServers(~/.metamong) -> Store.Split
+  -> 결정 없는 서버가 있으면 mcp_approval_required -> 승인 카드 -> PendingMCPServers · DecideMCPServer
+  -> 모두 결정됨 -> session.Config.Enabled/DisabledMCPServers -> hook 설정 파일의 enabledMcpjsonServers · disabledMcpjsonServers
+```
+
 ### Agent 상태 (spec §4.4)
 
 ```
@@ -105,16 +114,17 @@ main
   -> internal/session
   -> internal/mcpserver
   -> internal/canvas
-  -> internal/surface, internal/workdir, internal/transcript, internal/uierr
+  -> internal/surface, internal/workdir, internal/transcript, internal/uierr, internal/mcpapproval
 ```
 
 - `surface`는 다른 내부 패키지를 import하지 않는다.
+- `mcpapproval`은 다른 내부 패키지를 import하지 않는다. `main`이 결정 파일을 열고 `desktop`이 쓴다.
 - `transcript`, `workdir`, `uierr`는 다른 내부 패키지를 import하지 않는 맨 아래 패키지다. `uierr`는 `canvas`와 `desktop`이 쓴다. `session`은 훅 처리에 필요한 함수(`workdir.CaptureChanges`, `transcript.IsClaudeModelID`)만 부른다. 세션과 transcript 읽기의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다.
 - `canvas`는 `surface`와 `uierr`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
 - `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `/hooks/` 경로도 같은 서버에 두고 `mcpserver.RequireToken`으로 감싼다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.
 - `sessionstore`는 `surface`만 import한다. 무엇을 언제 저장하고 어떻게 되살릴지는 `desktop`이 정한다. `main`이 폴더를 열고 저장된 세션을 읽어 `desktop.Controller`에 넘긴다.
-- `desktop`은 `session` · `mcpserver` · `canvas` · `surface` · `transcript` · `workdir` · `sessionstore`를 import한다. 프론트엔드로 가는 이벤트는 `Emitter` 인터페이스로 보낸다.
+- `desktop`은 `session` · `mcpserver` · `canvas` · `surface` · `transcript` · `workdir` · `sessionstore` · `mcpapproval`을 import한다. 프론트엔드로 가는 이벤트는 `Emitter` 인터페이스로 보낸다.
 - `github.com/wailsapp/wails/v3`는 `main`에서만 import한다.
 
 ## 5. 확장 지점

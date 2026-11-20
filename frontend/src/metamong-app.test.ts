@@ -48,6 +48,7 @@ vi.mock("./wails", () => ({
 vi.mock("./metamong-session", () => ({}));
 // The login card has its own tests; here it is an empty element.
 vi.mock("./metamong-login", () => ({}));
+vi.mock("./metamong-mcp-approval", () => ({}));
 
 import "./metamong-app";
 import type { MetamongApp } from "./metamong-app";
@@ -305,6 +306,80 @@ describe("metamong-app", () => {
 
     expect(el.shadowRoot?.querySelector("metamong-login")).toBeNull();
     expect(() => button(el.shadowRoot, "새 세션")).not.toThrow();
+  });
+
+  it("shows the MCP approval card instead of a dialog when a server needs a decision", async () => {
+    fake.create = () =>
+      Promise.reject(
+        new Error("approve MCP servers", { cause: { code: "mcp_approval_required" } }),
+      );
+    const el = await mount();
+
+    button(el.shadowRoot, "새 세션").click();
+
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).not.toBeNull(),
+    );
+    expect(fake.errors).toEqual([]);
+  });
+
+  it("shows the MCP approval card when a reopen needs a decision", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () =>
+      Promise.reject(
+        new Error("approve MCP servers", { cause: { code: "mcp_approval_required" } }),
+      );
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).not.toBeNull(),
+    );
+    expect(fake.errors).toEqual([]);
+  });
+
+  it("closes the MCP approval card when the user closes it or every server is decided", async () => {
+    fake.create = () =>
+      Promise.reject(
+        new Error("approve MCP servers", { cause: { code: "mcp_approval_required" } }),
+      );
+    const el = await mount();
+    button(el.shadowRoot, "새 세션").click();
+    const card = await vi.waitFor(() => {
+      const c = el.shadowRoot?.querySelector("metamong-mcp-approval");
+      if (!c) throw new Error("no MCP approval card");
+      return c;
+    });
+
+    card.dispatchEvent(new CustomEvent("mcp-approval-done"));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).toBeNull();
+
+    button(el.shadowRoot, "새 세션").click();
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).not.toBeNull(),
+    );
+    button(el.shadowRoot, "MCP 승인 닫기").click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).toBeNull();
+  });
+
+  it("shows only the login card when a login and an MCP decision are both needed", async () => {
+    fake.list = () => Promise.resolve([info("a")]);
+    const codes = ["login_required", "mcp_approval_required"];
+    fake.create = () =>
+      Promise.reject(new Error("start refused", { cause: { code: codes.shift() } }));
+    const el = await mount();
+
+    button(el.shadowRoot, "새 세션").click();
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull());
+    button(el.shadowRoot, "새 세션").click();
+    await vi.waitFor(() => expect(codes).toEqual([]));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).toBeNull();
   });
 
   it("shows no dialog when the app is closing", async () => {

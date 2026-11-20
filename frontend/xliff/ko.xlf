@@ -1598,6 +1598,42 @@
   <source>Could not cancel the login</source>
   <target>로그인을 취소할 수 없습니다</target>
 </trans-unit>
+<trans-unit id="sb9e328d6c4a83b92">
+  <source>Decide on the work folder's new MCP servers first.</source>
+  <target>작업 폴더의 새 MCP 서버를 먼저 허용하거나 거부하세요.</target>
+</trans-unit>
+<trans-unit id="s3d30dff259f60d32">
+  <source>The work folder's .mcp.json has no such MCP server.</source>
+  <target>작업 폴더의 .mcp.json에 그런 MCP 서버가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s68df1dcd4ba3a1b4">
+  <source>The work folder's .mcp.json is not valid.</source>
+  <target>작업 폴더의 .mcp.json이 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s991c93fba584e366">
+  <source>Close MCP approval</source>
+  <target>MCP 승인 닫기</target>
+</trans-unit>
+<trans-unit id="se2dd339f6f1159d9">
+  <source>New MCP servers</source>
+  <target>새 MCP 서버</target>
+</trans-unit>
+<trans-unit id="s0ea4488661f4a643">
+  <source>The work folder's .mcp.json adds these MCP servers. Allow only servers you trust. Claude can run them.</source>
+  <target>작업 폴더의 .mcp.json이 아래 MCP 서버를 추가합니다. 믿을 수 있는 서버만 허용하세요. Claude가 이 서버를 실행할 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s2ee366cbb0141712">
+  <source>Allow</source>
+  <target>허용</target>
+</trans-unit>
+<trans-unit id="s7f8239899e637d30">
+  <source>Don't allow</source>
+  <target>허용 안 함</target>
+</trans-unit>
+<trans-unit id="sa1380d5d16a15b7b">
+  <source>The saved MCP server decisions cannot be read.</source>
+  <target>저장된 MCP 서버 결정을 읽을 수 없습니다. 파일을 지우거나 고친 뒤 다시 시도하세요.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

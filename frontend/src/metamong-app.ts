@@ -2,9 +2,10 @@ import { msg, str } from "@lit/localize";
 import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
-import { errorText, isAppClosing, isLoginRequired } from "./errors";
+import { errorText, isAppClosing, isLoginRequired, isMCPApprovalRequired } from "./errors";
 import "./metamong-api-settings";
 import "./metamong-login";
+import "./metamong-mcp-approval";
 import "./metamong-notices";
 import "./metamong-session";
 import { addNotice, noticeFor, readNotices, running, writeNotices, type Notice } from "./notices";
@@ -117,6 +118,7 @@ export class MetamongApp extends LitElement {
     notices: { state: true },
     loginNeeded: { state: true },
     loginAsked: { state: true },
+    mcpAsked: { state: true },
   };
 
   declare sessions: SessionInfo[];
@@ -135,6 +137,8 @@ export class MetamongApp extends LitElement {
   declare loginNeeded: boolean;
   /** True after a session start needed a login; the login card shows over open sessions. */
   declare loginAsked: boolean;
+  /** Set while the MCP approval card is open (spec §4.2.2). */
+  declare mcpAsked: boolean;
   private unsubscribe?: () => void;
   /** Sessions that closed while the initial list was loading. */
   private closedDuringLoad = new Set<string>();
@@ -327,6 +331,7 @@ export class MetamongApp extends LitElement {
     this.notices = readNotices();
     this.loginNeeded = false;
     this.loginAsked = false;
+    this.mcpAsked = false;
   }
 
   override willUpdate(changed: PropertyValues<this>) {
@@ -492,6 +497,10 @@ export class MetamongApp extends LitElement {
         this.askLogin();
         return;
       }
+      if (isMCPApprovalRequired(err)) {
+        this.mcpAsked = true;
+        return;
+      }
       await showError(msg("Could not start a new session"), errorText(err));
     }
   }
@@ -503,6 +512,10 @@ export class MetamongApp extends LitElement {
       if (isAppClosing(err)) return;
       if (isLoginRequired(err)) {
         this.askLogin();
+        return;
+      }
+      if (isMCPApprovalRequired(err)) {
+        this.mcpAsked = true;
         return;
       }
       await showError(msg("Could not fork the conversation"), errorText(err));
@@ -569,6 +582,10 @@ export class MetamongApp extends LitElement {
       if (isAppClosing(err)) return;
       if (isLoginRequired(err)) {
         this.askLogin();
+        return;
+      }
+      if (isMCPApprovalRequired(err)) {
+        this.mcpAsked = true;
         return;
       }
       await showError(msg("Could not reopen the session"), errorText(err));
@@ -725,7 +742,7 @@ export class MetamongApp extends LitElement {
       </nav>
       <div class="content">
         <div class="main">
-          ${this.renderStatus()} ${this.renderLogin()}
+          ${this.renderStatus()} ${this.renderSetupCard()}
           ${repeat(
             this.sessions,
             (s) => s.session_id,
@@ -821,6 +838,32 @@ export class MetamongApp extends LitElement {
       </button>
       <metamong-login @login-done=${this.loginDone}></metamong-login>
     </div>`;
+  }
+
+  /** The login card, or the MCP approval card when no login card shows (spec §4.2.2). */
+  private renderSetupCard() {
+    return this.renderLogin() ?? this.renderMCPApproval();
+  }
+
+  /** The MCP approval card over the main area after a start needed a decision (spec §4.2.2). */
+  private renderMCPApproval() {
+    if (!this.mcpAsked) return null;
+    return html`<div class="login-over">
+      <button
+        type="button"
+        class="icon login-close"
+        aria-label=${msg("Close MCP approval")}
+        title=${msg("Close MCP approval")}
+        @click=${this.closeMCPApproval}
+      >
+        ${closeIcon(14)}
+      </button>
+      <metamong-mcp-approval @mcp-approval-done=${this.closeMCPApproval}></metamong-mcp-approval>
+    </div>`;
+  }
+
+  private closeMCPApproval() {
+    this.mcpAsked = false;
   }
 
   private renderStatus() {

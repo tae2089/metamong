@@ -20,6 +20,7 @@ import (
 
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/doodlincorp/metamong/internal/mcpapproval"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
 	"github.com/doodlincorp/metamong/internal/surface"
@@ -1710,6 +1711,10 @@ func TestMarshalError_KeepsTheCodeOfEverySentinel(t *testing.T) {
 		{desktop.ErrRestore, "restore_failed"},
 		{desktop.ErrLoginRequired, "login_required"},
 		{desktop.ErrLoginNotRunning, "login_not_running"},
+		{desktop.ErrMCPApprovalRequired, "mcp_approval_required"},
+		{desktop.ErrUnknownMCPServer, "unknown_mcp_server"},
+		{mcpapproval.ErrInvalidConfig, "mcp_config_invalid"},
+		{mcpapproval.ErrInvalidApprovals, "mcp_approvals_invalid"},
 		{session.ErrInvalidLoginCode, "invalid_login_code"},
 		{session.ErrAgentNotFound, "agent_not_found"},
 		{session.ErrMCPServerNameTaken, "mcp_name_taken"},

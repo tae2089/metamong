@@ -76,6 +76,11 @@ type Config struct {
 	PermissionMode string
 	// FastMode overrides fast mode in this launch's temporary Claude settings.
 	FastMode *bool
+	// EnabledMCPServers and DisabledMCPServers are the user's decisions for
+	// the .mcp.json servers, passed as enabledMcpjsonServers and
+	// disabledMcpjsonServers (spec §4.2.2).
+	EnabledMCPServers  []string
+	DisabledMCPServers []string
 	// Cols and Rows are the initial terminal size. If either is zero, the
 	// size is 80x24.
 	Cols, Rows uint16
@@ -216,7 +221,7 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 	if err != nil {
 		return err
 	}
-	settings, err := hookSettings(base, cfg.FastMode, statusline)
+	settings, err := hookSettings(base, cfg, statusline)
 	if err != nil {
 		return err
 	}

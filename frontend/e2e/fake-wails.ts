@@ -266,6 +266,15 @@ export async function cancelLogin(): Promise<void> {
   setTimeout(() => loginChanged({ state: "cancelled", url: "" }), 0);
 }
 
+/** The E2E work folder has no .mcp.json, so no server waits for a decision (spec §4.2.2). */
+export async function pendingMCPServers(): Promise<string[]> {
+  return [];
+}
+
+export async function decideMCPServer(name: string): Promise<void> {
+  throw new Error(`unknown mcp server: "${name}"`, { cause: { code: "unknown_mcp_server" } });
+}
+
 export function onLoginChanged(cb: (c: LoginChange) => void): () => void {
   loginListeners.add(cb);
   return () => loginListeners.delete(cb);

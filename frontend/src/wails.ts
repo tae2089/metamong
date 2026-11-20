@@ -213,6 +213,16 @@ export function onLoginChanged(cb: (c: LoginChange) => void): () => void {
   return Events.On(LoginChanged, (ev) => cb(ev.data as LoginChange));
 }
 
+/** Returns the .mcp.json servers without a decision (spec §4.2.2). */
+export async function pendingMCPServers(): Promise<string[]> {
+  return (await SessionService.PendingMCPServers()) ?? [];
+}
+
+/** Stores whether a .mcp.json server may run in new sessions. */
+export async function decideMCPServer(name: string, enabled: boolean): Promise<void> {
+  await SessionService.DecideMCPServer(name, enabled);
+}
+
 /** Opens a login page from login:changed, which Go limits to Anthropic hosts. */
 export async function openURL(url: string): Promise<void> {
   await Browser.OpenURL(url);

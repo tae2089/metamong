@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
+	"github.com/doodlincorp/metamong/internal/mcpapproval"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
 	"github.com/doodlincorp/metamong/internal/sessionstore"
@@ -217,6 +218,9 @@ type Config struct {
 	// Saver keeps sessions across app restarts (spec §4.8). Nil saves
 	// nothing.
 	Saver Saver
+	// MCPApprovals keeps the user's .mcp.json server decisions (spec
+	// §4.2.2). Nil asks for none and lets Claude ask in its terminal.
+	MCPApprovals *mcpapproval.Store
 }
 
 // Saver writes and removes saved sessions. *sessionstore.Dir is one.
@@ -231,8 +235,10 @@ type Controller struct {
 	emit     Emitter
 	dir      string
 	saver    Saver
-	term     *TerminalService
-	sessions *SessionService
+	// approvals is the .mcp.json decision store, or nil.
+	approvals *mcpapproval.Store
+	term      *TerminalService
+	sessions  *SessionService
 
 	// wg tracks transcript followers, exit watchers, agent starts, and
 	// single-session closes. Add to it only with mu held and closed false,
@@ -334,7 +340,10 @@ type tab struct {
 // NewController returns a Controller that starts agents with cfg.Launcher in
 // cfg.Dir and sends events through cfg.Emitter.
 func NewController(cfg Config) *Controller {
-	c := &Controller{launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, saver: cfg.Saver, tabs: map[string]*tab{}}
+	c := &Controller{
+		launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, saver: cfg.Saver,
+		approvals: cfg.MCPApprovals, tabs: map[string]*tab{},
+	}
 	c.term = &TerminalService{c: c}
 	c.sessions = &SessionService{c: c}
 	return c
@@ -518,7 +527,7 @@ func (c *Controller) newSession(model, forkFrom, checkpoint string) (string, err
 	if err != nil {
 		return "", fmt.Errorf("prepare agent working directory: %w", err)
 	}
-	if err := c.requireLogin(); err != nil {
+	if err := c.requireReady(); err != nil {
 		return "", err
 	}
 	id, err := randomHex(sessionIDBytes)
@@ -660,6 +669,14 @@ func (c *Controller) start(t *tab, p startPlan) error {
 		}
 		c.mu.Unlock()
 	}()
+	mcp, err := c.mcpDecisions()
+	if err != nil {
+		return err
+	}
+	if len(mcp.Pending) > 0 {
+		// A server came after requireReady; Claude would ask in its terminal.
+		return ErrMCPApprovalRequired
+	}
 	s := sinks{c: c, t: t, gen: p.gen}
 	inputs := mcpserver.NewInputs(s)
 	sess, err := session.Start(session.Config{
@@ -677,6 +694,8 @@ func (c *Controller) start(t *tab, p startPlan) error {
 		Model:              p.model,
 		Effort:             p.effort,
 		FastMode:           p.fastMode,
+		EnabledMCPServers:  mcp.Enabled,
+		DisabledMCPServers: mcp.Disabled,
 		PermissionMode:     p.permissionMode,
 		Cols:               p.cols,
 		Rows:               p.rows,
@@ -764,7 +783,7 @@ func (c *Controller) reopen(sessionID string, options *launchOptions) error {
 	if err != nil {
 		return fmt.Errorf("prepare agent working directory: %w", err)
 	}
-	if err := c.requireLogin(); err != nil {
+	if err := c.requireReady(); err != nil {
 		return err
 	}
 
@@ -1425,8 +1444,9 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 	if sess.WaitingForConfirmation() {
 		return uierr.New("permission_pending", "a permission request is open")
 	}
-	// The restart closes the session first, so check the login before that.
-	if err := c.requireLogin(); err != nil {
+	// The restart closes the session first, so check the login and the MCP
+	// decisions before that.
+	if err := c.requireReady(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
@@ -1550,6 +1570,10 @@ var errorCodes = []struct {
 	{session.ErrAgentNotFound, "agent_not_found"},
 	{ErrLoginRequired, "login_required"},
 	{ErrLoginNotRunning, "login_not_running"},
+	{ErrMCPApprovalRequired, "mcp_approval_required"},
+	{ErrUnknownMCPServer, "unknown_mcp_server"},
+	{mcpapproval.ErrInvalidConfig, "mcp_config_invalid"},
+	{mcpapproval.ErrInvalidApprovals, "mcp_approvals_invalid"},
 	{session.ErrInvalidLoginCode, "invalid_login_code"},
 	{session.ErrMCPServerNameTaken, "mcp_name_taken"},
 	{workdir.ErrUnsafe, "unsafe_workdir"},

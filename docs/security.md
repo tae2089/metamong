@@ -56,6 +56,7 @@ agent payload는 **신뢰하지 않는 입력**이다.
 - `canvas.API.Check`(시험 호출)는 이미 등록된 작업에만 GET을 보내고 연결 · 스키마 상태만 반환한다. 응답 본문은 돌려주지 않는다.
 - `SessionService`는 경로, 명령줄 인자, 환경변수를 받지 않는다. 작업 폴더는 `~/.metamong`으로 고정이다. 폴더 검사와 설정 파일(`.mcp.json` · `.claude/settings*.json`) 경고는 spec §4.2를 따른다. 설정 파일이 있어도 지우지 않고 경고만 한다. 시작을 막지 않는 이유: 사용자가 일부러 넣은 설정일 수 있고, agent가 이 파일을 쓰려면 Claude Code의 파일 쓰기 권한 확인을 거쳐야 한다. 대신 세션이 이미 이 설정을 읽은 뒤에 배너가 뜰 수 있다. `Reopen`은 이번 실행에서 끝난 세션 ID만 받는다. 동시에 실행하는 세션은 8개로 제한한다.
 - 로그인 바인딩(`LoginStatus` · `StartLogin` · `SubmitLoginCode` · `CancelLogin`, spec §4.2.1)은 `claude auth status`와 `claude auth login`만 실행한다. 인자를 받지 않는다. `auth status`는 종료 코드만 읽고 계정 정보가 든 출력은 버린다. `SubmitLoginCode`는 공백 없는 출력 가능한 ASCII 1–512자만 받고, 코드를 에러와 로그에 넣지 않는다. `login:changed`의 `url`은 Go가 https이고 호스트가 `claude.com` · `claude.ai` · `anthropic.com`(하위 도메인 포함)이며 사용자 정보와 포트가 없는 주소만 보낸다. 프론트엔드는 이 주소만 시스템 브라우저(`Browser.OpenURL`)로 연다. 다른 주소를 여는 코드는 두지 않는다.
+- MCP 승인 바인딩(`PendingMCPServers` · `DecideMCPServer`, spec §4.2.2)은 앱 설정 디렉터리의 `mcp-approvals.json`만 쓴다. 지금 `.mcp.json`에 있는 서버 이름만 받고, 결정은 그 순간 서버 설정의 지문에 묶는다. WebView가 오염되면 `.mcp.json`에 있는 서버를 허용할 수 있다. 이 바인딩은 새 서버를 만들거나 서버 설정을 바꾸지 못하므로, 그 위험은 agent가 이미 `.mcp.json`에 쓸 수 있는 범위(위 `SessionService` 항목)를 넘지 않는다. 서버 설정은 프론트엔드로 보내지 않는다.
 - 캔버스 렌더링 코드는 Go 바인딩을 호출하지 않는다. 폼 제출만 정해진 이벤트로 보낸다.
 - 백엔드는 폼 제출 이벤트의 `surface_id`가 실제 대기 중인 요청인지 확인한다. 모르는 ID는 무시하고 로그만 남긴다.
 

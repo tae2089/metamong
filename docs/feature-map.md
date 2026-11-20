@@ -28,6 +28,16 @@ Claude 답변에 Markdown HTTPS 이미지가 있으면 **이미지 미리보기*
 
 WebKit E2E는 가짜 런타임(`?logged-out=1`)으로 흐름만 확인한다. 실제 `claude auth login`과 브라우저 왕복은 로그아웃한 계정으로 네이티브 앱에서 확인한다.
 
+## `.mcp.json` 서버 승인
+
+| 항목 | 확인 방법 |
+| --- | --- |
+| 진입 | 작업 폴더 `~/.metamong/.mcp.json`에 결정하지 않은 서버가 있을 때 **새 세션** · **세션 다시 열기**를 누르면 주 영역 위에 **새 MCP 서버** 카드가 뜬다. 카드는 **MCP 승인 닫기**로 닫는다. |
+| 성공 | 서버마다 **허용** 또는 **허용 안 함**을 누르면 그 행이 사라진다. 모두 결정하면 카드가 닫히고, 다시 누른 **새 세션**이 시작된다. 허용한 서버만 Claude의 MCP 목록에 보이고 Claude 터미널에 승인 창이 뜨지 않는다. |
+| 근거 | [명세 §4.2.2](spec.md#422-mcpjson-서버-승인-d24) · [카드 테스트](../frontend/src/metamong-mcp-approval.test.ts) · [Go 테스트](../internal/desktop/mcp_approval_test.go) |
+
+WebKit E2E는 이 흐름을 다루지 않는다. 실제 `claude`가 `--settings`의 결정을 따라 승인 창을 건너뛰는지는 네이티브 앱에서 확인한다.
+
 ## 세션 다시 열기
 
 | 항목 | 확인 방법 |

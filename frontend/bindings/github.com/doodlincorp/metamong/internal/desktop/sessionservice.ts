@@ -69,6 +69,14 @@ export function CommandCatalog(sessionID: string): $CancellablePromise<$models.C
 }
 
 /**
+ * DecideMCPServer stores whether the .mcp.json server name may run in the
+ * sessions that start from now on, while its config stays as it is now.
+ */
+export function DecideMCPServer(name: string, enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(159276487, name, enabled);
+}
+
+/**
  * DeleteCanvasCard removes one card without closing the session.
  */
 export function DeleteCanvasCard(sessionID: string, card: surface$0.Reference): $CancellablePromise<void> {
@@ -151,6 +159,13 @@ export function New(): $CancellablePromise<string> {
  */
 export function NewWithModel(model: string): $CancellablePromise<string> {
     return $Call.ByID(3232068119, model);
+}
+
+/**
+ * PendingMCPServers returns the .mcp.json servers without a decision.
+ */
+export function PendingMCPServers(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(279206375);
 }
 
 /**

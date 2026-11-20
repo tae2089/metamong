@@ -25,6 +25,14 @@ export function isLoginRequired(err: unknown): boolean {
   return causeOf(err)?.code === "login_required";
 }
 
+/**
+ * Reports whether a rejected binding call failed because a .mcp.json server
+ * has no decision yet (spec §4.2.2). Callers show the MCP approval card.
+ */
+export function isMCPApprovalRequired(err: unknown): boolean {
+  return causeOf(err)?.code === "mcp_approval_required";
+}
+
 /** The text for a failure the UI cannot explain better. */
 export function genericErrorText(): string {
   return msg("Could not complete the action.");
@@ -44,6 +52,10 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   login_required: () => msg("Log in to Claude first."),
   login_not_running: () => msg("The login is not running. Start it again."),
   invalid_login_code: () => msg("The login code is not valid."),
+  mcp_approval_required: () => msg("Decide on the work folder's new MCP servers first."),
+  unknown_mcp_server: () => msg("The work folder's .mcp.json has no such MCP server."),
+  mcp_config_invalid: () => msg("The work folder's .mcp.json is not valid."),
+  mcp_approvals_invalid: () => msg("The saved MCP server decisions cannot be read."),
   mcp_name_taken: () =>
     msg("Claude already has an MCP server named metamong. Rename or remove it."),
   unsafe_workdir: () => msg("The work folder is not safe to give to the agent."),

@@ -61,8 +61,10 @@ var hookEvents = map[string]Status{
 
 // hookSettings returns the --settings JSON that sends every event in
 // hookEvents to baseURL+"/hooks/<event>". Like the MCP config, it holds
-// only a reference to TokenEnv, never the token value.
-func hookSettings(baseURL string, fastMode *bool, statusline string) ([]byte, error) {
+// only a reference to TokenEnv, never the token value. It also carries the
+// fast mode choice and the user's .mcp.json server decisions from cfg
+// (spec §4.2.2).
+func hookSettings(baseURL string, cfg Config, statusline string) ([]byte, error) {
 	// The keys follow Claude Code's settings format, not this repo's JSON
 	// style.
 	type hook struct {
@@ -112,8 +114,14 @@ func hookSettings(baseURL string, fastMode *bool, statusline string) ([]byte, er
 		}
 	}
 	settings := map[string]any{"hooks": hooks}
-	if fastMode != nil {
-		settings["fastMode"] = *fastMode
+	if cfg.FastMode != nil {
+		settings["fastMode"] = *cfg.FastMode
+	}
+	if len(cfg.EnabledMCPServers) > 0 {
+		settings["enabledMcpjsonServers"] = cfg.EnabledMCPServers
+	}
+	if len(cfg.DisabledMCPServers) > 0 {
+		settings["disabledMcpjsonServers"] = cfg.DisabledMCPServers
 	}
 	if statusline != "" {
 		settings["statusLine"] = map[string]string{"type": "command", "command": statusline}

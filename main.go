@@ -14,6 +14,7 @@ import (
 
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/doodlincorp/metamong/internal/mcpapproval"
 	"github.com/doodlincorp/metamong/internal/session"
 	"github.com/doodlincorp/metamong/internal/sessionstore"
 	"github.com/doodlincorp/metamong/internal/workdir"
@@ -90,7 +91,10 @@ func runApp() error {
 	if liveDir == "" {
 		saved, records = openSaved()
 	}
-	ctrl = desktop.NewController(desktop.Config{Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved})
+	ctrl = desktop.NewController(desktop.Config{
+		Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved,
+		MCPApprovals: openMCPApprovals(liveDir),
+	})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)
 	}
@@ -187,4 +191,20 @@ func openSaved() (desktop.Saver, []sessionstore.Record) {
 		slog.Warn("skipped saved sessions", "err", err)
 	}
 	return d, records
+}
+
+// openMCPApprovals returns the store of .mcp.json server decisions in the
+// user config directory, outside the agent's working directory (spec
+// §4.2.2). A live check keeps them in its own directory. Nil, when the
+// directory is unknown, leaves the approval to Claude's terminal.
+func openMCPApprovals(liveDir string) *mcpapproval.Store {
+	if liveDir != "" {
+		return mcpapproval.Open(filepath.Join(liveDir, "mcp-approvals.json"))
+	}
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		slog.Warn("MCP approvals unavailable", "err", err)
+		return nil
+	}
+	return mcpapproval.Open(filepath.Join(configDir, "metamong", "mcp-approvals.json"))
 }
