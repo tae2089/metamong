@@ -43,6 +43,47 @@ export function noticeFor(before: SessionInfo | undefined, after: SessionInfo): 
   return null;
 }
 
+/** What a desktop notification tells (docs/spec.md §4.7). */
+export type AlertKind = "finished" | "waiting" | "ended";
+
+/**
+ * The notification title for a session title. The title can hold the first
+ * lines of a message, so it keeps one line and drops the control and format
+ * characters NotificationService refuses (docs/spec.md §4.7).
+ */
+export function alertTitle(title: string): string {
+  const line = title
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
+  return line || msg("New session");
+}
+
+/**
+ * The desktop notification a session change raises, or null. `before` is
+ * undefined for a session first seen through an event.
+ */
+export function alertFor(before: SessionInfo | undefined, after: SessionInfo): AlertKind | null {
+  if (!before || !running(before)) return null;
+  if (before.status === "working" && after.status === "done") return "finished";
+  if (before.status !== "blocked" && after.status === "blocked") return "waiting";
+  if (after.status === "exited") return "ended";
+  return null;
+}
+
+/** The desktop notification body in the current UI language. */
+export function alertText(kind: AlertKind): string {
+  switch (kind) {
+    case "finished":
+      return msg("Claude finished responding");
+    case "waiting":
+      return msg("Claude is waiting for your answer");
+    case "ended":
+      return msg("The session ended");
+  }
+}
+
 /** The notice text in the current UI language. */
 export function noticeText(n: Notice): string {
   switch (n.kind) {

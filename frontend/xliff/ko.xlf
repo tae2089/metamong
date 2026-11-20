@@ -1782,6 +1782,18 @@
   <source>Rewind to before this message (new tab)</source>
         <target>이 메시지 전으로 되감기 (새 탭)</target>
 </trans-unit>
+<trans-unit id="s867f78935b5235ae">
+  <source>Claude finished responding</source>
+        <target>Claude가 응답을 마쳤습니다</target>
+</trans-unit>
+<trans-unit id="s0919768cfcc61946">
+  <source>Claude is waiting for your answer</source>
+        <target>Claude가 답을 기다립니다</target>
+</trans-unit>
+<trans-unit id="s6d1ad8ff18301dd0">
+  <source>Desktop notifications are off for this app.</source>
+        <target>이 앱의 데스크톱 알림이 꺼져 있습니다.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

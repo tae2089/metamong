@@ -8,6 +8,7 @@ import {
   isFolderTrustRequired,
   isLoginRequired,
   isMCPApprovalRequired,
+  isNotificationsUnavailable,
 } from "./errors";
 import "./metamong-api-settings";
 import "./metamong-login";
@@ -15,7 +16,17 @@ import "./metamong-folder-trust";
 import "./metamong-mcp-approval";
 import "./metamong-notices";
 import "./metamong-session";
-import { addNotice, noticeFor, readNotices, running, writeNotices, type Notice } from "./notices";
+import {
+  addNotice,
+  alertFor,
+  alertText,
+  alertTitle,
+  noticeFor,
+  readNotices,
+  running,
+  writeNotices,
+  type Notice,
+} from "./notices";
 import { closeIcon, reopenIcon } from "./icons";
 import { controls } from "./styles";
 import {
@@ -24,6 +35,7 @@ import {
   listSessions,
   loginStatus,
   newSession,
+  notifyDesktop,
   onSessionChanged,
   reopenSession,
   forkSession,
@@ -410,6 +422,7 @@ export class MetamongApp extends LitElement {
     } else {
       const draft = noticeFor(this.sessions[i], s);
       if (draft) this.setNotices(addNotice(this.notices, draft));
+      this.alert(this.sessions[i], s);
     }
     if (s.status === "closed") {
       if (this.loading) this.closedDuringLoad.add(s.session_id);
@@ -454,6 +467,16 @@ export class MetamongApp extends LitElement {
       const draft = noticeFor(before, after);
       if (draft) this.setNotices(addNotice(this.notices, draft));
     }
+  }
+
+  /** Sends a desktop notification while the window is in the background (docs/spec.md §4.7). */
+  private alert(before: SessionInfo | undefined, after: SessionInfo) {
+    const kind = alertFor(before, after);
+    if (!kind || document.hasFocus()) return;
+    notifyDesktop(alertTitle(after.title), alertText(kind)).catch((err: unknown) => {
+      // Notifications the user turned off, or dev mode outside the app bundle, are not an error.
+      if (!isNotificationsUnavailable(err)) console.warn("desktop notification failed", err);
+    });
   }
 
   private setNotices(list: Notice[]) {

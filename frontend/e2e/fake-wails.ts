@@ -37,6 +37,8 @@ type Calls = {
   }[];
   api: APICall[];
   copied: string[];
+  /** Desktop notifications sent, in order. */
+  alerts: { title: string; body: string }[];
   writes: { sessionId: string; data: string }[];
   resizes: { sessionId: string; cols: number; rows: number }[];
   sent: { sessionId: string; text: string }[];
@@ -87,6 +89,7 @@ const calls: Calls = {
   decisions: [],
   api: [],
   copied: [],
+  alerts: [],
   writes: [],
   resizes: [],
   sent: [],
@@ -484,6 +487,11 @@ export function registerCanvasAPI(): Promise<void> {
 }
 
 export function checkCanvasAPI(): Promise<void> {
+  return Promise.resolve();
+}
+
+export function notifyDesktop(title: string, body: string): Promise<void> {
+  calls.alerts.push({ title, body });
   return Promise.resolve();
 }
 

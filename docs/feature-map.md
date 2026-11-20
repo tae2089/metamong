@@ -40,6 +40,12 @@ Claude 답변에 Markdown HTTPS 이미지가 있으면 **이미지 미리보기*
 
 근거: [명세 §4.6](spec.md#46-대화-화면) · [채팅 단위 테스트](../frontend/src/metamong-chat.test.ts) · [도구 상세 Go 테스트](../internal/transcript/tooldetail_test.go)
 
+## 데스크톱 알림
+
+`.app` 번들로 빌드한 앱에서 질문을 보내고 다른 앱으로 창을 옮긴다. 답변이 끝나면 macOS 알림 **세션 제목 · Claude가 응답을 마쳤습니다**가 뜨는지 확인한다. 처음에는 macOS가 알림 허용을 묻는다. 권한 확인이나 질문을 기다릴 때는 **Claude가 답을 기다립니다**가 뜬다. 앱 창을 보고 있을 때와 `wails3 task dev`(번들 밖)에서는 알림이 뜨지 않는다.
+
+근거: [명세 §4.7](spec.md#47-여러-세션) · [알림 Go 테스트](../internal/desktop/notify_test.go) · [앱 단위 테스트](../frontend/src/metamong-app.test.ts) · [E2E](../frontend/e2e/session.spec.ts)
+
 ## Claude 로그인
 
 | 항목 | 확인 방법 |

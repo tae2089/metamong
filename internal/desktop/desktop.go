@@ -1593,6 +1593,7 @@ var errorCodes = []struct {
 	{ErrTooManySessions, "too_many_sessions"},
 	{ErrInvalidSize, "invalid_size"},
 	{ErrInvalidText, "invalid_text"},
+	{ErrNotificationsUnavailable, "notifications_unavailable"},
 	{ErrRestore, "restore_failed"},
 	{session.ErrAgentNotFound, "agent_not_found"},
 	{ErrLoginRequired, "login_required"},

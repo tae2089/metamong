@@ -988,3 +988,33 @@ test("moves within soft-wrapped lines before recalling a sent message", async ({
 
   await expect(editor).toHaveValue("이전 메시지");
 });
+
+test("sends a desktop notification only while the window is in the background", async ({
+  page,
+}) => {
+  await openApp(page);
+  const publish = (status: "working" | "done" | "blocked") =>
+    page.evaluate(
+      (status) =>
+        window.__metamong.session({ session_id: "s1", title: "배포 확인", status, warnings: [] }),
+      status,
+    );
+  await page.evaluate(() => {
+    document.hasFocus = () => true;
+  });
+  await publish("working");
+  await publish("done");
+  expect(await page.evaluate(() => window.__metamong.calls.alerts)).toEqual([]);
+
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+  });
+  await publish("working");
+  await publish("blocked");
+  await publish("working");
+  await publish("done");
+  expect(await page.evaluate(() => window.__metamong.calls.alerts)).toEqual([
+    { title: "배포 확인", body: "Claude가 답을 기다립니다" },
+    { title: "배포 확인", body: "Claude가 응답을 마쳤습니다" },
+  ]);
+});

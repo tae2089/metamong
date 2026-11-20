@@ -15,6 +15,9 @@ const fake = vi.hoisted(() => ({
   loginCancels: 0,
   /** Window calls in order: "drag" or "zoom". */
   window: [] as string[],
+  /** Desktop notifications sent, in order. */
+  alerts: [] as { title: string; body: string }[],
+  alert: (() => Promise.resolve()) as () => Promise<void>,
 }));
 
 vi.mock("./wails", () => ({
@@ -43,6 +46,10 @@ vi.mock("./wails", () => ({
   },
   startWindowDrag: () => fake.window.push("drag"),
   toggleWindowZoom: () => fake.window.push("zoom"),
+  notifyDesktop: (title: string, body: string) => {
+    fake.alerts.push({ title, body });
+    return fake.alert();
+  },
 }));
 // Each session view has its own tests; here it is an empty element.
 vi.mock("./metamong-session", () => ({}));
@@ -125,11 +132,61 @@ describe("metamong-app", () => {
     fake.reopened = [];
     fake.errors = [];
     fake.window = [];
+    fake.alerts = [];
+    fake.alert = () => Promise.resolve();
     fake.loggedIn = () => Promise.resolve(true);
   });
   afterEach(() => {
     document.body.replaceChildren();
     localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("sends a desktop notification for a session change while the window is in the background", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fake.list = () => Promise.resolve([info("a", "fix build", "working"), info("b", "", "idle")]);
+    await mount();
+
+    emit(info("a", "fix build", "done"));
+    emit(info("b", "", "blocked"));
+    emit(info("a", "fix build", "exited"));
+    emit(info("c", "", "done"));
+
+    expect(fake.alerts).toEqual([
+      { title: "fix build", body: "Claude가 응답을 마쳤습니다" },
+      { title: "새 세션", body: "Claude가 답을 기다립니다" },
+      { title: "fix build", body: "세션이 종료되었습니다" },
+    ]);
+  });
+
+  it("sends no desktop notification while the window has focus", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    fake.list = () => Promise.resolve([info("a", "fix build", "working")]);
+    await mount();
+
+    emit(info("a", "fix build", "done"));
+
+    expect(fake.alerts).toEqual([]);
+  });
+
+  it("says nothing when desktop notifications are unavailable and warns on other failures", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fake.alert = () =>
+      Promise.reject(new Error("off", { cause: { code: "notifications_unavailable" } }));
+    fake.list = () => Promise.resolve([info("a", "fix build", "working")]);
+    await mount();
+
+    emit(info("a", "fix build", "done"));
+    await vi.waitFor(() => expect(fake.alerts).toHaveLength(1));
+    await Promise.resolve();
+    expect(warn).not.toHaveBeenCalled();
+
+    fake.alert = () => Promise.reject(new Error("center failed"));
+    emit(info("a", "fix build", "working"));
+    emit(info("a", "fix build", "done"));
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(fake.errors).toEqual([]);
   });
 
   it("shows a new session button and no tabs when no session is open", async () => {

@@ -17,6 +17,7 @@ export interface SurfaceReference {
   revision: number;
 }
 import {
+  NotificationService,
   SessionService,
   TerminalService,
 } from "../bindings/github.com/doodlincorp/metamong/internal/desktop";
@@ -380,6 +381,11 @@ export async function confirmConversationClear(): Promise<boolean> {
 
 export async function undoCanvasDelete(sessionId: string): Promise<Surface[]> {
   return ((await SessionService.UndoCanvasDelete(sessionId)) ?? []) as Surface[];
+}
+
+/** Shows a macOS notification (spec §4.7). */
+export async function notifyDesktop(title: string, body: string): Promise<void> {
+  await NotificationService.Notify(title, body);
 }
 
 export async function copyCanvasRequest(text: string): Promise<void> {

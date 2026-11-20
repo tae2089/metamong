@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/claudetrust"
@@ -146,6 +147,12 @@ func runApp() error {
 		MarshalError: desktop.MarshalError,
 	}))
 	app.RegisterService(application.NewServiceWithOptions(ctrl.Sessions(), application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
+
+	notifier := &osNotifier{svc: notifications.New()}
+	app.RegisterService(application.NewService(&notificationLifecycle{n: notifier}))
+	app.RegisterService(application.NewServiceWithOptions(desktop.NewNotificationService(notifier), application.ServiceOptions{
 		MarshalError: desktop.MarshalError,
 	}))
 

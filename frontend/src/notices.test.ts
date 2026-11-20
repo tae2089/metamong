@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setLocale } from "./i18n";
 import {
   addNotice,
+  alertFor,
+  alertText,
+  alertTitle,
   noticeFor,
   noticeText,
   readNotices,
@@ -17,6 +20,57 @@ function info(status: SessionInfo["status"], warnings: string[] = []): SessionIn
 function notice(id: string): Notice {
   return { id, sessionId: "s1", sessionTitle: "새 세션", kind: "ended", lines: [] };
 }
+
+describe("alertFor", () => {
+  it.each([
+    ["working", "done", "finished"],
+    ["idle", "blocked", "waiting"],
+    ["working", "blocked", "waiting"],
+    ["done", "blocked", "waiting"],
+    ["working", "exited", "ended"],
+    ["blocked", "exited", "ended"],
+  ] as const)("alerts when %s becomes %s", (before, after, kind) => {
+    expect(alertFor(info(before), info(after))).toBe(kind);
+  });
+
+  it.each([
+    ["blocked", "blocked"],
+    ["exited", "blocked"],
+    ["exited", "done"],
+    ["idle", "working"],
+    ["done", "idle"],
+    ["idle", "done"],
+    ["working", "closed"],
+    ["exited", "exited"],
+  ] as const)("stays quiet when %s becomes %s", (before, after) => {
+    expect(alertFor(info(before), info(after))).toBeNull();
+  });
+
+  it("stays quiet for a session it has not seen", () => {
+    expect(alertFor(undefined, info("done"))).toBeNull();
+  });
+
+  it("says what happened in the UI language", () => {
+    expect(alertText("finished")).toBe("Claude가 응답을 마쳤습니다");
+    expect(alertText("waiting")).toBe("Claude가 답을 기다립니다");
+    expect(alertText("ended")).toBe("세션이 종료되었습니다");
+  });
+});
+
+describe("alertTitle", () => {
+  it("puts a title of several lines on one line", () => {
+    expect(alertTitle("fix the build\nand\tcheck logs")).toBe("fix the build and check logs");
+  });
+
+  it("drops format characters the notification would refuse", () => {
+    expect(alertTitle("a\u202eb \u{1F468}\u200D\u{1F469}")).toBe("ab \u{1F468}\u{1F469}");
+  });
+
+  it("names an untitled session", () => {
+    expect(alertTitle("")).toBe("새 세션");
+    expect(alertTitle("\n\u200b")).toBe("새 세션");
+  });
+});
 
 describe("noticeFor", () => {
   it("tells when a running session exits", () => {
