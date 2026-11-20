@@ -79,6 +79,10 @@ const (
 	// DefaultTitle is the tab title before the first user message. It is empty;
 	// the frontend shows its own "new session" text (spec §4.14).
 	DefaultTitle = ""
+
+	// legacyDefaultTitle is the title older versions saved for a session
+	// without a user message. Restore treats it as no title.
+	legacyDefaultTitle = "새 세션"
 )
 
 var (
@@ -1075,6 +1079,8 @@ func (c *Controller) restore(r sessionstore.Record) error {
 	switch {
 	case !utf8.ValidString(r.Title):
 		slog.Warn("saved session title is not valid UTF-8; using the default title", "session", r.SessionID)
+	case r.Title == legacyDefaultTitle:
+		// Saved by an older version before the first user message.
 	case r.Title != "":
 		title := r.Title
 		if runes := []rune(title); len(runes) > TitleRunes {

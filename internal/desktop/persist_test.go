@@ -319,6 +319,24 @@ func TestRestore_KeepsTitleRulesOfANewSession(t *testing.T) {
 	}
 }
 
+// Older versions saved "새 세션" as the title of a session without a user
+// message. It comes back untitled so the UI shows its own text and the first
+// user message still names the tab.
+func TestRestore_OldDefaultTitleComesBackEmpty(t *testing.T) {
+	rec := savedRecord(savedA, time.Now())
+	rec.Title = "새 세션"
+	e := newSavedEnv(t, "exec cat", openSessions(t))
+
+	if err := e.ctrl.Restore([]sessionstore.Record{rec}); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	list := e.ctrl.Sessions().List()
+	if len(list) != 1 || list[0].Title != "" {
+		t.Errorf("List() = %+v, want one session with an empty title", list)
+	}
+}
+
 func TestRestore_SkipsBadRecords(t *testing.T) {
 	bad := surface.Surface{ID: "x", Kind: "html", Payload: json.RawMessage(`{}`), Revision: 1}
 	e := newSavedEnv(t, "exec cat", openSessions(t))
