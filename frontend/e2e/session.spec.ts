@@ -177,17 +177,15 @@ test("shows the fast mode request when the session view mounts", async ({ page }
   );
 });
 
-test("opens fast mode controls in Claude without submitting or changing settings", async ({
-  page,
-}) => {
+test("opens the app's fast mode setting for /fast without changing it", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "메시지" });
   await editor.fill("/fast");
   await editor.press("Enter");
-  await expect(page.locator("metamong-terminal")).toBeVisible();
-  await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/fast");
+  await expect(page.getByRole("checkbox", { name: "빠른 모드" })).toBeVisible();
+  await expect(page.locator("metamong-terminal")).toBeHidden();
   const calls = await page.evaluate(() => window.__metamong.calls);
   expect(calls.writes).toEqual([]);
   expect(calls.modelChanges).toEqual([]);
@@ -291,7 +289,7 @@ for (const failed of [false, true]) {
   });
 }
 
-test("prepares clear in the same session without automatically submitting it", async ({ page }) => {
+test("runs clear in the same session after confirmation and keeps the canvas", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
@@ -334,15 +332,25 @@ test("prepares clear in the same session without automatically submitting it", a
   await expect(editor).toHaveValue("");
   await expect(page.locator("metamong-terminal")).toBeHidden();
   await expect(page.getByText("이전 컨텍스트")).toBeVisible();
-  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+  // Claude redraws its prompt after the view switch resizes the terminal.
+  await page.evaluate(() =>
+    window.__metamong.output(
+      "s1",
+      "\x1b[2J\x1b[H\x1b[?2004h────────────\r\n❯ \r\n────────────\x1b[2;3H",
+    ),
+  );
+  // Pass the terminal's redraw quiet period before Claude's prompt is claimed.
+  await page.waitForTimeout(150);
   await page.evaluate(() => window.__metamong.allowConversationClear(true));
   await editor.fill("/clear");
   await editor.press("Enter");
-  await expect(page.locator("metamong-terminal")).toBeVisible();
-  await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/clear");
+  await expect
+    .poll(() => page.evaluate(() => window.__metamong.calls.sent))
+    .toEqual([{ sessionId: "s1", text: "/clear" }]);
+  await expect(page.locator("metamong-terminal")).toBeHidden();
   expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
   await page.evaluate(() => window.__metamong.chat("s1", { replace: true, messages: [] }));
-  await page.getByRole("button", { name: "초기 설정 닫기" }).click();
   await expect(page.getByText("이전 컨텍스트")).toHaveCount(0);
   await expect(page.getByText("보존할 주문 카드")).toBeVisible();
 });

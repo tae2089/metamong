@@ -137,7 +137,7 @@ const slashCommands = [
       return msg("Fast mode");
     },
     get description() {
-      return msg("Open Claude's fast mode menu");
+      return msg("Choose fast mode for this session");
     },
     event: "open-fast",
   },

@@ -515,8 +515,7 @@ export class MetamongSession extends LitElement {
   }
 
   private async openSetupCommand(
-    command:
-      "/model" | "/mcp" | "/rewind" | "/context" | "/usage" | "/compact" | "/clear" | "/fast",
+    command: "/model" | "/mcp" | "/rewind" | "/context" | "/usage" | "/fast",
   ) {
     if (this.info.status === "exited") return;
     this.setupCommand = command;
@@ -536,16 +535,32 @@ export class MetamongSession extends LitElement {
     this.requestUpdate();
   }
 
-  private async prepareConversationClear() {
+  /** Runs /compact or /clear in the same Claude session without showing the terminal (spec §4.6). */
+  private async runClaudeCommand(command: "/compact" | "/clear") {
+    if (!this.active || !this.canChangeModel) return;
+    this.viewError = "";
+    try {
+      if (!this.renderRoot.querySelector("metamong-terminal")?.claimClaudePrompt()) {
+        throw new Error(msg("Could not find Claude's main prompt."));
+      }
+      await sendMessage(this.info.session_id, command);
+    } catch (error) {
+      this.viewError = errorText(error);
+    } finally {
+      this.requestUpdate();
+    }
+  }
+
+  private async clearConversation() {
     if (!this.canChangeModel) return;
     try {
-      if ((await confirmConversationClear()) && this.active && this.canChangeModel) {
-        await this.openSetupCommand("/clear");
-      }
+      if (!(await confirmConversationClear())) return;
     } catch (error) {
       this.viewError = errorText(error);
       this.requestUpdate();
+      return;
     }
+    await this.runClaudeCommand("/clear");
   }
 
   private async openPermissionModes() {
@@ -743,11 +758,11 @@ export class MetamongSession extends LitElement {
               @open-permission-modes=${this.openPermissionModes}
               @plan=${this.openPermissionPicker}
               @open-rewind=${() => this.openSetupCommand("/rewind")}
-              @compact=${() => this.openSetupCommand("/compact")}
-              @clear=${this.prepareConversationClear}
+              @compact=${() => this.runClaudeCommand("/compact")}
+              @clear=${this.clearConversation}
               @open-context=${() => this.openSetupCommand("/context")}
               @open-usage=${() => this.openSetupCommand("/usage")}
-              @open-fast=${() => this.openSetupCommand("/fast")}
+              @open-fast=${this.openModelPicker}
               @toggle-canvas=${() => {
                 if (!this.waitingForms.length) this.chatFocus = !this.chatFocus;
               }}

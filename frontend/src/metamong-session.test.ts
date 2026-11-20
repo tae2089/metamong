@@ -1,12 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "./wails";
 
+const fake = vi.hoisted(() => ({
+  sent: [] as string[],
+  writes: [] as string[],
+  confirmClear: true,
+  sendError: undefined as Error | undefined,
+}));
+
 vi.mock("./wails", () => ({
   onChatMessages: () => () => undefined,
   onPermissionsChanged: () => () => undefined,
   listPermissions: () => Promise.resolve([]),
   setChatPermissions: () => Promise.resolve(),
-  sendMessage: () => Promise.resolve(),
+  sendMessage: (_id: string, text: string) => {
+    if (fake.sendError) return Promise.reject(fake.sendError);
+    fake.sent.push(text);
+    return Promise.resolve();
+  },
+  writeTerminal: (_id: string, data: string) => {
+    fake.writes.push(data);
+    return Promise.resolve();
+  },
+  confirmConversationClear: () => Promise.resolve(fake.confirmClear),
 }));
 // The terminal and canvas have their own tests; here they are empty elements.
 vi.mock("./metamong-terminal", () => ({}));
@@ -55,9 +71,25 @@ function reopenButton(el: MetamongSession): HTMLButtonElement | null {
   );
 }
 
+/** Mounts a session in the chat view whose terminal shows an empty Claude prompt. */
+async function mountChat(promptReady = true): Promise<MetamongSession> {
+  const el = await mount(info({ chat_permissions: true }));
+  const terminal = el.shadowRoot?.querySelector("metamong-terminal");
+  Object.assign(terminal ?? {}, { claimClaudePrompt: () => promptReady });
+  return el;
+}
+
+function chatEvent(el: MetamongSession, name: string) {
+  el.shadowRoot?.querySelector("metamong-chat")?.dispatchEvent(new CustomEvent(name));
+}
+
 describe("metamong-session", () => {
   afterEach(() => {
     document.body.replaceChildren();
+    fake.sent = [];
+    fake.writes = [];
+    fake.confirmClear = true;
+    fake.sendError = undefined;
   });
 
   it("starts in the terminal view", async () => {
@@ -219,5 +251,68 @@ describe("metamong-session", () => {
     await el.updateComplete;
 
     expect(view(el)).toBe("대화");
+  });
+
+  it("runs /compact in Claude without leaving the conversation", async () => {
+    const el = await mountChat();
+
+    chatEvent(el, "compact");
+
+    await vi.waitFor(() => expect(fake.sent).toEqual(["/compact"]));
+    expect(view(el)).toBe("대화");
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("runs /clear in Claude after the user confirms it", async () => {
+    const el = await mountChat();
+
+    chatEvent(el, "clear");
+
+    await vi.waitFor(() => expect(fake.sent).toEqual(["/clear"]));
+    expect(view(el)).toBe("대화");
+  });
+
+  it("does not run /clear when the user cancels", async () => {
+    fake.confirmClear = false;
+    const el = await mountChat();
+
+    chatEvent(el, "clear");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("says so and sends nothing when Claude's prompt is not ready", async () => {
+    const el = await mountChat(false);
+
+    chatEvent(el, "compact");
+
+    await vi.waitFor(() => expect(text(el)).toContain("Claude 일반 입력창을 확인할 수 없습니다."));
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("shows why /compact failed when the command cannot be sent", async () => {
+    fake.sendError = new Error("전송 실패");
+    const el = await mountChat();
+
+    chatEvent(el, "compact");
+
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector('[role="alert"]')?.textContent).toContain("전송 실패"),
+    );
+  });
+
+  it("opens the app's model picker for /fast", async () => {
+    const el = await mountChat();
+
+    chatEvent(el, "open-fast");
+    await el.updateComplete;
+
+    const fast = [...(el.shadowRoot?.querySelectorAll("label") ?? [])].find(
+      (label) => label.textContent?.trim() === "빠른 모드",
+    );
+    expect(fast?.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(view(el)).toBe("대화");
+    expect(fake.writes).toEqual([]);
   });
 });

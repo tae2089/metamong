@@ -554,10 +554,6 @@
   <source>Fast mode</source>
   <target>빠른 모드</target>
 </trans-unit>
-<trans-unit id="s35230a087af6835d">
-  <source>Open Claude's fast mode menu</source>
-  <target>Claude의 빠른 모드 메뉴 열기</target>
-</trans-unit>
 <trans-unit id="s7c5a361585c8333d">
   <source>Plan mode</source>
   <target>계획 모드</target>
@@ -1661,6 +1657,10 @@
 <trans-unit id="s26bb3162b9e92b22">
   <source>Claude can read and edit files and run commands in this folder.</source>
   <target>Claude가 이 폴더의 파일을 읽고 고치며 명령을 실행할 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s036952c03e1f8efa">
+  <source>Choose fast mode for this session</source>
+  <target>이 세션의 빠른 모드를 선택하세요</target>
 </trans-unit>
 </body>
 </file>
