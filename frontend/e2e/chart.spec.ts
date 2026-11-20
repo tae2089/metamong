@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openApp } from "./app";
 
 const bars = (values: { a: string; b: number }[]) => ({
   data: { values },
@@ -24,8 +25,7 @@ async function draw(page: Page, id: string, payload: unknown, revision: number) 
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
 });
 

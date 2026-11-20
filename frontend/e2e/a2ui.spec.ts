@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openApp } from "./app";
 
 const CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 
@@ -17,8 +18,7 @@ async function draw(page: Page, components: unknown[]) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
 });
 

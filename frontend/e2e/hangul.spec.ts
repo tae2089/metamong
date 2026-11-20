@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { openApp } from "./app";
 
 /**
  * One step of what WebKit sends for the macOS Korean 2-Set input source: it
@@ -70,8 +71,7 @@ async function replay(field: Locator, steps: Step[]) {
 test("the terminal sends whole Hangul syllables typed with the Korean 2-Set input source", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.locator("metamong-terminal .xterm").click();
 
@@ -84,8 +84,7 @@ test("the terminal sends whole Hangul syllables typed with the Korean 2-Set inpu
 });
 
 test("the terminal shows the Hangul syllable being typed at the cursor", async ({ page }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => window.__metamong.output("s1", "line one\r\n$ "));
   await page.locator("metamong-terminal .xterm").click();
@@ -108,8 +107,7 @@ test("the terminal shows the Hangul syllable being typed at the cursor", async (
 test("the Hangul syllable being typed follows the cursor when output moves it", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.locator("metamong-terminal .xterm").click();
   const preedit = page.locator("metamong-terminal .preedit");

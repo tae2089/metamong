@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openApp } from "./app";
 
 const width = 1280;
 const height = 800;
@@ -14,8 +15,7 @@ async function bottom(target: Locator): Promise<number> {
 }
 
 async function open(page: Page, warnings: string[]) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.evaluate(
     (w) =>
       window.__metamong.session({

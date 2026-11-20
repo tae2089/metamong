@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Surface } from "./fake-wails";
+import { openApp } from "./app";
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
@@ -8,8 +9,7 @@ function chart(id: string, layout?: Surface["layout"]): Surface {
 }
 
 async function open(page: Page, surfaces: Surface[]) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.evaluate((list) => {
     const m = window.__metamong;
     m.session({ session_id: "s1", title: "새 세션", status: "idle", warnings: [] });

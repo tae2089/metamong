@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openApp } from "./app";
 
 /** Reports each CSS highlight on the page as name, size and the texts it marks. */
 function highlights(page: Page) {
@@ -13,8 +14,7 @@ function highlights(page: Page) {
 }
 
 async function openSession(page: Page) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__metamong !== undefined);
+  await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();
 }
 
