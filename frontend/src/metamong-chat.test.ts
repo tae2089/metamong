@@ -960,6 +960,76 @@ describe("metamong-chat", () => {
     expect(button("지금 보내기")?.disabled).toBe(false);
   });
 
+  describe("long user messages", () => {
+    const button = (el: MetamongChat, label: string) =>
+      Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent?.trim() === label,
+      );
+    const userText = (el: MetamongChat) =>
+      el.shadowRoot?.querySelector<HTMLElement>("li.user .message-text");
+
+    it("folds a long message and unfolds it on request", async () => {
+      const el = await mount();
+      emit([
+        text("u1", "user", Array.from({ length: 12 }, (_, i) => `line ${String(i)}`).join("\n")),
+      ]);
+      await el.updateComplete;
+      expect(userText(el)?.classList.contains("folded")).toBe(true);
+
+      button(el, "전체 보기")?.click();
+      await el.updateComplete;
+
+      expect(userText(el)?.classList.contains("folded")).toBe(false);
+      button(el, "접기")?.click();
+      await el.updateComplete;
+      expect(userText(el)?.classList.contains("folded")).toBe(true);
+    });
+
+    it.each([
+      ["601 characters", "a".repeat(601), true],
+      ["600 characters", "a".repeat(600), false],
+      ["11 lines", Array.from({ length: 11 }, () => "x").join("\n"), true],
+      ["10 lines", Array.from({ length: 10 }, () => "x").join("\n"), false],
+    ])("folds a message of %s only when long", async (_name, body, folds) => {
+      const el = await mount();
+      emit([text("u1", "user", body)]);
+      await el.updateComplete;
+
+      expect(button(el, "전체 보기") !== undefined).toBe(folds);
+    });
+
+    it("unfolds a message when find moves to a match hidden in it", async () => {
+      const el = await mount();
+      const lines = Array.from({ length: 12 }, (_, i) => `line ${String(i)}`);
+      lines[11] = "the needle";
+      emit([text("u1", "user", lines.join("\n"))]);
+      el.openSearch();
+      await el.updateComplete;
+      const bar = el.shadowRoot?.querySelector("metamong-find-bar");
+      await bar?.updateComplete;
+      const search = bar?.shadowRoot?.querySelector<HTMLInputElement>('input[type="search"]');
+      if (!search) throw new Error("missing message search");
+
+      search.value = "needle";
+      search.dispatchEvent(new Event("input"));
+      await el.updateComplete;
+
+      await vi.waitFor(() => expect(userText(el)?.classList.contains("folded")).toBe(false));
+    });
+
+    it("leaves a short message and Claude's answers open", async () => {
+      const el = await mount();
+      emit([
+        text("u1", "user", "short\nquestion"),
+        text("a1", "assistant", Array.from({ length: 12 }, () => "answer").join("\n")),
+      ]);
+      await el.updateComplete;
+
+      expect(button(el, "전체 보기")).toBeUndefined();
+      expect(el.shadowRoot?.querySelector(".folded")).toBeNull();
+    });
+  });
+
   describe("steering a queued message", () => {
     const button = (el: MetamongChat, label: string) =>
       Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(

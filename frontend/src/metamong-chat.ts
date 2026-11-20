@@ -315,6 +315,8 @@ export class MetamongChat extends LitElement {
   private rewindList: ReturnType<typeof rewindChoices> = [];
   /** The answer each user message rewinds to, by message ID (spec §4.6). */
   private rewindTargets = new Map<string, string>();
+  /** Long user messages the user unfolded, by message ID (spec §4.6). */
+  private unfolded = new Set<string>();
   private permissionLoad = 0;
   private unsubscribePermissions?: () => void;
   private unsubscribe?: () => void;
@@ -523,6 +525,22 @@ export class MetamongChat extends LitElement {
       }
       .message-text .code-block {
         white-space: normal;
+      }
+      .message-text.folded {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        /* Six lines, spec §4.6. */
+        -webkit-line-clamp: 6;
+        line-clamp: 6;
+        overflow: hidden;
+      }
+      button.fold {
+        background: none;
+        border: 0;
+        color: var(--mm-accent);
+        cursor: pointer;
+        font: inherit;
+        padding: 2px 0;
       }
       .message-actions {
         align-items: center;
@@ -1241,6 +1259,10 @@ export class MetamongChat extends LitElement {
   /** Scrolls the list so the current match is in the middle. */
   private revealSearchResult() {
     const range = this.searchRanges[this.searchIndex];
+    if (range && this.unfoldAround(range.startContainer)) {
+      void this.updateComplete.then(() => this.revealSearchResult());
+      return;
+    }
     const list = this.renderRoot.querySelector("ol");
     if (!range || !list || typeof range.getBoundingClientRect !== "function") return;
     this.following = false;
@@ -2657,14 +2679,39 @@ export class MetamongChat extends LitElement {
       return html`<li data-message class=${cls}>${line}</li>`;
     }
     const body = m.role === "assistant" ? this.renderAnswer(m.text) : m.text;
+    const foldable = m.role === "user" && isLongUserText(m.text);
+    const folded = foldable && !this.unfolded.has(m.id);
     return html`<li data-message data-chat-id=${m.id} class=${m.role}>
-      <div class="message-text">${body}</div>
+      <div class=${folded ? "message-text folded" : "message-text"}>${body}</div>
+      ${
+        foldable
+          ? html`<button type="button" class="fold" @click=${() => this.toggleFold(m.id)}>
+              ${folded ? msg("Show all") : msg("Fold")}
+            </button>`
+          : null
+      }
       ${
         m.role === "assistant"
           ? this.renderAnswerActions(m, mainConversation)
           : this.renderUserActions(m, mainConversation)
       }
     </li>`;
+  }
+
+  /** Unfolds the folded message holding node; returns whether it did (spec §4.6). */
+  private unfoldAround(node: Node) {
+    const element = node instanceof Element ? node : node.parentElement;
+    const id = element?.closest(".message-text.folded")?.closest<HTMLElement>("li[data-chat-id]")
+      ?.dataset.chatId;
+    if (!id) return false;
+    this.unfolded.add(id);
+    this.requestUpdate();
+    return true;
+  }
+
+  private toggleFold(id: string) {
+    if (!this.unfolded.delete(id)) this.unfolded.add(id);
+    this.requestUpdate();
   }
 
   /** Whether a finished main-conversation response can open in a new tab. */
@@ -3067,4 +3114,13 @@ function cardReason(event: Event) {
     (event.currentTarget as HTMLElement).closest("section")?.querySelector("input")?.value.trim() ??
     ""
   );
+}
+
+/** A user message over this many characters or lines folds to six lines (spec §4.6). */
+const foldChars = 600;
+const foldLines = 10;
+
+/** Whether a user message is long enough to fold (spec §4.6). */
+function isLongUserText(text: string) {
+  return text.length > foldChars || text.split("\n").length > foldLines;
 }

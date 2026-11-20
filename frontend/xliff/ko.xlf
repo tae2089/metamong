@@ -1802,6 +1802,14 @@
   <source>Steer into response</source>
         <target>응답에 끼워 넣기</target>
 </trans-unit>
+<trans-unit id="s864c948d4629240f">
+  <source>Show all</source>
+        <target>전체 보기</target>
+</trans-unit>
+<trans-unit id="s07a3fb850d994d6a">
+  <source>Fold</source>
+        <target>접기</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
