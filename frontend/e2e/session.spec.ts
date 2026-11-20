@@ -421,6 +421,46 @@ test("rewinds from an in-chat list into a new tab without leaving the conversati
   expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
 });
 
+test("rewinds from a message and shows when it was written", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() => {
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "done",
+      warnings: [],
+      can_fork: true,
+    });
+    const text = (id: string, role: "user" | "assistant", body: string) => ({
+      id,
+      role,
+      kind: "text" as const,
+      text: body,
+      tool_name: "",
+      is_error: false,
+    });
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        text("u1:0", "user", "첫 질문"),
+        text("a1:0", "assistant", "첫 답변"),
+        { ...text("u2:0", "user", "둘째 질문"), at: "2026-11-20T01:02:00Z" },
+        text("a2:0", "assistant", "둘째 답변"),
+      ],
+    });
+  });
+  const message = page.locator('li[data-chat-id="u2:0"]');
+  await expect(message.locator("time")).toHaveAttribute("datetime", "2026-11-20T01:02:00Z");
+  await expect(page.locator('li[data-chat-id="u1:0"]').getByRole("button")).toHaveCount(0);
+  await message.getByRole("button", { name: "이 메시지 전으로 되감기 (새 탭)" }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__metamong.calls.forks))
+    .toEqual([{ sessionId: "s1", through: "a1:0" }]);
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+});
+
 test("shows the observed permission mode and requests changes in the menu", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();

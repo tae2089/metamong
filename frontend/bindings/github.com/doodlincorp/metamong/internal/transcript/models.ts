@@ -45,6 +45,12 @@ export interface Message {
     "duration_ms"?: number;
     "links"?: SearchLink[] | null;
     "change"?: FileChange | null;
+
+    /**
+     * At is when a text message was recorded, in UTC RFC 3339, or empty
+     * when the line has no valid time.
+     */
+    "at"?: string;
 }
 
 /**

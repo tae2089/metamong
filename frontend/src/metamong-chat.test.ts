@@ -1158,6 +1158,71 @@ describe("metamong-chat", () => {
     expect(el.shadowRoot?.querySelector('[aria-label="대화 되감기"]')).toBeNull();
   });
 
+  it("rewinds to before a user message from the message itself", async () => {
+    const el = await mount();
+    el.canFork = true;
+    const forks: string[] = [];
+    el.addEventListener("fork-session", (e) => forks.push((e as CustomEvent<string>).detail));
+    emit([
+      text("u1:0", "user", "first question"),
+      text("a1:0", "assistant", "first answer"),
+      tool("t1:0", "Read"),
+      text("u2:0", "user", "second question"),
+      text("a2:0", "assistant", "second answer"),
+      text("u3:0", "user", "third question"),
+    ]);
+    await el.updateComplete;
+
+    const rewind = (id: string) =>
+      el.shadowRoot?.querySelector<HTMLButtonElement>(
+        `li[data-chat-id="${id}"] button[aria-label="이 메시지 전으로 되감기 (새 탭)"]`,
+      );
+    expect(rewind("u1:0")).toBeNull();
+    expect(rewind("u3:0")).not.toBeNull();
+    rewind("u2:0")?.click();
+    expect(forks).toEqual(["a1:0"]);
+    expect(fake.sent).toEqual([]);
+  });
+
+  it.each([
+    ["while Claude is responding", "working" as SessionStatus, true],
+    ["without a conversation record", "done" as SessionStatus, false],
+  ])("hides the message rewind button %s", async (_case, status, canFork) => {
+    const el = await mount(status);
+    el.canFork = canFork;
+    emit([text("u1:0", "user", "q"), text("a1:0", "assistant", "a"), text("u2:0", "user", "q2")]);
+    await el.updateComplete;
+
+    expect(
+      el.shadowRoot?.querySelector('button[aria-label="이 메시지 전으로 되감기 (새 탭)"]'),
+    ).toBeNull();
+  });
+
+  it("shows when each message was written", async () => {
+    const el = await mount();
+    emit([
+      { ...text("u1:0", "user", "q"), at: "2026-11-20T01:00:00Z" },
+      { ...text("a1:0", "assistant", "a"), at: "2026-11-20T01:00:05Z" },
+      text("u2:0", "user", "no time"),
+      { ...text("u3:0", "user", "bad time"), at: "garbage" },
+    ]);
+    await el.updateComplete;
+
+    const time = (id: string) =>
+      el.shadowRoot?.querySelector<HTMLTimeElement>(`li[data-chat-id="${id}"] time`);
+    expect(time("u1:0")?.dateTime).toBe("2026-11-20T01:00:00Z");
+    expect(time("u1:0")?.textContent?.trim()).toBe(
+      new Date("2026-11-20T01:00:00Z").toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    );
+    expect(time("u1:0")?.title).toBe(new Date("2026-11-20T01:00:00Z").toLocaleString());
+    expect(time("a1:0")?.dateTime).toBe("2026-11-20T01:00:05Z");
+    expect(time("u2:0")).toBeNull();
+    expect(time("u3:0")).toBeNull();
+  });
+
   it("closes the /rewind list without forking", async () => {
     const el = await mount();
     el.canFork = true;

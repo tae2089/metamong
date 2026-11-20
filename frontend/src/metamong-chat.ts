@@ -4,7 +4,7 @@ import { diffLines } from "diff";
 import { repeat } from "lit/directives/repeat.js";
 import { keyed } from "lit/directives/keyed.js";
 import { highlightCode } from "./chat-code";
-import { checkIcon, copyIcon, newTabIcon } from "./icons";
+import { checkIcon, copyIcon, newTabIcon, rewindIcon } from "./icons";
 import { controls } from "./styles";
 import type { WaitingForm } from "./metamong-canvas";
 import {
@@ -311,6 +311,10 @@ export class MetamongChat extends LitElement {
   declare copiedAnswer?: { id: string; ok: boolean };
   /** The in-chat panel a slash command opened: /rewind or /usage. */
   declare openPanel: "" | "rewind" | "usage";
+  /** The messages /rewind offers, newest first (spec §4.6). */
+  private rewindList: ReturnType<typeof rewindChoices> = [];
+  /** The answer each user message rewinds to, by message ID (spec §4.6). */
+  private rewindTargets = new Map<string, string>();
   private permissionLoad = 0;
   private unsubscribePermissions?: () => void;
   private unsubscribe?: () => void;
@@ -381,6 +385,12 @@ export class MetamongChat extends LitElement {
   override willUpdate(changed: PropertyValues) {
     if (changed.has("status")) this.trackWorkingTime();
     if (changed.get("sessionId") !== undefined) this.decisionRecords = [];
+    if (changed.has("messages")) {
+      this.rewindList = rewindChoices(this.messages);
+      this.rewindTargets = new Map(
+        this.rewindList.map((choice) => [choice.message.id, choice.answerId]),
+      );
+    }
     if (
       this.awaitingQueuedCompletion &&
       this.awaitingQueuedCompletion === this.completedPromptId &&
@@ -514,10 +524,16 @@ export class MetamongChat extends LitElement {
       .message-text .code-block {
         white-space: normal;
       }
-      .answer-actions {
+      .message-actions {
+        align-items: center;
         display: flex;
         gap: 2px;
         margin-top: 4px;
+      }
+      .message-actions time {
+        color: var(--muted, #6b7280);
+        font-size: 11px;
+        margin-right: 4px;
       }
       .queued-drafts {
         max-height: 28vh;
@@ -2436,7 +2452,7 @@ export class MetamongChat extends LitElement {
 
   private renderCommandPanel() {
     if (this.openPanel === "rewind") {
-      const choices = rewindChoices(this.messages);
+      const choices = this.rewindList;
       return html`<section class="command-panel" aria-label=${msg("Rewind conversation")}>
         <p>
           ${msg(
@@ -2590,8 +2606,43 @@ export class MetamongChat extends LitElement {
     const body = m.role === "assistant" ? this.renderAnswer(m.text) : m.text;
     return html`<li data-message data-chat-id=${m.id} class=${m.role}>
       <div class="message-text">${body}</div>
-      ${m.role === "assistant" ? this.renderAnswerActions(m, mainConversation) : null}
+      ${
+        m.role === "assistant"
+          ? this.renderAnswerActions(m, mainConversation)
+          : this.renderUserActions(m, mainConversation)
+      }
     </li>`;
+  }
+
+  /** Whether a finished main-conversation response can open in a new tab. */
+  private canOpenFork(mainConversation: boolean) {
+    return (
+      mainConversation &&
+      this.canFork &&
+      (this.status === "idle" || this.status === "done" || this.status === "exited") &&
+      !this.waitingForms.length
+    );
+  }
+
+  private renderUserActions(m: ChatMessage, mainConversation: boolean) {
+    const answerId = this.canOpenFork(mainConversation) ? this.rewindTargets.get(m.id) : undefined;
+    if (!m.at && !answerId) return null;
+    return html`<div class="message-actions">
+      ${renderMessageTime(m.at)}
+      ${
+        answerId
+          ? html`<button
+              type="button"
+              class="icon"
+              aria-label=${msg("Rewind to before this message (new tab)")}
+              title=${msg("Rewind to before this message (new tab)")}
+              @click=${() => this.dispatchEvent(new CustomEvent("fork-session", { detail: answerId }))}
+            >
+              ${rewindIcon(16)}
+            </button>`
+          : null
+      }
+    </div>`;
   }
 
   /** Opens a web search link in the default browser; the app view never navigates. */
@@ -2602,18 +2653,15 @@ export class MetamongChat extends LitElement {
   }
 
   private renderAnswerActions(m: ChatMessage, mainConversation: boolean) {
-    const canFork =
-      mainConversation &&
-      this.canFork &&
-      (this.status === "idle" || this.status === "done" || this.status === "exited") &&
-      !this.waitingForms.length;
+    const canFork = this.canOpenFork(mainConversation);
     const copied = this.copiedAnswer?.id === m.id ? this.copiedAnswer : undefined;
     const copyLabel = copied
       ? copied.ok
         ? msg("Copied")
         : msg("Copy failed")
       : msg("Copy answer");
-    return html`<div class="answer-actions">
+    return html`<div class="message-actions answer-actions">
+      ${renderMessageTime(m.at)}
       <button
         type="button"
         class="icon"
@@ -2702,6 +2750,15 @@ function renderRateDetail(label: string, window?: { used_percentage: number; res
     ${msg(str`${label} usage ${usagePercent(window.used_percentage)}`)}
     ${reset ? html`<small>${msg(str`Resets · ${reset.toLocaleString()}`)}</small>` : null}
   </li>`;
+}
+
+/** Shows a message's local time, with the full date on hover. */
+function renderMessageTime(at?: string) {
+  const time = at ? new Date(at) : null;
+  if (!time || Number.isNaN(time.getTime())) return null;
+  return html`<time datetime=${at} title=${time.toLocaleString()}
+    >${time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time
+  >`;
 }
 
 /**

@@ -56,6 +56,9 @@ type Message struct {
 	DurationMS         int          `json:"duration_ms,omitempty"`
 	Links              []SearchLink `json:"links,omitempty"`
 	Change             *FileChange  `json:"change,omitempty"`
+	// At is when a text message was recorded, in UTC RFC 3339, or empty
+	// when the line has no valid time.
+	At string `json:"at,omitempty"`
 }
 
 // EditPreview contains the replacement text recorded by Claude.
@@ -123,7 +126,7 @@ func (d *decoder) decode(line []byte) []Message {
 		if e.Type != RoleUser || isCommand(s) {
 			return nil
 		}
-		return []Message{{ID: messageID(e.UUID, 0), Role: RoleUser, Kind: KindText, Text: s}}
+		return []Message{{ID: messageID(e.UUID, 0), Role: RoleUser, Kind: KindText, Text: s, At: recordedAt(lineTime(e))}}
 	}
 	var blocks []block
 	if json.Unmarshal(e.Message.Content, &blocks) != nil {
@@ -142,8 +145,7 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 			model = e.Message.Model
 		}
 	}
-	// A missing or bad timestamp leaves at zero, and the tool shows no duration (spec §4.6).
-	at, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
+	at := lineTime(e)
 	tasksChanged := false
 	for i, b := range blocks {
 		if d.trackTasks(e.Type, b, e.ToolUseResult) {
@@ -155,6 +157,9 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 		}
 		if m.Kind == KindTool {
 			d.decorateTool(&m, b, e, len(blocks) == 1, at)
+		}
+		if m.Kind == KindText {
+			m.At = recordedAt(at)
 		}
 		if m.Kind == KindText && m.Role == RoleAssistant {
 			m.Model = model
@@ -185,6 +190,24 @@ func (d *decoder) decorateTool(m *Message, b block, e entry, single bool, at tim
 	if m.ToolName == "Write" && m.Completed && !m.IsError && single {
 		m.Edit = writePreview(result)
 	}
+}
+
+// lineTime returns when Claude wrote a line. A missing or bad timestamp
+// returns zero: the tool shows no duration and the message no time (spec §4.6).
+func lineTime(e entry) time.Time {
+	at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
+}
+
+// recordedAt formats a line time for the chat, or returns empty for zero.
+func recordedAt(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339)
 }
 
 func contextInputTokens(raw json.RawMessage) int {

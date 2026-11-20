@@ -1778,6 +1778,10 @@
   <source>Allow file edits for the session</source>
         <target>파일 편집은 세션 동안 허용</target>
 </trans-unit>
+<trans-unit id="se75f5a828b253e19">
+  <source>Rewind to before this message (new tab)</source>
+        <target>이 메시지 전으로 되감기 (새 탭)</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -162,6 +162,8 @@ export interface ChatMessage {
   duration_ms?: number;
   links?: { title: string; url: string }[];
   change?: { file: string; added: number; removed: number } | null;
+  /** When Claude recorded a text message, in UTC RFC 3339. */
+  at?: string;
   is_error: boolean;
 }
 

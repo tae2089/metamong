@@ -28,6 +28,20 @@ export function newTabIcon(size: number) {
   </svg>`;
 }
 
+/** A counter-clockwise arrow for "rewind to before this message". */
+export function rewindIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
+    <path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v3h3" />
+  </svg>`;
+}
+
 /** Two stacked sheets for "copy". */
 export function copyIcon(size: number) {
   return svg`<svg
