@@ -1846,6 +1846,18 @@
   <source>Wide</source>
         <target>폭 넓게</target>
 </trans-unit>
+<trans-unit id="s1ff6688a4e7f7e01">
+  <source>Background tasks <x id="0" equiv-text="${tasks.length}"/></source>
+        <target>백그라운드 작업 <x id="0" equiv-text="${tasks.length}"/>개</target>
+</trans-unit>
+<trans-unit id="s152eb7be7ed5c161">
+  <source>Stop requested</source>
+        <target>중지 요청함</target>
+</trans-unit>
+<trans-unit id="sd9ad53251f2330a5">
+  <source>Stop</source>
+        <target>중지</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

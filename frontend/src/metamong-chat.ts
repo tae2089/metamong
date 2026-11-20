@@ -708,6 +708,11 @@ export class MetamongChat extends LitElement {
         display: flex;
         gap: 6px;
       }
+      details.background li span {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
       details.tasks li[data-status="completed"] {
         color: var(--mm-muted);
         text-decoration: line-through;
@@ -1066,9 +1071,9 @@ export class MetamongChat extends LitElement {
     }
   }
 
-  /** Messages shown in the transcript; the task list shows above the input. */
+  /** Messages shown in the transcript; the task lists show above the input. */
   private get conversation() {
-    return this.messages.filter(({ kind }) => kind !== "tasks");
+    return this.messages.filter(({ kind }) => kind !== "tasks" && kind !== "background");
   }
 
   private async decide(
@@ -1765,6 +1770,61 @@ export class MetamongChat extends LitElement {
     </details>`;
   }
 
+  /** Background commands and subagents Claude still runs (spec §4.6). */
+  private renderBackground() {
+    const tasks = this.messages.findLast(({ kind }) => kind === "background")?.background ?? [];
+    if (tasks.length === 0) return null;
+    const canStop = this.status === "working" || this.canSubmitText;
+    const asked = this.askedTexts();
+    return html`<details class="tasks background" open>
+      <summary>${msg(str`Background tasks ${tasks.length}`)}</summary>
+      <ul>
+        ${repeat(
+          tasks,
+          (task) => task.id,
+          (task) => {
+            const requested = asked.has(stopTaskText(task.id));
+            return html`<li>
+              <span>${task.name}</span>
+              <button
+                type="button"
+                ?disabled=${requested || !canStop}
+                @click=${() => void this.stopBackground(task.id)}
+              >
+                ${requested ? msg("Stop requested") : msg("Stop")}
+              </button>
+            </li>`;
+          },
+        )}
+      </ul>
+    </details>`;
+  }
+
+  /** Texts already queued, being sent or in the conversation as my message. */
+  private askedTexts() {
+    return new Set([
+      ...this.queuedDrafts.map(({ text }) => text),
+      ...this.pendingMessages.map(({ text }) => text),
+      ...this.messages
+        .filter(({ role, kind }) => role === "user" && kind === "text")
+        .map(({ text }) => text),
+    ]);
+  }
+
+  // Metamong cannot end the task process itself, so it asks Claude to call
+  // TaskStop. While Claude responds the request waits in the queue.
+  private async stopBackground(id: string) {
+    const text = stopTaskText(id);
+    if (this.askedTexts().has(text)) return;
+    if (this.status === "working") {
+      this.queuedDrafts.push({ id: ++this.nextQueuedDraft, text });
+      this.saveQueuedDrafts();
+      this.requestUpdate();
+      return;
+    }
+    await this.submitText(text, undefined, true);
+  }
+
   private renderQueuedDrafts() {
     if (!this.queuedDrafts.length) return null;
     const awaiting = this.awaitingQueuedCompletion;
@@ -2165,7 +2225,7 @@ export class MetamongChat extends LitElement {
         </ol>
       </div>
       <form @submit=${this.onSubmit}>
-        ${this.renderTasks()}
+        ${this.renderTasks()} ${this.renderBackground()}
         <div class="history-controls">
           ${
             !this.following
@@ -3130,6 +3190,11 @@ function groupActivity(messages: ChatMessage[]): ChatMessage[][] {
 }
 
 /** The status mark each task list item shows (spec §4.6). */
+/** The message asking Claude to stop a background task (spec §4.6). */
+function stopTaskText(id: string) {
+  return `Stop the background task ${id} with TaskStop.`;
+}
+
 function taskMark(status: string) {
   const [glyph, label] =
     status === "completed"

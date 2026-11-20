@@ -21,7 +21,9 @@ const (
 	KindContext   = "context"
 	KindThinking  = "thinking"
 	KindTasks     = "tasks"
-	KindLimit     = "limit"
+	// KindBackground carries the background tasks still running.
+	KindBackground = "background"
+	KindLimit      = "limit"
 	// KindTitle carries Claude's AI title for the session. It is not shown
 	// in the conversation; SplitTitle takes it out.
 	KindTitle = "title"
@@ -39,27 +41,28 @@ const contextUsageHeading = "## Context Usage\n"
 // Message is one chat message shown in the conversation view (spec §4.6).
 // Only successful, supported edits expose a bounded before/after preview.
 type Message struct {
-	ID                 string       `json:"id"`
-	Role               string       `json:"role"`
-	Kind               string       `json:"kind"`
-	Text               string       `json:"text"`
-	ToolName           string       `json:"tool_name"`
-	ToolUseID          string       `json:"tool_use_id,omitempty"`
-	ChangedPaths       []string     `json:"changed_paths,omitempty"`
-	IsError            bool         `json:"is_error"`
-	Completed          bool         `json:"completed,omitempty"`
-	Model              string       `json:"model,omitempty"`
-	InputFields        []string     `json:"input_fields,omitempty"`
-	ResultBytes        int          `json:"result_bytes,omitempty"`
-	ContextInputTokens int          `json:"context_input_tokens,omitempty"`
-	Edit               *EditPreview `json:"edit,omitempty"`
-	Tasks              []Task       `json:"tasks,omitempty"`
-	Detail             string       `json:"detail,omitempty"`
-	Output             string       `json:"output,omitempty"`
-	ExitCode           *int         `json:"exit_code,omitempty"`
-	DurationMS         int          `json:"duration_ms,omitempty"`
-	Links              []SearchLink `json:"links,omitempty"`
-	Change             *FileChange  `json:"change,omitempty"`
+	ID                 string           `json:"id"`
+	Role               string           `json:"role"`
+	Kind               string           `json:"kind"`
+	Text               string           `json:"text"`
+	ToolName           string           `json:"tool_name"`
+	ToolUseID          string           `json:"tool_use_id,omitempty"`
+	ChangedPaths       []string         `json:"changed_paths,omitempty"`
+	IsError            bool             `json:"is_error"`
+	Completed          bool             `json:"completed,omitempty"`
+	Model              string           `json:"model,omitempty"`
+	InputFields        []string         `json:"input_fields,omitempty"`
+	ResultBytes        int              `json:"result_bytes,omitempty"`
+	ContextInputTokens int              `json:"context_input_tokens,omitempty"`
+	Edit               *EditPreview     `json:"edit,omitempty"`
+	Tasks              []Task           `json:"tasks,omitempty"`
+	Background         []BackgroundTask `json:"background,omitempty"`
+	Detail             string           `json:"detail,omitempty"`
+	Output             string           `json:"output,omitempty"`
+	ExitCode           *int             `json:"exit_code,omitempty"`
+	DurationMS         int              `json:"duration_ms,omitempty"`
+	Links              []SearchLink     `json:"links,omitempty"`
+	Change             *FileChange      `json:"change,omitempty"`
 	// At is when a text message was recorded, in UTC RFC 3339, or empty
 	// when the line has no valid time.
 	At string `json:"at,omitempty"`
@@ -110,6 +113,11 @@ type decoder struct {
 	toolStarts map[string]time.Time // by tool_use id
 	taskCalls  map[string]taskCall  // by tool_use id
 	tasks      []Task
+	// backgroundCalls are calls that may start or stop a background task,
+	// by tool_use id.
+	backgroundCalls map[string]backgroundCall
+	backgroundSeq   int
+	background      []BackgroundTask
 }
 
 // decode returns the messages one line adds or changes. A changed message
@@ -140,6 +148,9 @@ func (d *decoder) decodeEntry(e entry) []Message {
 	}
 	var s string
 	if json.Unmarshal(e.Message.Content, &s) == nil {
+		if e.Type == RoleUser && isTaskNotification(s) {
+			return d.taskNotification(s)
+		}
 		if e.Type != RoleUser || isCommand(s) {
 			return nil
 		}
@@ -178,10 +189,18 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 		}
 	}
 	at := lineTime(e)
-	tasksChanged := false
+	tasksChanged, backgroundChanged := false, false
+	// The line's toolUseResult belongs to a block only when it is the only one.
+	var single json.RawMessage
+	if len(blocks) == 1 {
+		single = e.ToolUseResult
+	}
 	for i, b := range blocks {
 		if d.trackTasks(e.Type, b, e.ToolUseResult) {
 			tasksChanged = true
+		}
+		if d.trackBackground(e.Type, b, single) {
+			backgroundChanged = true
 		}
 		m, ok := d.block(e.Type, messageID(e.UUID, i), b, contextTokens)
 		if !ok {
@@ -201,6 +220,9 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 	}
 	if tasksChanged {
 		out = append(out, d.tasksMessage())
+	}
+	if backgroundChanged {
+		out = append(out, d.backgroundMessage())
 	}
 	return out
 }

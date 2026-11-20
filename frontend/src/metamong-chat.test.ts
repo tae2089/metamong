@@ -667,6 +667,109 @@ describe("metamong-chat", () => {
     expect(panel()).toBeFalsy();
   });
 
+  describe("background tasks", () => {
+    const background = (items: { id: string; name: string }[]): ChatMessage => ({
+      id: "background",
+      role: "system",
+      kind: "background",
+      text: "",
+      tool_name: "",
+      is_error: false,
+      background: items,
+    });
+    const panel = (el: MetamongChat) =>
+      el.shadowRoot?.querySelector<HTMLDetailsElement>("form details.background");
+    const stop = (el: MetamongChat) =>
+      panel(el)?.querySelector<HTMLButtonElement>("li button") ?? null;
+
+    it("lists running tasks above the input and hides the list when none run", async () => {
+      const el = await mount();
+      emit([
+        text("u1", "user", "go"),
+        background([
+          { id: "b1", name: "npm test" },
+          { id: "a1", name: "Research MCP" },
+        ]),
+      ]);
+      await el.updateComplete;
+      expect(panel(el)?.querySelector("summary")?.textContent).toContain("백그라운드 작업 2개");
+      expect([...(panel(el)?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual([
+        expect.stringContaining("npm test"),
+        expect.stringContaining("Research MCP"),
+      ]);
+      expect(
+        el.shadowRoot?.querySelector("ol li[data-message]:last-of-type")?.textContent,
+      ).toContain("go");
+
+      emit([background([])]);
+      await el.updateComplete;
+      expect(panel(el)).toBeFalsy();
+    });
+
+    it("asks Claude to stop a task and marks the request", async () => {
+      const el = await mount();
+      emit([background([{ id: "b1", name: "npm test" }])]);
+      await el.updateComplete;
+      expect(stop(el)?.textContent?.trim()).toBe("중지");
+      stop(el)?.click();
+      await vi.waitFor(() =>
+        expect(fake.sent).toEqual([
+          { sessionId: session, text: "Stop the background task b1 with TaskStop." },
+        ]),
+      );
+      await el.updateComplete;
+      expect(stop(el)?.textContent?.trim()).toBe("중지 요청함");
+      expect(stop(el)?.disabled).toBe(true);
+    });
+
+    it("queues the stop request while Claude is responding", async () => {
+      const el = await mount("working");
+      emit([background([{ id: "b1", name: "npm test" }])]);
+      await el.updateComplete;
+      stop(el)?.click();
+      await el.updateComplete;
+      expect(fake.sent).toEqual([]);
+      expect(shadowText(el)).toContain("보낼 메시지 대기 목록");
+      expect(
+        el.shadowRoot?.querySelector<HTMLTextAreaElement>(".queued-drafts textarea")?.value,
+      ).toBe("Stop the background task b1 with TaskStop.");
+      expect(stop(el)?.disabled).toBe(true);
+    });
+
+    it("lets the stop be asked again after the queued request is deleted", async () => {
+      const el = await mount("working");
+      emit([background([{ id: "b1", name: "npm test" }])]);
+      await el.updateComplete;
+      stop(el)?.click();
+      await el.updateComplete;
+      expect(stop(el)?.disabled).toBe(true);
+      [...(el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".queued-drafts button") ?? [])]
+        .find((b) => b.textContent?.trim() === "삭제")
+        ?.click();
+      await el.updateComplete;
+      expect(stop(el)?.textContent?.trim()).toBe("중지");
+      expect(stop(el)?.disabled).toBe(false);
+    });
+
+    it("keeps background tasks out of the conversation", async () => {
+      const el = await mount();
+      emit([text("u1", "user", "go"), background([{ id: "b1", name: "npm test" }])]);
+      await el.updateComplete;
+      expect(el.shadowRoot?.querySelectorAll("ol li[data-message]").length).toBe(1);
+    });
+
+    it("lets the stop be asked again when sending fails", async () => {
+      fake.send = () => Promise.reject(new Error("Session gone"));
+      const el = await mount();
+      emit([background([{ id: "b1", name: "npm test" }])]);
+      await el.updateComplete;
+      stop(el)?.click();
+      await vi.waitFor(() => expect(shadowText(el)).toContain("Session gone"));
+      expect(stop(el)?.textContent?.trim()).toBe("중지");
+      expect(stop(el)?.disabled).toBe(false);
+    });
+  });
+
   it("shows how long Claude has been working and restarts for the next turn", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
