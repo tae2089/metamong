@@ -22,6 +22,9 @@ const (
 	KindThinking  = "thinking"
 	KindTasks     = "tasks"
 	KindLimit     = "limit"
+	// KindTitle carries Claude's AI title for the session. It is not shown
+	// in the conversation; SplitTitle takes it out.
+	KindTitle = "title"
 )
 
 // maxPendingTools bounds the tool start times kept while results are awaited.
@@ -79,6 +82,7 @@ type entry struct {
 	IsAPIError    bool            `json:"isApiErrorMessage"` //nolint:tagliatelle // Claude Code key
 	Error         string          `json:"error"`
 	Timestamp     string          `json:"timestamp"`
+	AITitle       string          `json:"aiTitle"` //nolint:tagliatelle // Claude Code key
 	Message       struct {
 		Content json.RawMessage `json:"content"`
 		Model   string          `json:"model"`
@@ -112,9 +116,19 @@ type decoder struct {
 // keeps its ID.
 func (d *decoder) decode(line []byte) []Message {
 	var e entry
-	if json.Unmarshal(line, &e) != nil || e.UUID == "" {
+	switch {
+	case json.Unmarshal(line, &e) != nil:
+		return nil
+	case e.Type == "ai-title":
+		return aiTitle(e)
+	case e.UUID == "":
 		return nil
 	}
+	return d.decodeEntry(e)
+}
+
+// decodeEntry decodes a conversation line that has a uuid.
+func (d *decoder) decodeEntry(e entry) []Message {
 	if e.Type == "system" && e.Subtype == "compact_boundary" {
 		return []Message{{ID: messageID(e.UUID, 0), Role: "system", Kind: KindCompact}}
 	}
@@ -425,4 +439,29 @@ func (c *collector) add(ms []Message) {
 		c.index[m.ID] = len(c.msgs)
 		c.msgs = append(c.msgs, m)
 	}
+}
+
+// aiTitle returns the title Claude Code wrote for the session. The line has
+// no uuid, so every title shares one ID.
+func aiTitle(e entry) []Message {
+	text := strings.TrimSpace(e.AITitle)
+	if text == "" {
+		return nil
+	}
+	return []Message{{ID: "ai-title", Role: "system", Kind: KindTitle, Text: text}}
+}
+
+// SplitTitle returns msgs without title messages, and the text of the last
+// title, or "" when there is none. It does not change msgs.
+func SplitTitle(msgs []Message) ([]Message, string) {
+	title := ""
+	rest := make([]Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Kind == KindTitle {
+			title = m.Text
+			continue
+		}
+		rest = append(rest, m)
+	}
+	return rest, title
 }

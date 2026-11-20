@@ -992,13 +992,11 @@ func (c *Controller) publish(t *tab) {
 	c.emit.Emit(EventSessionChanged, info)
 }
 
-// chat sends a transcript batch and updates the tab title from the first
-// user message (spec §4.7). It runs on the follower's goroutine.
+// chat sends a transcript batch and updates the tab title from Claude's AI
+// title, or else the first user message (spec §4.7). It runs on the
+// follower's goroutine.
 func (c *Controller) chat(t *tab, b transcript.Batch) {
-	msgs := b.Messages
-	if msgs == nil {
-		msgs = []transcript.Message{}
-	}
+	msgs, aiTitle := transcript.SplitTitle(b.Messages)
 
 	c.mu.Lock()
 	if t.closed {
@@ -1017,14 +1015,18 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 	if b.Replace {
 		t.title, t.titled = DefaultTitle, false
 	}
-	if !t.titled {
+	if aiTitle != "" {
+		t.title, t.titled = clipTitle(aiTitle), true
+	} else if !t.titled {
 		if title, ok := firstUserText(msgs); ok {
 			t.title, t.titled = title, true
 		}
 	}
 	changed := t.title != before
 	c.mu.Unlock()
-	c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
+	if b.Replace || len(msgs) > 0 {
+		c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
+	}
 	if changed {
 		c.saveLater(t)
 	}
@@ -1199,12 +1201,17 @@ func firstUserText(msgs []transcript.Message) (string, bool) {
 		if text == "" {
 			continue
 		}
-		if r := []rune(text); len(r) > TitleRunes {
-			text = string(r[:TitleRunes])
-		}
-		return text, true
+		return clipTitle(text), true
 	}
 	return "", false
+}
+
+// clipTitle keeps the first TitleRunes runes of a title.
+func clipTitle(text string) string {
+	if r := []rune(text); len(r) > TitleRunes {
+		return string(r[:TitleRunes])
+	}
+	return text
 }
 
 // resumeID returns the conversation to resume from the last transcript path:

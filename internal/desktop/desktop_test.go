@@ -1250,6 +1250,59 @@ func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
 	}
 }
 
+func TestSessions_Transcript_TitlesTheTabWithClaudesAITitle(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000001.jsonl")
+	aiTitle := map[string]any{"type": "ai-title", "aiTitle": "  Fix the login redirect  ", "sessionId": "c0ffee00"}
+	writeTranscript(t, path, userLine("u1", "please look at why login loops"), assistantLine("a1", "ok"), aiTitle)
+
+	e.postPromptHook(t, path)
+
+	chat := e.emit.waitFor(t, "chat:messages", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ev.name == desktop.EventChatMessages && ok && m.SessionID == id && len(m.Messages) > 0
+	}).data.(desktop.ChatMessages)
+	if got := messageIDs(chat.Messages); !slices.Equal(got, []string{"u1:0", "a1:0"}) {
+		t.Errorf("chat:messages IDs = %v, want only the conversation", got)
+	}
+	e.emit.sessionChanged(t, id, "with the AI title", func(i desktop.SessionInfo) bool {
+		return i.Title == "Fix the login redirect"
+	})
+}
+
+func TestSessions_Transcript_LaterAITitleReplacesTheMessageTitle(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000002.jsonl")
+	lines := []map[string]any{userLine("u1", "please look at why login loops")}
+	writeTranscript(t, path, lines...)
+	e.postPromptHook(t, path)
+	e.emit.sessionChanged(t, id, "with the message title", func(i desktop.SessionInfo) bool {
+		return i.Title == "please look at why login loops"
+	})
+
+	long := strings.Repeat("가", desktop.TitleRunes+5)
+	lines = append(lines, map[string]any{"type": "ai-title", "aiTitle": long, "sessionId": "c0ffee00"})
+	writeTranscript(t, path, lines...)
+	clipped := strings.Repeat("가", desktop.TitleRunes)
+	e.emit.sessionChanged(t, id, "with the clipped AI title", func(i desktop.SessionInfo) bool {
+		return i.Title == clipped
+	})
+
+	lines = append(lines, userLine("u2", "and the logout page"), assistantLine("a2", "done"))
+	writeTranscript(t, path, lines...)
+	e.emit.waitFor(t, "chat:messages with a2", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ok && m.SessionID == id && slices.Contains(messageIDs(m.Messages), "a2:0")
+	})
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].Title != clipped {
+		t.Errorf("title after more messages = %+v, want the AI title kept", list)
+	}
+}
+
 func messageIDs(msgs []transcript.Message) []string {
 	ids := make([]string, len(msgs))
 	for i, m := range msgs {

@@ -7,6 +7,7 @@ import (
 )
 
 // Snapshot decodes complete records in the final 2 MiB of an open transcript.
+// It leaves out Claude's AI title.
 func Snapshot(file *os.File) ([]Message, error) {
 	info, err := file.Stat()
 	if err != nil {
@@ -26,5 +27,6 @@ func Snapshot(file *os.File) ([]Message, error) {
 	r := reader{skipping: offset != 0}
 	var c collector
 	r.feed(data[:n], &c)
-	return c.msgs, nil
+	msgs, _ := SplitTitle(c.msgs)
+	return msgs, nil
 }
