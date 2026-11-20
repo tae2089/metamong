@@ -35,6 +35,7 @@
 ### 테스트
 
 - 외부 테스트 패키지(`package foo_test`)를 쓴다. 공개 API로만 검사한다.
+  - 예외: 공개 경로로는 재현이 어렵거나 느린 비공개 로직(예: hook 본문 파싱, PTY 붙여넣기 순서)은 내부 테스트 패키지(`package foo`)로 짧게 검사해도 된다. 그 경우에도 비공개 함수의 입력과 결과만 보고, 필드 · 호출 순서는 단언하지 않는다.
 - 테스트 이름: `Test<Type>_<Method>_<Behavior>`. 예: `TestStore_Upsert_SameIDUpdatesInPlace`.
 - 입력만 다른 경우는 테이블 테스트로 묶고 `t.Run(tt.name, ...)`을 쓴다.
 - 테스트 헬퍼는 첫 줄에 `t.Helper()`를 호출한다.

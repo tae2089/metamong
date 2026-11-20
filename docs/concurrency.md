@@ -48,6 +48,7 @@
 - Agent가 스스로 끝나면 `watch` 고루틴이 `Exited()`를 기다렸다가 `Session.Close`로 정리한다. `Controller.wg`는 `watch`, transcript `Follower.Run`, 진행 중인 세션 시작, 세션 하나 닫기(`SessionService.Close`)를 추적하고, `Controller.Close`가 기다린다. `wg.Add`는 `mu`를 잡고 `Controller`가 아직 닫히지 않았을 때만 부른다. 그래서 `Add`가 `Close`의 기다림과 겹치지 않는다.
 - `session:changed`는 `emitMu`로 줄 세운다. 상태를 읽고 보내는 사이에 다른 알림이 끼지 않아 마지막으로 보낸 값이 마지막 상태다. `closed`를 한 번 보낸 탭은 더 보내지 않는다. 락 순서는 `emitMu` 다음 `mu`다.
 - 터미널 크기 변경은 탭마다 `resizeMu`로 줄 세운다. 저장한 마지막 크기가 마지막으로 PTY에 적용된다. 락 순서는 `resizeMu` 다음 `mu`다.
+- 터미널 입력(붙여넣기 · 제출)은 탭마다 `inputMu`로 줄 세운다. 한 입력의 붙여넣기와 Enter 사이에 다른 입력이 끼지 않는다. 락 순서는 `inputMu` 다음 `mu`다.
 - 세션 파일 쓰기와 지우기(spec §4.8)는 `saveMu`로 줄 세운다. 잠근 채 파일 I/O를 한다. 락 순서는 `saveMu` 다음 `mu`다. 지우기는 탭의 `closed`를 켠 뒤에 하고, 쓰기는 `closed`인 탭을 건너뛴다. 그래서 지운 파일이 다시 생기지 않는다.
 - 세션을 만들 때만 바로 쓴다. 나머지 변경(sink, chat)은 `saveLater`로 `Controller.wg`가 추적하는 고루틴에 맡긴다. sink는 다른 락을 쥔 채 불리므로 디스크를 기다리지 않는다. 탭마다 쓰기 하나만 줄에 두고, 그 쓰기는 실행 시점의 상태를 읽어 그사이 변경을 함께 담는다.
 - `Controller.Close`는 실행 중인 세션을 시작 중인 세션보다 먼저, 모두 동시에 닫는다. 그다음 `Controller.wg`를 기다린다. 시작 중인 세션 때문에 제한 시간이 끝나도 실행 중인 세션은 이미 닫혔다. `Session.Close`는 두 번째 호출이 첫 호출을 자기 ctx와 상관없이 기다리므로, `Controller.Close`는 세션 닫기도 ctx 안에서만 기다린다. 앱 종료 시간이 세션 수에 비례하지 않는다.
