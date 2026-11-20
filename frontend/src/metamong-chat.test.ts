@@ -11,6 +11,8 @@ const fake = vi.hoisted(() => ({
   send: (() => Promise.resolve()) as (sessionId: string, text: string) => Promise<void>,
   list: (() => Promise.resolve([])) as (sessionId: string) => Promise<ChatMessage[]>,
   listed: [] as string[],
+  saved: [] as string[],
+  save: ((name: string) => Promise.resolve(`/att/${name}`)) as (name: string) => Promise<string>,
 }));
 
 vi.mock("./wails", () => ({
@@ -29,6 +31,10 @@ vi.mock("./wails", () => ({
   listMessages: (sessionId: string) => {
     fake.listed.push(sessionId);
     return fake.list(sessionId);
+  },
+  saveAttachment: (_sessionId: string, file: File) => {
+    fake.saved.push(file.name);
+    return fake.save(file.name);
   },
   sendMessage: (sessionId: string, text: string, receiptId = "") => {
     fake.latestReceipt = receiptId;
@@ -106,6 +112,8 @@ describe("metamong-chat", () => {
     fake.send = () => Promise.resolve();
     fake.list = () => Promise.resolve([]);
     fake.listed = [];
+    fake.saved = [];
+    fake.save = (name) => Promise.resolve(`/att/${name}`);
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -127,6 +135,270 @@ describe("metamong-chat", () => {
     emit([text("u9", "user", "new")], true);
 
     expect(await shown(el)).toEqual(["new"]);
+  });
+
+  describe("attachments", () => {
+    function paste(el: MetamongChat, data: { files?: File[]; text?: string }) {
+      const ev = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, "clipboardData", {
+        value: { files: data.files ?? [], getData: () => data.text ?? "" },
+      });
+      input(el).dispatchEvent(ev);
+      return ev;
+    }
+
+    function chips(el: MetamongChat) {
+      return [...(el.shadowRoot?.querySelectorAll("[data-attachment]") ?? [])].map(
+        (c) => c.textContent?.trim().replace(/\s+/g, " ") ?? "",
+      );
+    }
+
+    async function settle(el: MetamongChat) {
+      await new Promise((r) => setTimeout(r, 0));
+      await el.updateComplete;
+    }
+
+    it("sends a pasted image as its saved path after the message", async () => {
+      const el = await mount();
+      await type(el, "what is this?");
+
+      paste(el, { files: [new File(["png"], "shot.png", { type: "image/png" })] });
+      await settle(el);
+      expect(chips(el)[0]).toContain("shot.png");
+      pressEnter(el);
+      await settle(el);
+
+      expect(fake.sent.map((m) => m.text)).toEqual([
+        "what is this?\n\nAttached files:\n/att/shot.png",
+      ]);
+      expect(chips(el)).toEqual([]);
+    });
+
+    it("can send attachments without text", async () => {
+      const el = await mount();
+
+      paste(el, { files: [new File(["a"], "a.png", { type: "image/png" })] });
+      await settle(el);
+      pressEnter(el);
+      await settle(el);
+
+      expect(fake.sent.map((m) => m.text)).toEqual(["Attached files:\n/att/a.png"]);
+    });
+
+    it("collapses a long paste into a chip and appends it when sent", async () => {
+      const el = await mount();
+      const long = Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n");
+
+      const ev = paste(el, { text: long });
+      await settle(el);
+      expect(ev.defaultPrevented).toBe(true);
+      expect(input(el).value).toBe("");
+      expect(chips(el)[0]).toContain("50");
+      await type(el, "summarize");
+      pressEnter(el);
+      await settle(el);
+
+      expect(fake.sent.map((m) => m.text)).toEqual([`summarize\n\n${long}`]);
+    });
+
+    it("leaves a short paste to the input box", async () => {
+      const el = await mount();
+
+      const ev = paste(el, { text: "short" });
+
+      expect(ev.defaultPrevented).toBe(false);
+      expect(chips(el)).toEqual([]);
+    });
+
+    it("drops a removed chip from the message", async () => {
+      const el = await mount();
+      await type(el, "hi");
+      paste(el, { files: [new File(["a"], "a.png", { type: "image/png" })] });
+      await settle(el);
+
+      el.shadowRoot?.querySelector<HTMLButtonElement>("[data-attachment] button")?.click();
+      await el.updateComplete;
+      pressEnter(el);
+      await settle(el);
+
+      expect(fake.sent.map((m) => m.text)).toEqual(["hi"]);
+    });
+
+    it("shows why a file could not be attached", async () => {
+      const el = await mount();
+      fake.save = () => Promise.reject(new Error("files over 20 MiB cannot be attached"));
+
+      paste(el, { files: [new File(["a"], "big.png", { type: "image/png" })] });
+      await settle(el);
+
+      expect(chips(el)).toEqual([]);
+      expect(shadowText(el)).toContain("20 MiB");
+    });
+
+    it("attaches files chosen with the attach button", async () => {
+      const el = await mount();
+      const picker = el.shadowRoot?.querySelector<HTMLInputElement>("input[type=file]");
+      if (!picker) throw new Error("no file picker");
+      Object.defineProperty(picker, "files", { value: [new File(["d"], "doc.pdf")] });
+
+      picker.dispatchEvent(new Event("change"));
+      await settle(el);
+
+      expect(fake.saved).toEqual(["doc.pdf"]);
+      expect(chips(el)[0]).toContain("doc.pdf");
+    });
+
+    it("attaches files dropped on the composer", async () => {
+      const el = await mount();
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", {
+        value: { files: [new File(["d"], "dropped.txt")], types: ["Files"] },
+      });
+
+      input(el).dispatchEvent(drop);
+      await settle(el);
+
+      expect(drop.defaultPrevented).toBe(true);
+      expect(chips(el)[0]).toContain("dropped.txt");
+    });
+
+    it("says why a file cannot be attached after the session ended", async () => {
+      const el = await mount("exited");
+
+      paste(el, { files: [new File(["a"], "a.png", { type: "image/png" })] });
+      await settle(el);
+
+      expect(fake.saved).toEqual([]);
+      expect(shadowText(el)).toContain("a.png");
+    });
+
+    it("shows every file that could not be attached", async () => {
+      const el = await mount();
+      fake.save = (name) => Promise.reject(new Error(`cannot keep ${name}`));
+
+      paste(el, { files: [new File(["a"], "one.png"), new File(["b"], "two.png")] });
+      await settle(el);
+
+      expect(shadowText(el)).toContain("cannot keep one.png");
+      expect(shadowText(el)).toContain("cannot keep two.png");
+    });
+
+    it("waits for files still being saved before sending", async () => {
+      const el = await mount();
+      let finish: (path: string) => void = () => {};
+      fake.save = () => new Promise<string>((resolve) => (finish = resolve));
+      await type(el, "look");
+
+      paste(el, { files: [new File(["a"], "slow.png")] });
+      await settle(el);
+      pressEnter(el);
+      await settle(el);
+      expect(fake.sent).toEqual([]);
+      finish("/att/slow.png");
+      await settle(el);
+      pressEnter(el);
+      await settle(el);
+
+      expect(fake.sent.map((m) => m.text)).toEqual(["look\n\nAttached files:\n/att/slow.png"]);
+    });
+
+    it("keeps the chips when sending fails", async () => {
+      const el = await mount();
+      fake.send = () => Promise.reject(new Error("session not running"));
+      await type(el, "hi");
+      paste(el, { files: [new File(["a"], "a.png")] });
+      await settle(el);
+
+      pressEnter(el);
+      await settle(el);
+
+      expect(input(el).value).toBe("hi");
+      expect(chips(el)[0]).toContain("a.png");
+    });
+
+    it("can queue a message that has only attachments", async () => {
+      const el = await mount("working");
+      paste(el, { files: [new File(["a"], "a.png")] });
+      await settle(el);
+
+      const queue = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
+        (b) => b.textContent?.trim() === "대기 목록에 추가",
+      );
+
+      expect(queue?.disabled).toBe(false);
+    });
+  });
+
+  describe("recalling earlier messages", () => {
+    function press(el: MetamongChat, key: "ArrowUp" | "ArrowDown", init: KeyboardEventInit = {}) {
+      input(el).dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+      );
+      return el.updateComplete;
+    }
+
+    async function withHistory() {
+      const el = await mount();
+      emit([
+        text("u1", "user", "first"),
+        text("a1", "assistant", "reply"),
+        text("u2", "user", "second"),
+      ]);
+      await el.updateComplete;
+      return el;
+    }
+
+    it("steps back through sent messages with ArrowUp, newest first", async () => {
+      const el = await withHistory();
+
+      await press(el, "ArrowUp");
+      expect(input(el).value).toBe("second");
+      await press(el, "ArrowUp");
+      expect(input(el).value).toBe("first");
+      await press(el, "ArrowUp");
+      expect(input(el).value).toBe("first");
+    });
+
+    it.each(["metaKey", "ctrlKey"])("leaves ArrowUp with %s to the input box", async (key) => {
+      const el = await withHistory();
+
+      await press(el, "ArrowUp", { [key]: true });
+
+      expect(input(el).value).toBe("");
+    });
+
+    it("returns to the unsent draft after the newest message with ArrowDown", async () => {
+      const el = await withHistory();
+      await type(el, "draft");
+      input(el).setSelectionRange(0, 0);
+
+      await press(el, "ArrowUp");
+      await press(el, "ArrowDown");
+
+      expect(input(el).value).toBe("draft");
+    });
+
+    it("leaves ArrowUp to the caret when it is not on the first line", async () => {
+      const el = await withHistory();
+      await type(el, "line one\nline two");
+      input(el).setSelectionRange(12, 12);
+
+      await press(el, "ArrowUp");
+
+      expect(input(el).value).toBe("line one\nline two");
+    });
+
+    it("keeps an edited recalled message as the new draft", async () => {
+      const el = await withHistory();
+      await press(el, "ArrowUp");
+      await type(el, "second edited");
+      input(el).setSelectionRange(0, 0);
+
+      await press(el, "ArrowUp");
+      await press(el, "ArrowDown");
+
+      expect(input(el).value).toBe("second edited");
+    });
   });
 
   it("shows the current conversation when it mounts", async () => {

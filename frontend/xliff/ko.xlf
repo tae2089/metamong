@@ -1638,6 +1638,42 @@
   <source>Claude reports usage after its first API response, and only for accounts that support it.</source>
         <target>Claude는 첫 API 응답 이후, 지원되는 계정에서만 사용량을 보고합니다.</target>
 </trans-unit>
+<trans-unit id="sb17f5e6bf96e22f4">
+  <source><x id="0" equiv-text="${file.name}"/> is over 20 MiB and cannot be attached.</source>
+        <target><x id="0" equiv-text="${file.name}"/> 파일은 20MiB를 넘어 첨부할 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s41431c2bbdc5f824">
+  <source>Attach</source>
+        <target>첨부</target>
+</trans-unit>
+<trans-unit id="s592e7303020349a1">
+  <source>Attachments</source>
+        <target>첨부 파일</target>
+</trans-unit>
+<trans-unit id="se81db60d08ff8a33">
+  <source>Pasted text · <x id="0" equiv-text="${a.lines}"/> lines</source>
+        <target>붙여넣은 글 · <x id="0" equiv-text="${a.lines}"/>줄</target>
+</trans-unit>
+<trans-unit id="s0621fbc662f668f2">
+  <source>Remove attachment</source>
+        <target>첨부 빼기</target>
+</trans-unit>
+<trans-unit id="s2e7544550f05c9e3">
+  <source>This run cannot attach files.</source>
+        <target>이 실행에서는 파일을 첨부할 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s066253353db4c19a">
+  <source>Files over 20 MiB cannot be attached.</source>
+        <target>20MiB를 넘는 파일은 첨부할 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sb1caa287c11cf9da">
+  <source>A session keeps at most 100 attached files and 100 MiB. Start a new session to attach more.</source>
+        <target>한 세션에는 첨부 파일을 100개, 합계 100MiB까지 둘 수 있습니다. 더 첨부하려면 새 세션을 시작하세요.</target>
+</trans-unit>
+<trans-unit id="sd7fce753b68ea36e">
+  <source>The session has ended, so <x id="0" equiv-text="${names}"/> cannot be attached.</source>
+        <target>세션이 끝나 <x id="0" equiv-text="${names}"/> 파일을 첨부할 수 없습니다.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

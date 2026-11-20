@@ -332,6 +332,10 @@ export async function sendMessage(
   calls.lastReceiptId = receiptId;
 }
 
+export async function saveAttachment(sessionId: string, file: File): Promise<string> {
+  return `/tmp/metamong-attachments/${sessionId}/${file.name}`;
+}
+
 export async function interruptSession(sessionId: string): Promise<void> {
   calls.writes.push({ sessionId, data: "\x1b" });
 }

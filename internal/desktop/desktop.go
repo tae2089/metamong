@@ -226,6 +226,9 @@ type Config struct {
 	// is read and recorded (spec §4.2.3). Empty asks for no trust and lets
 	// Claude ask in its terminal.
 	ClaudeConfigFile string
+	// AttachmentsDir holds one attachment folder per session (spec §4.6).
+	// Empty turns attachments off.
+	AttachmentsDir string
 }
 
 // Saver writes and removes saved sessions. *sessionstore.Dir is one.
@@ -244,8 +247,10 @@ type Controller struct {
 	approvals *mcpapproval.Store
 	// trustFile is Claude's config file for folder trust, or empty.
 	trustFile string
-	term      *TerminalService
-	sessions  *SessionService
+	// attachments is Config.AttachmentsDir.
+	attachments string
+	term        *TerminalService
+	sessions    *SessionService
 
 	// wg tracks transcript followers, exit watchers, agent starts, and
 	// single-session closes. Add to it only with mu held and closed false,
@@ -349,7 +354,8 @@ type tab struct {
 func NewController(cfg Config) *Controller {
 	c := &Controller{
 		launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, saver: cfg.Saver,
-		approvals: cfg.MCPApprovals, trustFile: cfg.ClaudeConfigFile, tabs: map[string]*tab{},
+		approvals: cfg.MCPApprovals, trustFile: cfg.ClaudeConfigFile, attachments: cfg.AttachmentsDir,
+		tabs: map[string]*tab{},
 	}
 	c.term = &TerminalService{c: c}
 	c.sessions = &SessionService{c: c}
@@ -506,6 +512,11 @@ func (c *Controller) Close(ctx context.Context) error {
 	// the close goroutines may still append to it.
 	if err := waitGroup(ctx, &wg); err != nil {
 		return err
+	}
+	// Saved sessions keep their transcripts, but attachment files last only
+	// while the app runs (spec §4.6).
+	for _, t := range tabs {
+		c.removeAttachments(t.id)
 	}
 	return errors.Join(append(errs, waitGroup(ctx, &c.wg))...)
 }
@@ -684,6 +695,10 @@ func (c *Controller) start(t *tab, p startPlan) error {
 		// A server came after requireReady; Claude would ask in its terminal.
 		return ErrMCPApprovalRequired
 	}
+	addDir, err := c.attachmentDir(t.id)
+	if err != nil {
+		return err
+	}
 	s := sinks{c: c, t: t, gen: p.gen}
 	inputs := mcpserver.NewInputs(s)
 	sess, err := session.Start(session.Config{
@@ -704,6 +719,7 @@ func (c *Controller) start(t *tab, p startPlan) error {
 		EnabledMCPServers:  mcp.Enabled,
 		DisabledMCPServers: mcp.Disabled,
 		PermissionMode:     p.permissionMode,
+		AddDir:             addDir,
 		Cols:               p.cols,
 		Rows:               p.rows,
 	})
@@ -729,6 +745,9 @@ func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inp
 		t.resizeMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), abandonedCloseTimeout)
 		defer cancel()
+		// Close or the single-session close removed the folder before
+		// start made it again.
+		defer c.removeAttachments(t.id)
 		if err := sess.Close(ctx); err != nil {
 			return fmt.Errorf("%w: close agent session: %w", closedErr, err)
 		}
@@ -1057,9 +1076,10 @@ func (c *Controller) saveLater(t *tab) {
 	c.wg.Go(func() { c.save(t) })
 }
 
-// forget deletes the session file of t. Call it after t is marked closed, so
-// no later save writes the file again.
+// forget deletes the session file and the attachment folder of t. Call it
+// after t is marked closed, so no later save writes the file again.
 func (c *Controller) forget(t *tab) {
+	c.removeAttachments(t.id)
 	if c.saver == nil {
 		return
 	}

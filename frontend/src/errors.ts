@@ -78,6 +78,12 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   prompt_pending: () => msg("Still checking whether Claude received the previous message."),
   session_files_unavailable: () => msg("Could not read the session's files."),
   commands_unavailable: () => msg("Could not read the command list."),
+  attachments_unavailable: () => msg("This run cannot attach files."),
+  attachment_too_large: () => msg("Files over 20 MiB cannot be attached."),
+  attachment_limit: () =>
+    msg(
+      "A session keeps at most 100 attached files and 100 MiB. Start a new session to attach more.",
+    ),
   rewind_busy: () => msg("Conversation points open after the response ends."),
   fork_unavailable: () =>
     msg("There is no conversation record to fork. Try again after the response ends."),

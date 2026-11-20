@@ -18,6 +18,7 @@ import {
   onChatMessages,
   onPermissionsChanged,
   resolvePermission,
+  saveAttachment,
   sendMessage,
   type ChatBatch,
   type ChatMessage,
@@ -205,6 +206,16 @@ const slashCommands = [
 
 type AppCommand = (typeof slashCommands)[number];
 type QueuedDraft = { id: number; text: string; receiptId?: string };
+
+/** A file saved for the message, or a long paste kept out of the input box (spec §4.6). */
+type Attachment =
+  | { id: number; kind: "file"; name: string; path: string }
+  | { id: number; kind: "paste"; text: string; lines: number };
+
+/** Pastes longer than either limit become a chip instead of input text. */
+const longPasteChars = 2000;
+const longPasteLines = 40;
+const maxAttachmentBytes = 20 << 20;
 type Completion =
   | AppCommand
   | {
@@ -245,6 +256,8 @@ export class MetamongChat extends LitElement {
     canFork: { type: Boolean, attribute: "can-fork" },
     messages: { state: true },
     draft: { state: true },
+    attachments: { state: true },
+    savingAttachments: { state: true },
     sendError: { state: true },
     sending: { state: true },
     loadError: { state: true },
@@ -271,6 +284,9 @@ export class MetamongChat extends LitElement {
   declare canFork: boolean;
   declare messages: ChatMessage[];
   declare draft: string;
+  declare attachments: Attachment[];
+  /** How many attachFiles calls are still saving files. */
+  declare savingAttachments: number;
   declare sendError: string;
   declare sending: boolean;
   /** Why the current conversation could not be loaded; empty otherwise. */
@@ -678,6 +694,35 @@ export class MetamongChat extends LitElement {
       textarea:focus {
         outline: none;
       }
+      .attachments {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .attachments li {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 240px;
+        padding: 2px 4px 2px 8px;
+        font-size: 11px;
+        border: 1px solid var(--mm-border);
+        border-radius: 8px;
+        background: var(--mm-pane);
+      }
+      .attachments span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .attachments button {
+        padding: 0 4px;
+        border: 0;
+        background: transparent;
+      }
       .composer-actions {
         display: flex;
         align-items: center;
@@ -748,6 +793,8 @@ export class MetamongChat extends LitElement {
     this.status = "idle";
     this.messages = [];
     this.draft = "";
+    this.attachments = [];
+    this.savingAttachments = 0;
     this.sendError = "";
     this.sending = false;
     this.loadError = "";
@@ -1046,7 +1093,41 @@ export class MetamongChat extends LitElement {
     this.renderRoot.querySelector("textarea")?.focus();
   }
 
+  /** Position in the sent-message history while recalling, or -1 for the user's own draft. */
+  private recallIndex = -1;
+  private recallDraft = "";
+
+  /**
+   * Replaces the draft with an earlier (step 1) or later (step -1) sent message when the caret
+   * is on the first or last line. Returns whether it did.
+   */
+  private recallSent(step: 1 | -1, editor: HTMLTextAreaElement): boolean {
+    const caret = editor.selectionStart;
+    if (caret !== editor.selectionEnd) return false;
+    const atEdge =
+      step === 1
+        ? !this.draft.slice(0, caret).includes("\n")
+        : !this.draft.slice(caret).includes("\n");
+    if (!atEdge) return false;
+    const sent = this.messages
+      .filter(({ role, kind }) => role === "user" && kind === "text")
+      .map(({ text }) => text)
+      .reverse();
+    const next = this.recallIndex + step;
+    if (next < -1 || next >= sent.length) return false;
+    if (this.recallIndex === -1) this.recallDraft = this.draft;
+    this.recallIndex = next;
+    this.draft = next === -1 ? this.recallDraft : sent[next];
+    this.commandsDismissed = true;
+    void this.updateComplete.then(() => {
+      const end = step === 1 ? 0 : this.draft.length;
+      editor.setSelectionRange(end, end);
+    });
+    return true;
+  }
+
   private onInput(e: Event) {
+    this.recallIndex = -1;
     this.draft = (e.target as HTMLTextAreaElement).value;
     this.commandIndex = 0;
     this.commandsDismissed = false;
@@ -1262,6 +1343,17 @@ export class MetamongChat extends LitElement {
         }
       }
     }
+    if (
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey
+    ) {
+      if (this.recallSent(e.key === "ArrowUp" ? 1 : -1, e.target as HTMLTextAreaElement))
+        e.preventDefault();
+      return;
+    }
     // Enter during IME composition confirms the composed text (Korean input).
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
     e.preventDefault();
@@ -1276,7 +1368,97 @@ export class MetamongChat extends LitElement {
   private get canSend() {
     const command = this.selectedCommand;
     if (command) return !this.commandUnavailable(command);
-    return this.canSubmitText && this.draft.trim() !== "";
+    return (
+      this.canSubmitText &&
+      !this.savingAttachments &&
+      (this.draft.trim() !== "" || this.attachments.length > 0)
+    );
+  }
+
+  /**
+   * The draft followed by pasted text and a labelled list of attachment
+   * paths, as it is sent. The label keeps a message of only attachments
+   * from starting with "/", which Claude reads as a command.
+   */
+  private get composedDraft() {
+    const pastes = this.attachments.flatMap((a) => (a.kind === "paste" ? [a.text] : []));
+    const paths = this.attachments.flatMap((a) => (a.kind === "file" ? [a.path] : []));
+    const parts = [this.draft.trimEnd(), ...pastes];
+    if (paths.length) parts.push(["Attached files:", ...paths].join("\n"));
+    return parts.filter((part) => part !== "").join("\n\n");
+  }
+
+  private nextAttachment = 0;
+
+  private onPaste(e: ClipboardEvent) {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (files.length) {
+      e.preventDefault();
+      void this.attachFiles(files);
+      return;
+    }
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const lines = text.split("\n").length;
+    if (text.length <= longPasteChars && lines <= longPasteLines) return;
+    e.preventDefault();
+    this.attachments = [
+      ...this.attachments,
+      { id: ++this.nextAttachment, kind: "paste", text, lines },
+    ];
+  }
+
+  private onDragOver(e: DragEvent) {
+    if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+  }
+
+  private onDrop(e: DragEvent) {
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault();
+    void this.attachFiles(files);
+  }
+
+  private onPickFiles(e: Event) {
+    const picker = e.target as HTMLInputElement;
+    const files = [...(picker.files ?? [])];
+    picker.value = "";
+    void this.attachFiles(files);
+  }
+
+  private async attachFiles(files: File[]) {
+    if (!files.length) return;
+    if (this.status === "exited") {
+      const names = files.map((f) => f.name).join(", ");
+      this.sendError = msg(str`The session has ended, so ${names} cannot be attached.`);
+      return;
+    }
+    this.sendError = "";
+    const errors: string[] = [];
+    this.savingAttachments++;
+    try {
+      for (const file of files) {
+        if (file.size > maxAttachmentBytes) {
+          errors.push(msg(str`${file.name} is over 20 MiB and cannot be attached.`));
+          continue;
+        }
+        try {
+          const path = await saveAttachment(this.sessionId, file);
+          this.attachments = [
+            ...this.attachments,
+            { id: ++this.nextAttachment, kind: "file", name: file.name, path },
+          ];
+        } catch (err) {
+          errors.push(`${file.name}: ${errorText(err)}`);
+        }
+      }
+    } finally {
+      this.savingAttachments--;
+    }
+    if (errors.length) this.sendError = errors.join(" ");
+  }
+
+  private removeAttachment(id: number) {
+    this.attachments = this.attachments.filter((a) => a.id !== id);
   }
 
   private get canSubmitText() {
@@ -1300,9 +1482,11 @@ export class MetamongChat extends LitElement {
   }
 
   private queueDraft() {
-    if (this.status !== "working" || !isQueueableText(this.draft)) return;
-    this.queuedDrafts.push({ id: ++this.nextQueuedDraft, text: this.draft });
+    const text = this.composedDraft;
+    if (this.status !== "working" || this.savingAttachments || !isQueueableText(text)) return;
+    this.queuedDrafts.push({ id: ++this.nextQueuedDraft, text });
     this.draft = "";
+    this.attachments = [];
     this.commandsOpen = false;
     this.commandsDismissed = true;
     this.saveQueuedDrafts();
@@ -1450,7 +1634,7 @@ export class MetamongChat extends LitElement {
   }
 
   private async send() {
-    const text = this.draft;
+    const text = this.composedDraft;
     if (!this.canSend) return;
     const command = this.selectedCommand;
     if (command) {
@@ -1491,7 +1675,12 @@ export class MetamongChat extends LitElement {
     this.pendingMessages.push(pending);
     this.following = true;
     this.unseenMessages = 0;
-    if (!queuedReceipt) this.draft = "";
+    const kept = { draft: this.draft, attachments: this.attachments };
+    if (!queuedReceipt) {
+      this.draft = "";
+      this.attachments = [];
+      this.recallIndex = -1;
+    }
     try {
       await sendMessage(this.sessionId, text, pending.receiptId);
       const entry = this.pendingMessages.find(({ id }) => id === pending.id);
@@ -1510,8 +1699,10 @@ export class MetamongChat extends LitElement {
     } catch (err) {
       this.removePending(pending.id);
       if (!queuedReceipt) {
-        if (!this.draft) this.draft = text;
-        else this.failedDraft = text;
+        if (!this.draft && !this.attachments.length) {
+          this.draft = kept.draft;
+          this.attachments = kept.attachments;
+        } else this.failedDraft = text;
       }
       this.sendError = errorText(err);
       return false;
@@ -1794,7 +1985,8 @@ export class MetamongChat extends LitElement {
         }
         <slot name="composer-panel"></slot>
         ${this.completionError && !this.commandsDismissed ? html`<small role="status">${this.completionError}</small>` : null}
-        <div class="composer">
+        <div class="composer" @dragover=${this.onDragOver} @drop=${this.onDrop}>
+          ${this.renderAttachments()}
           <textarea
             aria-label=${msg("Message")}
             aria-controls=${matches.length ? "slash-commands" : ""}
@@ -1803,6 +1995,7 @@ export class MetamongChat extends LitElement {
             .value=${this.draft}
             @input=${this.onInput}
             @keydown=${this.onKeydown}
+            @paste=${this.onPaste}
           ></textarea>
           <div class="composer-actions">
             <button
@@ -1819,12 +2012,22 @@ export class MetamongChat extends LitElement {
             >
               ${msg("Choose file")}
             </button>
+            <button
+              type="button"
+              ?disabled=${this.status === "exited"}
+              @click=${() => this.renderRoot.querySelector<HTMLInputElement>("input[type=file]")?.click()}
+            >
+              ${msg("Attach")}
+            </button>
+            <input type="file" multiple hidden @change=${this.onPickFiles} />
             <div class="composer-send">
               ${
                 this.status === "working"
                   ? html`<button
                       type="button"
-                      ?disabled=${!isQueueableText(this.draft)}
+                      ?disabled=${
+                        this.savingAttachments > 0 || !isQueueableText(this.composedDraft)
+                      }
                       @click=${this.queueDraft}
                     >
                       ${msg("Add to queue")}
@@ -1853,6 +2056,25 @@ export class MetamongChat extends LitElement {
         }
       </form>
     `;
+  }
+
+  private renderAttachments() {
+    if (!this.attachments.length) return null;
+    return html`<ul class="attachments" aria-label=${msg("Attachments")}>
+      ${this.attachments.map(
+        (a) =>
+          html`<li data-attachment>
+            <span>${a.kind === "file" ? a.name : msg(str`Pasted text · ${a.lines} lines`)}</span>
+            <button
+              type="button"
+              aria-label=${msg("Remove attachment")}
+              @click=${() => this.removeAttachment(a.id)}
+            >
+              ×
+            </button>
+          </li>`,
+      )}
+    </ul>`;
   }
 
   private renderQuestion(request: PermissionRequest) {

@@ -274,6 +274,19 @@ export async function searchSessionFiles(sessionId: string, query: string) {
   return (await SessionService.SearchFiles(sessionId, query)) ?? [];
 }
 
+/**
+ * Stores a file in the session's attachment folder and returns the absolute
+ * path to append to the message (spec §4.6).
+ */
+export async function saveAttachment(sessionId: string, file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return SessionService.SaveAttachment(sessionId, file.name, btoa(binary));
+}
+
 export async function sendMessage(
   sessionId: string,
   text: string,

@@ -96,6 +96,7 @@ func runApp() error {
 		Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved,
 		MCPApprovals:     openMCPApprovals(liveDir),
 		ClaudeConfigFile: claudeTrustFile(liveDir),
+		AttachmentsDir:   filepath.Join(os.TempDir(), "metamong-attachments"),
 	})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)

@@ -190,6 +190,16 @@ export function ResolvePermission(sessionID: string, requestID: string, decision
 }
 
 /**
+ * SaveAttachment stores data as a new file in the session's attachment
+ * folder and returns its absolute path, which the chat appends to the
+ * message so Claude can read it (spec §4.6). Only safe characters of the
+ * last element of name are kept, and no existing file is overwritten.
+ */
+export function SaveAttachment(sessionID: string, name: string, data: string | null): $CancellablePromise<string> {
+    return $Call.ByID(2438988336, sessionID, name, data);
+}
+
+/**
  * SearchFiles returns relative names suitable for a Claude file mention.
  */
 export function SearchFiles(sessionID: string, query: string): $CancellablePromise<string[] | null> {
