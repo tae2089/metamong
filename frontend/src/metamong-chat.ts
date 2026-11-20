@@ -1642,6 +1642,13 @@ export class MetamongChat extends LitElement {
     );
   }
 
+  // Steering sends a queued message while Claude responds. Claude Code's own
+  // queue is assumed to hand it to the running turn after the current tool
+  // (spec §4.6, not verified live).
+  private canSteerQueued(text: string) {
+    return this.canSubmitText && this.status === "working" && isQueueableText(text);
+  }
+
   private queueDraft() {
     const text = this.composedDraft;
     if (this.status !== "working" || this.savingAttachments || !isQueueableText(text)) return;
@@ -1774,6 +1781,17 @@ export class MetamongChat extends LitElement {
               >
                 ${msg("Send now")}
               </button>
+              ${
+                this.status === "working"
+                  ? html`<button
+                      type="button"
+                      ?disabled=${!!draft.receiptId || !this.canSteerQueued(draft.text)}
+                      @click=${() => this.steerQueued(draft)}
+                    >
+                      ${msg("Steer into response")}
+                    </button>`
+                  : null
+              }
               <button
                 type="button"
                 ?disabled=${!!draft.receiptId || !!this.draft || !draft.text.trim()}
@@ -1831,13 +1849,19 @@ export class MetamongChat extends LitElement {
     if (index >= 0) this.removeQueuedDraft(index);
   }
 
-  private async sendQueued(queued: QueuedDraft) {
-    if (queued.receiptId || !this.canSendQueued(queued.text)) return;
+  private steerQueued(queued: QueuedDraft) {
+    return this.sendQueued(queued, true);
+  }
+
+  private async sendQueued(queued: QueuedDraft, steer = false) {
+    if (queued.receiptId) return;
+    if (!(steer ? this.canSteerQueued(queued.text) : this.canSendQueued(queued.text))) return;
     queued.receiptId = crypto.randomUUID();
-    this.awaitingQueuedCompletion = queued.receiptId;
+    // A steered message joins the running turn, so there is no own response end to wait for.
+    if (!steer) this.awaitingQueuedCompletion = queued.receiptId;
     this.saveQueuedDrafts();
     if (!(await this.submitText(queued.text, queued.receiptId))) {
-      this.awaitingQueuedCompletion = "";
+      if (this.awaitingQueuedCompletion === queued.receiptId) this.awaitingQueuedCompletion = "";
       queued.receiptId = undefined;
       this.saveQueuedDrafts();
     }

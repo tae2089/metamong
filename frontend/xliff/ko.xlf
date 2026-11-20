@@ -1798,6 +1798,10 @@
   <source>Usage limit</source>
         <target>사용량 한도</target>
 </trans-unit>
+<trans-unit id="sccba7fecb2ecb133">
+  <source>Steer into response</source>
+        <target>응답에 끼워 넣기</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

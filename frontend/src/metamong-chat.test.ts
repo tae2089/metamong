@@ -960,6 +960,99 @@ describe("metamong-chat", () => {
     expect(button("지금 보내기")?.disabled).toBe(false);
   });
 
+  describe("steering a queued message", () => {
+    const button = (el: MetamongChat, label: string) =>
+      Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent?.trim() === label,
+      );
+
+    it("sends a queued message into the running response and keeps the draft", async () => {
+      const el = await mount("working");
+      await type(el, "also check the logs");
+      button(el, "대기 목록에 추가")?.click();
+      await type(el, "keep editing");
+
+      button(el, "응답에 끼워 넣기")?.click();
+
+      await vi.waitFor(() =>
+        expect(fake.sent).toEqual([{ sessionId: session, text: "also check the logs" }]),
+      );
+      expect(input(el).value).toBe("keep editing");
+      el.receivedPromptId = fake.latestReceipt;
+      await vi.waitFor(() => expect(shadowText(el)).not.toContain("보낼 메시지 대기 목록"));
+    });
+
+    it("does not wait for the response to end before the next send", async () => {
+      const el = await mount("working");
+      await type(el, "first");
+      button(el, "대기 목록에 추가")?.click();
+      await type(el, "second");
+      button(el, "대기 목록에 추가")?.click();
+      button(el, "응답에 끼워 넣기")?.click();
+      await vi.waitFor(() => expect(fake.sent).toHaveLength(1));
+      el.receivedPromptId = fake.latestReceipt;
+      await vi.waitFor(() => expect(shadowText(el)).toContain("보낼 메시지 대기 목록 · 1건"));
+
+      el.status = "done";
+      await el.updateComplete;
+
+      expect(button(el, "지금 보내기")?.disabled).toBe(false);
+    });
+
+    it("offers steering only while Claude is responding", async () => {
+      const el = await mount("working");
+      await type(el, "later");
+      button(el, "대기 목록에 추가")?.click();
+      await el.updateComplete;
+      expect(button(el, "응답에 끼워 넣기")?.disabled).toBe(false);
+
+      el.status = "blocked";
+      await el.updateComplete;
+      expect(button(el, "응답에 끼워 넣기")).toBeUndefined();
+      el.status = "done";
+      await el.updateComplete;
+      expect(button(el, "응답에 끼워 넣기")).toBeUndefined();
+      el.status = "idle";
+      await el.updateComplete;
+      expect(button(el, "응답에 끼워 넣기")).toBeUndefined();
+    });
+
+    it("does not steer another item before Claude confirms the previous one", async () => {
+      const el = await mount("working");
+      await type(el, "first");
+      button(el, "대기 목록에 추가")?.click();
+      await type(el, "second");
+      button(el, "대기 목록에 추가")?.click();
+      button(el, "응답에 끼워 넣기")?.click();
+      await vi.waitFor(() => expect(fake.sent).toHaveLength(1));
+      await el.updateComplete;
+
+      const steers = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).filter(
+        (item) => item.textContent?.trim() === "응답에 끼워 넣기",
+      );
+      expect(steers.map((b) => b.disabled)).toEqual([true, true]);
+    });
+
+    it("keeps the item to retry when steering fails", async () => {
+      let failed = 0;
+      fake.send = () => {
+        failed++;
+        return Promise.reject(new Error("session not running"));
+      };
+      const el = await mount("working");
+      await type(el, "retry me");
+      button(el, "대기 목록에 추가")?.click();
+      await el.updateComplete;
+
+      button(el, "응답에 끼워 넣기")?.click();
+
+      await vi.waitFor(() => expect(failed).toBe(1));
+      await settle(el);
+      expect(button(el, "응답에 끼워 넣기")?.disabled).toBe(false);
+      expect(shadowText(el)).toContain("보낼 메시지 대기 목록 · 1건");
+    });
+  });
+
   it("allows manual recovery when an acknowledged queue item has no completion event", async () => {
     localStorage.setItem(
       `metamong.chat.queue.${session}`,
