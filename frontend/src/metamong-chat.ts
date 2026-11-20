@@ -530,12 +530,18 @@ export class MetamongChat extends LitElement {
         gap: 14px;
         align-content: start;
       }
+      /* The list and the composer share one centered column. */
+      ol,
+      form {
+        grid-template-columns: minmax(0, var(--chat-width, 72ch));
+        justify-content: center;
+      }
       li {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         padding: 8px 12px;
         border-radius: var(--mm-radius);
-        max-width: min(100%, var(--chat-width, 72ch));
+        max-width: 100%;
         box-sizing: border-box;
         line-height: 1.6;
       }
@@ -661,7 +667,7 @@ export class MetamongChat extends LitElement {
       li.user {
         justify-self: end;
         background: var(--mm-accent-soft);
-        max-width: 85%;
+        max-width: 80%;
       }
       li.assistant {
         justify-self: start;
@@ -2067,6 +2073,11 @@ export class MetamongChat extends LitElement {
       latest?.kind === "tool" && !latest.completed
         ? msg(str`${toolLabel(latest.tool_name)} running`)
         : msg("Claude is working");
+    // The width is in ch, so both parts of the column also need the same text size.
+    const column = styleMap({
+      fontSize: fontSizes[this.display.fontSize],
+      "--chat-width": chatWidths[this.display.width],
+    });
     return html`
       <!-- One element in the first grid row so the list stays in the 1fr row. -->
       <div>
@@ -2158,13 +2169,7 @@ export class MetamongChat extends LitElement {
               ></metamong-find-bar>`
             : null
         }
-        <ol
-          style=${styleMap({
-            fontSize: fontSizes[this.display.fontSize],
-            "--chat-width": chatWidths[this.display.width],
-          })}
-          @scroll=${this.onTranscriptScroll}
-        >
+        <ol style=${column} @scroll=${this.onTranscriptScroll}>
           ${repeat(
             groupActivity(conversation),
             (group) => group[0].id,
@@ -2244,7 +2249,7 @@ export class MetamongChat extends LitElement {
           )}
         </ol>
       </div>
-      <form @submit=${this.onSubmit}>
+      <form style=${column} @submit=${this.onSubmit}>
         ${this.renderInterrupted()} ${this.renderTasks()} ${this.renderBackground()}
         <div class="history-controls">
           ${

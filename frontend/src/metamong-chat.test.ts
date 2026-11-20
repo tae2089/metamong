@@ -1095,6 +1095,9 @@ describe("metamong-chat", () => {
       for (const el of [first, second]) {
         expect(list(el)?.style.fontSize).toBe("15px");
         expect(list(el)?.style.getPropertyValue("--chat-width")).toBe("100%");
+        const form = el.shadowRoot?.querySelector("form");
+        expect(form?.style.fontSize).toBe("15px");
+        expect(form?.style.getPropertyValue("--chat-width")).toBe("100%");
       }
       document.body.replaceChildren();
       const later = await mount();
