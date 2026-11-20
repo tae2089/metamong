@@ -274,6 +274,10 @@ export async function pendingMCPServers(): Promise<string[]> {
 export async function decideMCPServer(name: string): Promise<void> {
   throw new Error(`unknown mcp server: "${name}"`, { cause: { code: "unknown_mcp_server" } });
 }
+/** The E2E run is not asked for folder trust (spec §4.2.3). */
+export async function trustWorkFolder(): Promise<void> {
+  throw new Error("folder trust unavailable", { cause: { code: "folder_trust_unavailable" } });
+}
 
 export function onLoginChanged(cb: (c: LoginChange) => void): () => void {
   loginListeners.add(cb);

@@ -42,10 +42,13 @@ func (c *Controller) requireMCPDecisions() error {
 	return nil
 }
 
-// requireReady checks what a start needs before it runs Claude: a login and
-// a decision for every .mcp.json server.
+// requireReady checks what a start needs before it runs Claude: a login, the
+// folder trust, and a decision for every .mcp.json server.
 func (c *Controller) requireReady() error {
 	if err := c.requireLogin(); err != nil {
+		return err
+	}
+	if err := c.requireTrust(); err != nil {
 		return err
 	}
 	return c.requireMCPDecisions()

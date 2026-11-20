@@ -2,9 +2,16 @@ import { msg, str } from "@lit/localize";
 import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
-import { errorText, isAppClosing, isLoginRequired, isMCPApprovalRequired } from "./errors";
+import {
+  errorText,
+  isAppClosing,
+  isFolderTrustRequired,
+  isLoginRequired,
+  isMCPApprovalRequired,
+} from "./errors";
 import "./metamong-api-settings";
 import "./metamong-login";
+import "./metamong-folder-trust";
 import "./metamong-mcp-approval";
 import "./metamong-notices";
 import "./metamong-session";
@@ -118,6 +125,7 @@ export class MetamongApp extends LitElement {
     notices: { state: true },
     loginNeeded: { state: true },
     loginAsked: { state: true },
+    trustAsked: { state: true },
     mcpAsked: { state: true },
   };
 
@@ -137,6 +145,8 @@ export class MetamongApp extends LitElement {
   declare loginNeeded: boolean;
   /** True after a session start needed a login; the login card shows over open sessions. */
   declare loginAsked: boolean;
+  /** Set while the folder trust card is open (spec §4.2.3). */
+  declare trustAsked: boolean;
   /** Set while the MCP approval card is open (spec §4.2.2). */
   declare mcpAsked: boolean;
   private unsubscribe?: () => void;
@@ -331,6 +341,7 @@ export class MetamongApp extends LitElement {
     this.notices = readNotices();
     this.loginNeeded = false;
     this.loginAsked = false;
+    this.trustAsked = false;
     this.mcpAsked = false;
   }
 
@@ -497,6 +508,10 @@ export class MetamongApp extends LitElement {
         this.askLogin();
         return;
       }
+      if (isFolderTrustRequired(err)) {
+        this.trustAsked = true;
+        return;
+      }
       if (isMCPApprovalRequired(err)) {
         this.mcpAsked = true;
         return;
@@ -512,6 +527,10 @@ export class MetamongApp extends LitElement {
       if (isAppClosing(err)) return;
       if (isLoginRequired(err)) {
         this.askLogin();
+        return;
+      }
+      if (isFolderTrustRequired(err)) {
+        this.trustAsked = true;
         return;
       }
       if (isMCPApprovalRequired(err)) {
@@ -582,6 +601,10 @@ export class MetamongApp extends LitElement {
       if (isAppClosing(err)) return;
       if (isLoginRequired(err)) {
         this.askLogin();
+        return;
+      }
+      if (isFolderTrustRequired(err)) {
+        this.trustAsked = true;
         return;
       }
       if (isMCPApprovalRequired(err)) {
@@ -840,9 +863,33 @@ export class MetamongApp extends LitElement {
     </div>`;
   }
 
-  /** The login card, or the MCP approval card when no login card shows (spec §4.2.2). */
+  /**
+   * The first setup card a start needs: login, then folder trust (spec
+   * §4.2.3), then MCP approval (spec §4.2.2).
+   */
   private renderSetupCard() {
-    return this.renderLogin() ?? this.renderMCPApproval();
+    return this.renderLogin() ?? this.renderFolderTrust() ?? this.renderMCPApproval();
+  }
+
+  /** The folder trust card over the main area after a start needed trust (spec §4.2.3). */
+  private renderFolderTrust() {
+    if (!this.trustAsked) return null;
+    return html`<div class="login-over">
+      <button
+        type="button"
+        class="icon login-close"
+        aria-label=${msg("Close folder trust")}
+        title=${msg("Close folder trust")}
+        @click=${this.closeFolderTrust}
+      >
+        ${closeIcon(14)}
+      </button>
+      <metamong-folder-trust @folder-trust-done=${this.closeFolderTrust}></metamong-folder-trust>
+    </div>`;
+  }
+
+  private closeFolderTrust() {
+    this.trustAsked = false;
   }
 
   /** The MCP approval card over the main area after a start needed a decision (spec §4.2.2). */

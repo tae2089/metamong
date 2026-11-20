@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
+	"github.com/doodlincorp/metamong/internal/claudetrust"
 	"github.com/doodlincorp/metamong/internal/desktop"
 	"github.com/doodlincorp/metamong/internal/mcpapproval"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
@@ -1713,6 +1714,9 @@ func TestMarshalError_KeepsTheCodeOfEverySentinel(t *testing.T) {
 		{desktop.ErrLoginNotRunning, "login_not_running"},
 		{desktop.ErrMCPApprovalRequired, "mcp_approval_required"},
 		{desktop.ErrUnknownMCPServer, "unknown_mcp_server"},
+		{desktop.ErrFolderTrustRequired, "folder_trust_required"},
+		{desktop.ErrFolderTrustUnavailable, "folder_trust_unavailable"},
+		{claudetrust.ErrInvalidConfig, "claude_config_invalid"},
 		{mcpapproval.ErrInvalidConfig, "mcp_config_invalid"},
 		{mcpapproval.ErrInvalidApprovals, "mcp_approvals_invalid"},
 		{session.ErrInvalidLoginCode, "invalid_login_code"},

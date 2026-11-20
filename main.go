@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
+	"github.com/doodlincorp/metamong/internal/claudetrust"
 	"github.com/doodlincorp/metamong/internal/desktop"
 	"github.com/doodlincorp/metamong/internal/mcpapproval"
 	"github.com/doodlincorp/metamong/internal/session"
@@ -93,7 +94,8 @@ func runApp() error {
 	}
 	ctrl = desktop.NewController(desktop.Config{
 		Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved,
-		MCPApprovals: openMCPApprovals(liveDir),
+		MCPApprovals:     openMCPApprovals(liveDir),
+		ClaudeConfigFile: claudeTrustFile(liveDir),
 	})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)
@@ -207,4 +209,19 @@ func openMCPApprovals(liveDir string) *mcpapproval.Store {
 		return nil
 	}
 	return mcpapproval.Open(filepath.Join(configDir, "metamong", "mcp-approvals.json"))
+}
+
+// claudeTrustFile returns Claude's config file, where the app reads and
+// records the work folder trust (spec §4.2.3). Empty, for a live check or
+// when the file is unknown, leaves the trust to Claude's terminal.
+func claudeTrustFile(liveDir string) string {
+	if liveDir != "" {
+		return ""
+	}
+	file, err := claudetrust.ConfigFile()
+	if err != nil {
+		slog.Warn("Claude folder trust unavailable", "err", err)
+		return ""
+	}
+	return file
 }

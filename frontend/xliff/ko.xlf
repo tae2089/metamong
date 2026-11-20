@@ -1634,6 +1634,34 @@
   <source>The saved MCP server decisions cannot be read.</source>
   <target>저장된 MCP 서버 결정을 읽을 수 없습니다. 파일을 지우거나 고친 뒤 다시 시도하세요.</target>
 </trans-unit>
+<trans-unit id="sc42ab59b257345d3">
+  <source>Trust the work folder first.</source>
+  <target>먼저 작업 폴더를 신뢰하세요.</target>
+</trans-unit>
+<trans-unit id="s4f4ea82e78ecdca1">
+  <source>This run does not record folder trust.</source>
+  <target>이 실행에서는 폴더 신뢰를 기록하지 않습니다.</target>
+</trans-unit>
+<trans-unit id="sb71af19c343b365f">
+  <source>Claude's config file cannot be read.</source>
+  <target>Claude 설정 파일을 읽을 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s409803df90056d9f">
+  <source>Close folder trust</source>
+  <target>폴더 신뢰 닫기</target>
+</trans-unit>
+<trans-unit id="s2400c852884f1f39">
+  <source>Trust the work folder</source>
+  <target>작업 폴더 신뢰</target>
+</trans-unit>
+<trans-unit id="s4bf99b0d994f2fb5">
+  <source>Trust</source>
+  <target>신뢰</target>
+</trans-unit>
+<trans-unit id="s26bb3162b9e92b22">
+  <source>Claude can read and edit files and run commands in this folder.</source>
+  <target>Claude가 이 폴더의 파일을 읽고 고치며 명령을 실행할 수 있습니다.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

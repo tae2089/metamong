@@ -33,6 +33,14 @@ export function isMCPApprovalRequired(err: unknown): boolean {
   return causeOf(err)?.code === "mcp_approval_required";
 }
 
+/**
+ * Reports whether a rejected binding call failed because Claude Code does not
+ * trust the work folder yet (spec §4.2.3). Callers show the folder trust card.
+ */
+export function isFolderTrustRequired(err: unknown): boolean {
+  return causeOf(err)?.code === "folder_trust_required";
+}
+
 /** The text for a failure the UI cannot explain better. */
 export function genericErrorText(): string {
   return msg("Could not complete the action.");
@@ -56,6 +64,9 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   unknown_mcp_server: () => msg("The work folder's .mcp.json has no such MCP server."),
   mcp_config_invalid: () => msg("The work folder's .mcp.json is not valid."),
   mcp_approvals_invalid: () => msg("The saved MCP server decisions cannot be read."),
+  folder_trust_required: () => msg("Trust the work folder first."),
+  folder_trust_unavailable: () => msg("This run does not record folder trust."),
+  claude_config_invalid: () => msg("Claude's config file cannot be read."),
   mcp_name_taken: () =>
     msg("Claude already has an MCP server named metamong. Rename or remove it."),
   unsafe_workdir: () => msg("The work folder is not safe to give to the agent."),

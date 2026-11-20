@@ -49,6 +49,7 @@ vi.mock("./metamong-session", () => ({}));
 // The login card has its own tests; here it is an empty element.
 vi.mock("./metamong-login", () => ({}));
 vi.mock("./metamong-mcp-approval", () => ({}));
+vi.mock("./metamong-folder-trust", () => ({}));
 
 import "./metamong-app";
 import type { MetamongApp } from "./metamong-app";
@@ -379,6 +380,76 @@ describe("metamong-app", () => {
     await el.updateComplete;
 
     expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).toBeNull();
+  });
+
+  it("shows the folder trust card instead of a dialog when the work folder is not trusted", async () => {
+    fake.create = () =>
+      Promise.reject(new Error("trust the folder", { cause: { code: "folder_trust_required" } }));
+    const el = await mount();
+
+    button(el.shadowRoot, "새 세션").click();
+
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-folder-trust")).not.toBeNull(),
+    );
+    expect(fake.errors).toEqual([]);
+  });
+
+  it("shows the folder trust card when a reopen needs trust", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () =>
+      Promise.reject(new Error("trust the folder", { cause: { code: "folder_trust_required" } }));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-folder-trust")).not.toBeNull(),
+    );
+    expect(fake.errors).toEqual([]);
+  });
+
+  it("closes the folder trust card when the user closes it or trusts the folder", async () => {
+    fake.create = () =>
+      Promise.reject(new Error("trust the folder", { cause: { code: "folder_trust_required" } }));
+    const el = await mount();
+    button(el.shadowRoot, "새 세션").click();
+    const card = await vi.waitFor(() => {
+      const c = el.shadowRoot?.querySelector("metamong-folder-trust");
+      if (!c) throw new Error("no folder trust card");
+      return c;
+    });
+
+    card.dispatchEvent(new CustomEvent("folder-trust-done"));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-folder-trust")).toBeNull();
+
+    button(el.shadowRoot, "새 세션").click();
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-folder-trust")).not.toBeNull(),
+    );
+    button(el.shadowRoot, "폴더 신뢰 닫기").click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-folder-trust")).toBeNull();
+  });
+
+  it("shows only the folder trust card when trust and an MCP decision are both needed", async () => {
+    fake.list = () => Promise.resolve([info("a")]);
+    const codes = ["folder_trust_required", "mcp_approval_required"];
+    fake.create = () =>
+      Promise.reject(new Error("start refused", { cause: { code: codes.shift() } }));
+    const el = await mount();
+
+    button(el.shadowRoot, "새 세션").click();
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector("metamong-folder-trust")).not.toBeNull(),
+    );
+    button(el.shadowRoot, "새 세션").click();
+    await vi.waitFor(() => expect(codes).toEqual([]));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-folder-trust")).not.toBeNull();
     expect(el.shadowRoot?.querySelector("metamong-mcp-approval")).toBeNull();
   });
 

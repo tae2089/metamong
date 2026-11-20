@@ -223,6 +223,11 @@ export async function decideMCPServer(name: string, enabled: boolean): Promise<v
   await SessionService.DecideMCPServer(name, enabled);
 }
 
+/** Records that Claude trusts the work folder (spec §4.2.3). */
+export async function trustWorkFolder(): Promise<void> {
+  await SessionService.TrustWorkFolder();
+}
+
 /** Opens a login page from login:changed, which Go limits to Anthropic hosts. */
 export async function openURL(url: string): Promise<void> {
   await Browser.OpenURL(url);

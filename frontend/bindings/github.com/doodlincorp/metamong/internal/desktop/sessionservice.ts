@@ -248,6 +248,14 @@ export function SubmitLoginCode(code: string): $CancellablePromise<void> {
 }
 
 /**
+ * TrustWorkFolder records in Claude's config that the working directory is
+ * trusted, for the sessions that start from now on.
+ */
+export function TrustWorkFolder(): $CancellablePromise<void> {
+    return $Call.ByID(1049455611);
+}
+
+/**
  * UndoCanvasDelete restores the most recent canvas deletion in the session.
  */
 export function UndoCanvasDelete(sessionID: string): $CancellablePromise<surface$0.Surface[] | null> {

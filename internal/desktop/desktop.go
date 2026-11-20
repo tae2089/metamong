@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
+	"github.com/doodlincorp/metamong/internal/claudetrust"
 	"github.com/doodlincorp/metamong/internal/mcpapproval"
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
@@ -221,6 +222,10 @@ type Config struct {
 	// MCPApprovals keeps the user's .mcp.json server decisions (spec
 	// §4.2.2). Nil asks for none and lets Claude ask in its terminal.
 	MCPApprovals *mcpapproval.Store
+	// ClaudeConfigFile is Claude Code's user config file, where folder trust
+	// is read and recorded (spec §4.2.3). Empty asks for no trust and lets
+	// Claude ask in its terminal.
+	ClaudeConfigFile string
 }
 
 // Saver writes and removes saved sessions. *sessionstore.Dir is one.
@@ -237,6 +242,8 @@ type Controller struct {
 	saver    Saver
 	// approvals is the .mcp.json decision store, or nil.
 	approvals *mcpapproval.Store
+	// trustFile is Claude's config file for folder trust, or empty.
+	trustFile string
 	term      *TerminalService
 	sessions  *SessionService
 
@@ -342,7 +349,7 @@ type tab struct {
 func NewController(cfg Config) *Controller {
 	c := &Controller{
 		launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, saver: cfg.Saver,
-		approvals: cfg.MCPApprovals, tabs: map[string]*tab{},
+		approvals: cfg.MCPApprovals, trustFile: cfg.ClaudeConfigFile, tabs: map[string]*tab{},
 	}
 	c.term = &TerminalService{c: c}
 	c.sessions = &SessionService{c: c}
@@ -1572,6 +1579,9 @@ var errorCodes = []struct {
 	{ErrLoginNotRunning, "login_not_running"},
 	{ErrMCPApprovalRequired, "mcp_approval_required"},
 	{ErrUnknownMCPServer, "unknown_mcp_server"},
+	{ErrFolderTrustRequired, "folder_trust_required"},
+	{ErrFolderTrustUnavailable, "folder_trust_unavailable"},
+	{claudetrust.ErrInvalidConfig, "claude_config_invalid"},
 	{mcpapproval.ErrInvalidConfig, "mcp_config_invalid"},
 	{mcpapproval.ErrInvalidApprovals, "mcp_approvals_invalid"},
 	{session.ErrInvalidLoginCode, "invalid_login_code"},
