@@ -1202,10 +1202,6 @@
   <source>Could not switch the session's permission view. Try again.</source>
   <target>세션의 권한 보기를 바꾸지 못했습니다. 다시 시도하세요.</target>
 </trans-unit>
-<trans-unit id="sa56ac13d534b48e3">
-  <source>Could not switch the setup view. Try again.</source>
-  <target>초기 설정 화면을 전환하지 못했습니다. 다시 시도하세요.</target>
-</trans-unit>
 <trans-unit id="sd955ee5ff1d1f131">
   <source> · 1M context</source>
   <target> · 1M 컨텍스트</target>
@@ -1237,14 +1233,6 @@
 <trans-unit id="sd2bccadffb70195f">
   <source>Wide view</source>
   <target>넓게 보기</target>
-</trans-unit>
-<trans-unit id="sf29026b211ddea1a">
-  <source>Close setup</source>
-  <target>초기 설정 닫기</target>
-</trans-unit>
-<trans-unit id="s10c72492fedbc474">
-  <source>Sign-in and setup</source>
-  <target>로그인·초기 설정</target>
 </trans-unit>
 <trans-unit id="sb6d2e82066dd1d34">
   <source>Reopen session</source>

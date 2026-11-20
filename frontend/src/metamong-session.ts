@@ -1,10 +1,10 @@
-import { LitElement, css, html, type PropertyValues } from "lit";
+import { LitElement, css, html, type PropertyValues, type SVGTemplateResult } from "lit";
 import "./metamong-canvas";
 import type { WaitingForm } from "./metamong-canvas";
 import "./metamong-chat";
 import "./metamong-terminal";
 import type { CanvasAgentRequest } from "./metamong-surface-card";
-import { reopenIcon } from "./icons";
+import { reopenIcon, terminalIcon } from "./icons";
 import { controls } from "./styles";
 import {
   changeModel,
@@ -102,7 +102,6 @@ export class MetamongSession extends LitElement {
     panelWidth: { type: Number },
     view: { state: true },
     waitingForms: { state: true },
-    setupOpen: { state: true },
     chatFocus: { state: true },
     modelPickerOpen: { state: true },
     modelQuery: { state: true },
@@ -123,9 +122,9 @@ export class MetamongSession extends LitElement {
   declare panelWidth: number;
   declare view: View;
   declare waitingForms: WaitingForm[];
-  declare setupOpen: boolean;
-  private setupCommand = "";
-  private setupCommandPrepared = false;
+  /** The command or step the terminal view asks the user to finish in Claude's prompt. */
+  private terminalCommand = "";
+  private terminalCommandPrepared = false;
   declare chatFocus: boolean;
   declare modelPickerOpen: boolean;
   declare modelQuery: string;
@@ -199,6 +198,9 @@ export class MetamongSession extends LitElement {
         align-self: stretch;
       }
       [role="group"] button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         border-radius: 0;
         padding: 0 12px;
         color: var(--mm-muted);
@@ -317,14 +319,6 @@ export class MetamongSession extends LitElement {
         flex: 1;
         min-height: 0;
       }
-      .views.setup-open {
-        display: grid;
-        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-      }
-      .views.setup-open metamong-terminal {
-        min-height: 0;
-        border-bottom: 1px solid var(--mm-border);
-      }
       .body.chat-focus aside {
         width: 100%;
         box-sizing: border-box;
@@ -347,7 +341,6 @@ export class MetamongSession extends LitElement {
     this.panelWidth = 0;
     this.view = "terminal";
     this.waitingForms = [];
-    this.setupOpen = false;
     this.chatFocus = false;
     this.modelPickerOpen = false;
     this.modelQuery = "";
@@ -364,7 +357,7 @@ export class MetamongSession extends LitElement {
     const before = changed.get("info");
     if (changed.has("info") && !before && this.info.chat_permissions) this.view = "chat";
     if (before?.status === "exited" && this.info.status !== "exited" && !this.changingModel) {
-      this.setupOpen = false;
+      this.terminalCommand = "";
       this.view = "terminal";
     }
     const receipt = this.canvasReceipt;
@@ -438,8 +431,7 @@ export class MetamongSession extends LitElement {
 
   /** Opens the search of the view the user sees: the terminal or the chat (spec §4.6). */
   openSearch() {
-    if (this.view === "terminal" || this.setupOpen)
-      this.renderRoot.querySelector("metamong-terminal")?.openSearch();
+    if (this.view === "terminal") this.renderRoot.querySelector("metamong-terminal")?.openSearch();
     else this.renderRoot.querySelector("metamong-chat")?.openSearch();
   }
 
@@ -450,26 +442,10 @@ export class MetamongSession extends LitElement {
     this.viewError = "";
     try {
       if (status !== "exited") await setChatPermissions(session_id, view === "chat");
-      this.setupOpen = false;
+      this.terminalCommand = "";
       this.view = view;
     } catch {
       this.viewError = msg("Could not switch the session's permission view. Try again.");
-    } finally {
-      this.switchingView = false;
-      this.requestUpdate();
-    }
-  }
-
-  private async toggleSetup() {
-    if (this.switchingView || this.info.status === "exited") return;
-    this.switchingView = true;
-    this.viewError = "";
-    try {
-      await setChatPermissions(this.info.session_id, this.setupOpen);
-      this.setupOpen = !this.setupOpen;
-      if (!this.setupOpen) this.setupCommand = "";
-    } catch {
-      this.viewError = msg("Could not switch the setup view. Try again.");
     } finally {
       this.switchingView = false;
       this.requestUpdate();
@@ -514,23 +490,26 @@ export class MetamongSession extends LitElement {
     this.renderRoot.querySelector("metamong-chat")?.focusComposer();
   }
 
-  private async openSetupCommand(
+  /** Shows the terminal and pastes a Claude command for the user to run (spec §4.6). */
+  private async openTerminalCommand(
     command: "/model" | "/mcp" | "/rewind" | "/context" | "/usage" | "/fast",
   ) {
     if (this.info.status === "exited") return;
-    this.setupCommand = command;
-    this.setupCommandPrepared = false;
-    if (!this.setupOpen) await this.toggleSetup();
+    await this.selectView("terminal");
+    if (this.view !== "terminal") return;
+    this.terminalCommand = command;
+    this.terminalCommandPrepared = false;
+    this.requestUpdate();
     await this.updateComplete;
-    // Opening the terminal can resize Claude and redraw its input box.
+    // Showing the terminal can resize Claude and redraw its input box.
     await new Promise<void>((resolve) => setTimeout(resolve, 160));
     const terminal = this.renderRoot.querySelector("metamong-terminal");
-    if (!this.setupOpen || this.setupCommand !== command || !terminal?.claimClaudePrompt()) return;
+    if (this.terminalCommand !== command || !terminal?.claimClaudePrompt()) return;
     try {
       await writeTerminal(this.info.session_id, `\x1b[200~${command}\x1b[201~`);
-      if (this.setupOpen && this.setupCommand === command) this.setupCommandPrepared = true;
+      if (this.terminalCommand === command) this.terminalCommandPrepared = true;
     } catch {
-      // The setup panel still gives the user the exact command to enter.
+      // The status line still gives the user the exact command to enter.
     }
     this.requestUpdate();
   }
@@ -566,9 +545,8 @@ export class MetamongSession extends LitElement {
   private async openPermissionModes() {
     if (this.info.status === "exited" || this.switchingView) return;
     this.modelPickerOpen = false;
-    this.setupCommand = "";
-    if (!this.setupOpen) await this.toggleSetup();
-    if (this.setupOpen) this.setupCommand = "permissions";
+    await this.selectView("terminal");
+    if (this.view === "terminal") this.terminalCommand = "permissions";
     this.requestUpdate();
   }
 
@@ -668,7 +646,7 @@ export class MetamongSession extends LitElement {
           <div class="panel-head">
             <div role="group" aria-label=${msg("View")}>
               ${this.renderViewButton("chat", msg("Chat"))}
-              ${this.renderViewButton("terminal", msg("Terminal"))}
+              ${this.renderViewButton("terminal", msg("Terminal"), terminalIcon(14))}
             </div>
             <span class="spacer"></span>
             ${
@@ -680,17 +658,6 @@ export class MetamongSession extends LitElement {
                     @click=${() => (this.chatFocus = !this.chatFocus)}
                   >
                     ${focused ? msg("Show canvas too") : msg("Wide view")}
-                  </button>`
-                : null
-            }
-            ${
-              this.view === "chat" && this.info.status !== "exited"
-                ? html`<button
-                    type="button"
-                    aria-expanded=${this.setupOpen ? "true" : "false"}
-                    @click=${this.toggleSetup}
-                  >
-                    ${this.setupOpen ? msg("Close setup") : msg("Sign-in and setup")}
                   </button>`
                 : null
             }
@@ -710,10 +677,10 @@ export class MetamongSession extends LitElement {
           </div>
           ${this.viewError ? html`<p role="alert">${this.viewError}</p>` : null}
           ${
-            this.setupOpen && this.setupCommand
+            this.view === "terminal" && this.terminalCommand
               ? html`<p role="status">
                   ${
-                    this.setupCommand === "permissions"
+                    this.terminalCommand === "permissions"
                       ? withPart(
                           msg(
                             "In Claude's main prompt, press {keys} to choose a permission mode. The chat shows the mode after Claude records it in its next event.",
@@ -722,21 +689,21 @@ export class MetamongSession extends LitElement {
                           html`<kbd>Shift</kbd> + <kbd>Tab</kbd>`,
                         )
                       : withPart(
-                          this.setupCommandPrepared
+                          this.terminalCommandPrepared
                             ? msg("{command} is in the Claude prompt. Press Enter to run it.")
                             : msg("Run {command} in the Claude prompt."),
                           "{command}",
-                          html`<code>${this.setupCommand}</code>`,
+                          html`<code>${this.terminalCommand}</code>`,
                         )
                   }
                 </p>`
               : null
           }
-          <div class=${this.setupOpen ? "views setup-open" : "views"}>
+          <div class="views">
             <metamong-terminal
               .sessionId=${id}
-              .active=${this.active && this.panelOpen && (this.view === "terminal" || this.setupOpen)}
-              ?hidden=${this.view !== "terminal" && !this.setupOpen}
+              .active=${this.active && this.panelOpen && this.view === "terminal"}
+              ?hidden=${this.view !== "terminal"}
             ></metamong-terminal>
             <metamong-chat
               .sessionId=${id}
@@ -744,12 +711,11 @@ export class MetamongSession extends LitElement {
               .receivedPromptId=${this.info.received_prompt_id ?? ""}
               .completedPromptId=${this.info.completed_prompt_id ?? ""}
               .completedPromptFailed=${this.info.completed_prompt_failed ?? false}
-              .subagentPolling=${this.active && this.panelOpen && this.view === "chat" && !this.setupOpen}
+              .subagentPolling=${this.active && this.panelOpen && this.view === "chat"}
               .status=${this.info.status}
               .waitingForms=${this.waitingForms}
               ?can-fork=${this.info.can_fork}
               ?hidden=${this.view !== "chat"}
-              ?inert=${this.setupOpen}
               @show-form=${(event: CustomEvent<string>) =>
                 this.renderRoot.querySelector("metamong-canvas")?.revealWaitingForm(event.detail)}
               @show-terminal=${() => this.selectView("terminal")}
@@ -757,11 +723,11 @@ export class MetamongSession extends LitElement {
               @open-mcp=${this.openMCPPanel}
               @open-permission-modes=${this.openPermissionModes}
               @plan=${this.openPermissionPicker}
-              @open-rewind=${() => this.openSetupCommand("/rewind")}
+              @open-rewind=${() => this.openTerminalCommand("/rewind")}
               @compact=${() => this.runClaudeCommand("/compact")}
               @clear=${this.clearConversation}
-              @open-context=${() => this.openSetupCommand("/context")}
-              @open-usage=${() => this.openSetupCommand("/usage")}
+              @open-context=${() => this.openTerminalCommand("/context")}
+              @open-usage=${() => this.openTerminalCommand("/usage")}
               @open-fast=${this.openModelPicker}
               @toggle-canvas=${() => {
                 if (!this.waitingForms.length) this.chatFocus = !this.chatFocus;
@@ -814,7 +780,7 @@ export class MetamongSession extends LitElement {
                               </li>`,
                           )}
                       </ul>
-                      <button type="button" @click=${() => this.openSetupCommand("/mcp")}>
+                      <button type="button" @click=${() => this.openTerminalCommand("/mcp")}>
                         ${msg("Manage MCP in Claude")}
                       </button>
                     </section>`
@@ -940,7 +906,7 @@ export class MetamongSession extends LitElement {
                             ?disabled=${this.changingModel || !this.canChangeModel}
                             @click=${() => {
                               this.modelPickerOpen = false;
-                              void this.openSetupCommand("/fast");
+                              void this.openTerminalCommand("/fast");
                             }}
                           >
                             ${msg("Check fast mode in Claude")}
@@ -966,7 +932,7 @@ export class MetamongSession extends LitElement {
                                 type="button"
                                 @click=${() => {
                                   this.modelPickerOpen = false;
-                                  void this.openSetupCommand("/model");
+                                  void this.openTerminalCommand("/model");
                                 }}
                               >
                                 ${msg("Choose model in Claude")}
@@ -1026,13 +992,13 @@ export class MetamongSession extends LitElement {
     edge.addEventListener("pointercancel", end);
   }
 
-  private renderViewButton(view: View, label: string) {
+  private renderViewButton(view: View, label: string, icon?: SVGTemplateResult) {
     return html`<button
       type="button"
       aria-pressed=${this.view === view ? "true" : "false"}
       @click=${() => this.selectView(view)}
     >
-      ${label}
+      ${icon}${label}
     </button>`;
   }
 }

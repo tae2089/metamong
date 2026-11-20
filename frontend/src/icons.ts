@@ -84,3 +84,19 @@ export function chevronIcon(size: number, down: boolean) {
     <path d=${down ? "M3.5 6 8 10.5 12.5 6" : "M3.5 10 8 5.5 12.5 10"} />
   </svg>`;
 }
+
+/** A terminal window with a prompt, for "show the terminal". */
+export function terminalIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    aria-hidden="true"
+  >
+    <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" />
+    <path d="M4.5 6.5 6.5 8 4.5 9.5M8 10h3" />
+  </svg>`;
+}

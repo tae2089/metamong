@@ -387,6 +387,11 @@ test("opens the same Claude terminal for rewind without submitting the command",
   await editor.press("Enter");
   await expect(page.locator("metamong-terminal")).toBeVisible();
   await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/rewind");
+  await expect(page.getByRole("button", { name: "터미널", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("metamong-chat")).toBeHidden();
   const writes = await page.evaluate(() => window.__metamong.calls.writes);
   expect(writes.every(({ data }) => !data.includes("\r"))).toBe(true);
 });
@@ -593,7 +598,7 @@ test("does not write MCP to a confirmed empty terminal prompt", async ({ page })
   expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
 });
 
-test("answers Claude's question and opens startup setup alongside the conversation", async ({
+test("answers Claude's question and switches to the terminal view without a setup panel", async ({
   page,
 }) => {
   await openApp(page);
@@ -629,13 +634,11 @@ test("answers Claude's question and opens startup setup alongside the conversati
   await expect(page.locator("metamong-canvas")).toBeHidden();
   await page.getByRole("button", { name: "캔버스 함께 보기" }).click();
   await expect(page.locator("metamong-canvas")).toBeVisible();
-  await page.getByRole("button", { name: "로그인·초기 설정" }).click();
+  await expect(page.getByRole("button", { name: "로그인·초기 설정" })).toHaveCount(0);
+  await page.getByRole("button", { name: "터미널", exact: true }).click();
   await expect(page.locator("metamong-terminal")).toBeVisible();
-  await expect(page.getByRole("button", { name: "대화", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await page.getByRole("button", { name: "초기 설정 닫기" }).click();
+  await expect(page.locator("metamong-chat")).toBeHidden();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
   await expect(page.locator("metamong-terminal")).toBeHidden();
 });
 

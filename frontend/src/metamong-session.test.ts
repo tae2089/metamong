@@ -315,4 +315,56 @@ describe("metamong-session", () => {
     expect(view(el)).toBe("대화");
     expect(fake.writes).toEqual([]);
   });
+
+  it("offers no setup panel beside the conversation", async () => {
+    const el = await mountChat();
+
+    expect(text(el)).not.toContain("로그인·초기 설정");
+  });
+
+  it("switches to the terminal view and pastes /rewind without running it", async () => {
+    const el = await mountChat();
+
+    chatEvent(el, "open-rewind");
+
+    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
+    await vi.waitFor(() => expect(fake.writes).toEqual(["\x1b[200~/rewind\x1b[201~"]));
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector('[role="status"] code')?.textContent).toBe("/rewind"),
+    );
+  });
+
+  it("drops the terminal command hint after going back to the conversation", async () => {
+    const el = await mountChat();
+    chatEvent(el, "open-rewind");
+    await vi.waitFor(() =>
+      expect(el.shadowRoot?.querySelector('[role="status"] code')?.textContent).toBe("/rewind"),
+    );
+
+    button(el, "대화").click();
+
+    await vi.waitFor(() => expect(view(el)).toBe("대화"));
+    expect(el.shadowRoot?.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it("does not paste the command when the user goes back to the conversation first", async () => {
+    const el = await mountChat();
+    chatEvent(el, "open-rewind");
+    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
+
+    button(el, "대화").click();
+    await vi.waitFor(() => expect(view(el)).toBe("대화"));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("switches to the terminal view to choose a permission mode", async () => {
+    const el = await mountChat();
+
+    chatEvent(el, "open-permission-modes");
+
+    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
+    expect(el.shadowRoot?.querySelector('[role="status"] kbd')?.textContent).toBe("Shift");
+  });
 });
