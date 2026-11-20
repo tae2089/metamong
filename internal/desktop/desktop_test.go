@@ -1693,6 +1693,36 @@ func TestMarshalError_GivesUserErrorsACode(t *testing.T) {
 	}
 }
 
+// The frontend picks its text by these codes (frontend/src/errors.ts), so
+// every sentinel a binding can return keeps its code even when wrapped.
+func TestMarshalError_KeepsTheCodeOfEverySentinel(t *testing.T) {
+	tests := []struct {
+		err  error
+		code string
+	}{
+		{desktop.ErrClosed, "closed"},
+		{desktop.ErrUnknownSession, "unknown_session"},
+		{desktop.ErrNotRunning, "not_running"},
+		{desktop.ErrNotExited, "not_exited"},
+		{desktop.ErrTooManySessions, "too_many_sessions"},
+		{desktop.ErrInvalidSize, "invalid_size"},
+		{desktop.ErrInvalidText, "invalid_text"},
+		{desktop.ErrRestore, "restore_failed"},
+		{session.ErrAgentNotFound, "agent_not_found"},
+		{session.ErrMCPServerNameTaken, "mcp_name_taken"},
+		{workdir.ErrUnsafe, "unsafe_workdir"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			err := fmt.Errorf("session s1: %w", tt.err)
+			want := fmt.Sprintf(`{"code":%q}`, tt.code)
+			if got := string(desktop.MarshalError(err)); got != want {
+				t.Errorf("MarshalError(%v) = %s, want %s", err, got, want)
+			}
+		})
+	}
+}
+
 func TestMarshalError_LeavesUncodedErrorsToDefault(t *testing.T) {
 	err := errors.New("internal failure")
 	if got := desktop.MarshalError(err); got != nil {
