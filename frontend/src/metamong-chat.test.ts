@@ -960,6 +960,80 @@ describe("metamong-chat", () => {
     expect(button("지금 보내기")?.disabled).toBe(false);
   });
 
+  describe("display settings", () => {
+    const setting = (el: MetamongChat, label: string) =>
+      el.shadowRoot?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+    const list = (el: MetamongChat) => el.shadowRoot?.querySelector<HTMLElement>("ol");
+    const choose = (el: MetamongChat, label: string, value: string) => {
+      const select = setting(el, label);
+      if (!select) throw new Error(`no ${label} setting`);
+      select.value = value;
+      select.dispatchEvent(new Event("change"));
+    };
+
+    it("starts at the normal size and width", async () => {
+      const el = await mount();
+
+      expect(setting(el, "글자 크기")?.value).toBe("normal");
+      expect(setting(el, "대화 폭")?.value).toBe("normal");
+      expect(list(el)?.style.fontSize).toBe("13px");
+      expect(list(el)?.style.getPropertyValue("--chat-width")).toBe("72ch");
+    });
+
+    it("applies a choice to every open chat and keeps it for the next one", async () => {
+      const first = await mount();
+      const second = await mount();
+
+      choose(first, "글자 크기", "large");
+      choose(first, "대화 폭", "wide");
+      await first.updateComplete;
+      await second.updateComplete;
+
+      for (const el of [first, second]) {
+        expect(list(el)?.style.fontSize).toBe("15px");
+        expect(list(el)?.style.getPropertyValue("--chat-width")).toBe("100%");
+      }
+      document.body.replaceChildren();
+      const later = await mount();
+      expect(setting(later, "글자 크기")?.value).toBe("large");
+      expect(list(later)?.style.getPropertyValue("--chat-width")).toBe("100%");
+    });
+
+    it("falls back to the defaults for a stored value it does not know", async () => {
+      localStorage.setItem(
+        "metamong.chat-display",
+        JSON.stringify({ fontSize: "huge", width: "narrow" }),
+      );
+      const el = await mount();
+
+      expect(list(el)?.style.fontSize).toBe("13px");
+      expect(list(el)?.style.getPropertyValue("--chat-width")).toBe("60ch");
+    });
+
+    it("falls back to the defaults for a stored value it cannot read", async () => {
+      localStorage.setItem("metamong.chat-display", "{");
+      const el = await mount();
+
+      expect(list(el)?.style.fontSize).toBe("13px");
+      expect(list(el)?.style.getPropertyValue("--chat-width")).toBe("72ch");
+    });
+
+    it("still applies a choice when saving it fails", async () => {
+      const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("quota");
+      });
+      try {
+        const el = await mount();
+        choose(el, "글자 크기", "small");
+        await el.updateComplete;
+
+        expect(list(el)?.style.fontSize).toBe("12px");
+      } finally {
+        setItem.mockRestore();
+      }
+    });
+  });
+
   describe("jump to my message", () => {
     const jump = (el: MetamongChat) =>
       el.shadowRoot?.querySelector<HTMLSelectElement>('select[aria-label="내 메시지로 이동"]');

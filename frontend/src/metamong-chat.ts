@@ -3,9 +3,20 @@ import { onFirstLine, onLastLine } from "./caret-line";
 import { diffLines } from "diff";
 import { repeat } from "lit/directives/repeat.js";
 import { keyed } from "lit/directives/keyed.js";
+import { styleMap } from "lit/directives/style-map.js";
 import { highlightCode } from "./chat-code";
 import { checkIcon, copyIcon, newTabIcon, rewindIcon } from "./icons";
 import { controls } from "./styles";
+import {
+  changeDisplay,
+  chatWidths,
+  defaultDisplay,
+  displayChangeEvent,
+  fontSizes,
+  loadDisplay,
+  parseDisplay,
+  type ChatDisplay,
+} from "./chat-display";
 import type { WaitingForm } from "./metamong-canvas";
 import {
   answerQuestion,
@@ -278,6 +289,7 @@ export class MetamongChat extends LitElement {
     interrupting: { state: true },
     copiedAnswer: { state: true },
     openPanel: { state: true },
+    display: { state: true },
   };
 
   /** The session this view belongs to. Set before connecting. */
@@ -337,6 +349,8 @@ export class MetamongChat extends LitElement {
   private queuedDrafts: QueuedDraft[] = [];
   private nextQueuedDraft = 0;
   private awaitingQueuedCompletion = "";
+  /** Text size and chat width, shared by every open chat. */
+  declare display: ChatDisplay;
   private following = true;
   private unseenMessages = 0;
   private searchOpen = false;
@@ -503,7 +517,7 @@ export class MetamongChat extends LitElement {
         overflow-wrap: anywhere;
         padding: 8px 12px;
         border-radius: var(--mm-radius);
-        max-width: min(100%, 72ch);
+        max-width: min(100%, var(--chat-width, 72ch));
         box-sizing: border-box;
         line-height: 1.6;
       }
@@ -919,6 +933,7 @@ export class MetamongChat extends LitElement {
 
   constructor() {
     super();
+    this.display = defaultDisplay;
     this.sessionId = "";
     this.receivedPromptId = "";
     this.completedPromptId = "";
@@ -946,6 +961,8 @@ export class MetamongChat extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener(displayChangeEvent, this.onDisplayChange);
+    this.display = loadDisplay();
     if (!this.hasUpdated && this.sessionId) {
       try {
         this.draft = localStorage.getItem(this.draftKey) ?? "";
@@ -1010,6 +1027,7 @@ export class MetamongChat extends LitElement {
   }
 
   override disconnectedCallback() {
+    window.removeEventListener(displayChangeEvent, this.onDisplayChange);
     clearInterval(this.workingTick);
     this.workingTick = undefined;
     this.stopSubagentRefresh();
@@ -1987,7 +2005,7 @@ export class MetamongChat extends LitElement {
               </div>`
             : null
         }
-        ${this.renderJumpList(conversation)}
+        ${this.renderViewControls(conversation)}
         ${
           contextTokens
             ? html`<div class="history-controls">
@@ -2060,7 +2078,13 @@ export class MetamongChat extends LitElement {
               ></metamong-find-bar>`
             : null
         }
-        <ol @scroll=${this.onTranscriptScroll}>
+        <ol
+          style=${styleMap({
+            fontSize: fontSizes[this.display.fontSize],
+            "--chat-width": chatWidths[this.display.width],
+          })}
+          @scroll=${this.onTranscriptScroll}
+        >
           ${repeat(
             groupActivity(conversation),
             (group) => group[0].id,
@@ -2715,20 +2739,47 @@ export class MetamongChat extends LitElement {
     return true;
   }
 
-  /** A list of my messages that moves the view to one (spec §4.6). */
-  private renderJumpList(conversation: ChatMessage[]) {
+  /** The jump list (with two or more messages of mine) and the display settings. */
+  private renderViewControls(conversation: ChatMessage[]) {
     const mine = conversation.filter(({ role, kind }) => role === "user" && kind === "text");
-    if (mine.length < 2) return null;
+    const { fontSize, width } = this.display;
     return html`<div class="history-controls">
-      <select aria-label=${msg("Jump to my message")} @change=${this.jumpToMessage}>
-        <option value="" selected>${msg("Jump to my message")}</option>
-        ${mine.map(
-          (m, i) =>
-            html`<option value=${m.id}>${`${String(i + 1)}. ${jumpPreview(m.text)}`}</option>`,
-        )}
+      ${
+        mine.length < 2
+          ? null
+          : html`<select aria-label=${msg("Jump to my message")} @change=${this.jumpToMessage}>
+              <option value="" selected>${msg("Jump to my message")}</option>
+              ${mine.map(
+                (m, i) =>
+                  html`<option value=${m.id}>
+                    ${`${String(i + 1)}. ${jumpPreview(m.text)}`}
+                  </option>`,
+              )}
+            </select>`
+      }
+      <select aria-label=${msg("Text size")} @change=${this.onDisplaySelect("fontSize")}>
+        <option value="small" ?selected=${fontSize === "small"}>${msg("Small text")}</option>
+        <option value="normal" ?selected=${fontSize === "normal"}>${msg("Normal text")}</option>
+        <option value="large" ?selected=${fontSize === "large"}>${msg("Large text")}</option>
+      </select>
+      <select aria-label=${msg("Chat width")} @change=${this.onDisplaySelect("width")}>
+        <option value="narrow" ?selected=${width === "narrow"}>${msg("Narrow")}</option>
+        <option value="normal" ?selected=${width === "normal"}>${msg("Normal width")}</option>
+        <option value="wide" ?selected=${width === "wide"}>${msg("Wide")}</option>
       </select>
     </div>`;
   }
+
+  private onDisplaySelect(field: keyof ChatDisplay) {
+    return (event: Event) => {
+      const { value } = event.currentTarget as HTMLSelectElement;
+      changeDisplay(parseDisplay({ ...this.display, [field]: value }));
+    };
+  }
+
+  private onDisplayChange = (event: Event) => {
+    this.display = parseDisplay((event as CustomEvent<unknown>).detail);
+  };
 
   private jumpToMessage = (event: Event) => {
     const select = event.currentTarget as HTMLSelectElement;

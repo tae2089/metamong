@@ -1814,6 +1814,38 @@
   <source>Jump to my message</source>
         <target>내 메시지로 이동</target>
 </trans-unit>
+<trans-unit id="s66da146c9f6ba983">
+  <source>Text size</source>
+        <target>글자 크기</target>
+</trans-unit>
+<trans-unit id="s54903ffa7010b013">
+  <source>Small text</source>
+        <target>글자 작게</target>
+</trans-unit>
+<trans-unit id="sbc4fdf6dc3097505">
+  <source>Normal text</source>
+        <target>글자 보통</target>
+</trans-unit>
+<trans-unit id="s2f176c730ca7b0bb">
+  <source>Large text</source>
+        <target>글자 크게</target>
+</trans-unit>
+<trans-unit id="s2288509e5a4916fb">
+  <source>Chat width</source>
+        <target>대화 폭</target>
+</trans-unit>
+<trans-unit id="s7ebe6e1acc5d757a">
+  <source>Narrow</source>
+        <target>폭 좁게</target>
+</trans-unit>
+<trans-unit id="s119b4181ca4d57a2">
+  <source>Normal width</source>
+        <target>폭 보통</target>
+</trans-unit>
+<trans-unit id="scd5bf30253fea7aa">
+  <source>Wide</source>
+        <target>폭 넓게</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
