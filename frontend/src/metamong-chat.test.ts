@@ -113,6 +113,11 @@ function nameOf(button: Element): string {
   return button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "";
 }
 
+/** The last message in the conversation list. */
+function lastMessage(el: MetamongChat): Element | undefined {
+  return [...(el.shadowRoot?.querySelectorAll("ol li[data-message]") ?? [])].at(-1);
+}
+
 function shadowText(el: MetamongChat): string {
   return el.shadowRoot?.textContent ?? "";
 }
@@ -693,9 +698,7 @@ describe("metamong-chat", () => {
     const items = [...(panel()?.querySelectorAll("li") ?? [])];
     expect(items.map((li) => li.dataset.status)).toEqual(["completed", "in_progress", "pending"]);
     expect(items[1].textContent).toContain("write tests");
-    expect(el.shadowRoot?.querySelector("ol li[data-message]:last-of-type")?.textContent).toContain(
-      "go",
-    );
+    expect(lastMessage(el)?.textContent).toContain("go");
 
     emit([
       tasks([
@@ -742,9 +745,7 @@ describe("metamong-chat", () => {
         expect.stringContaining("npm test"),
         expect.stringContaining("Research MCP"),
       ]);
-      expect(
-        el.shadowRoot?.querySelector("ol li[data-message]:last-of-type")?.textContent,
-      ).toContain("go");
+      expect(lastMessage(el)?.textContent).toContain("go");
 
       emit([background([])]);
       await el.updateComplete;
@@ -820,7 +821,7 @@ describe("metamong-chat", () => {
     try {
       const el = await mount("idle");
       const status = () =>
-        el.shadowRoot?.querySelector(".blocked [role=status]")?.textContent?.trim();
+        el.shadowRoot?.querySelector(".transcript li[role=status]")?.textContent?.trim();
 
       el.status = "working";
       await el.updateComplete;
@@ -1523,6 +1524,32 @@ describe("metamong-chat", () => {
 
     await vi.waitFor(() => expect(input(el).value).toBe(""));
     expect(fake.sent).toEqual([{ sessionId: session, text: "draw a chart" }]);
+  });
+
+  it("shows Claude's progress at the end of the conversation and stop in the composer", async () => {
+    const el = await mount("working");
+    const line = () => el.shadowRoot?.querySelector(".transcript ol > li:last-child[role=status]");
+    const composer = el.shadowRoot?.querySelector(".composer");
+    const stopIn = () =>
+      [...(composer?.querySelectorAll("button") ?? [])].find((b) => nameOf(b) === "응답 중단");
+
+    expect(line()?.textContent).toContain("Claude 작업 중");
+    expect(stopIn()?.querySelector("svg")).not.toBeNull();
+    expect(
+      [...(el.shadowRoot?.querySelectorAll("button") ?? [])].filter(
+        (b) => nameOf(b) === "응답 중단",
+      ),
+    ).toHaveLength(1);
+
+    el.status = "blocked";
+    await el.updateComplete;
+    expect(line()?.textContent?.trim()).toBe("사용자 응답 대기");
+    expect(stopIn()).toBeDefined();
+
+    el.status = "done";
+    await el.updateComplete;
+    expect(line()).toBeNull();
+    expect(stopIn()).toBeUndefined();
   });
 
   it("can interrupt a running response without losing the draft", async () => {

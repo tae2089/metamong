@@ -179,3 +179,10 @@ export function queueIcon(size: number) {
 export function arrowUpIcon(size: number) {
   return strokeIcon(size, "M8 13V3M4 7l4-4 4 4");
 }
+
+/** A filled square for "stop". */
+export function stopIcon(size: number) {
+  return svg`<svg viewBox="0 0 16 16" width=${size} height=${size} fill="currentColor">
+    <rect x="4" y="4" width="8" height="8" rx="1.5" />
+  </svg>`;
+}

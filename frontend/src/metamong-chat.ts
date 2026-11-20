@@ -15,6 +15,7 @@ import {
   queueIcon,
   rewindIcon,
   slashIcon,
+  stopIcon,
 } from "./icons";
 import { controls } from "./styles";
 import {
@@ -520,6 +521,31 @@ export class MetamongChat extends LitElement {
         background: var(--mm-warn-bg);
         color: var(--mm-warn);
       }
+      li.working {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--mm-muted);
+        font-size: 0.9em;
+      }
+      .spinner {
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--mm-border-strong);
+        border-top-color: var(--mm-accent);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation: none;
+        }
+      }
       .transcript {
         position: relative;
         display: grid;
@@ -979,7 +1005,7 @@ export class MetamongChat extends LitElement {
         gap: 4px;
         margin-inline-start: auto;
       }
-      .composer-send button.send {
+      .composer-send button.round {
         display: inline-grid;
         place-items: center;
         width: 28px;
@@ -990,10 +1016,10 @@ export class MetamongChat extends LitElement {
         color: var(--mm-bg);
         background: var(--mm-text);
       }
-      .composer-send button.send:hover:not(:disabled) {
+      .composer-send button.round:hover:not(:disabled) {
         background: var(--mm-accent);
       }
-      .composer-send button.send:disabled {
+      .composer-send button.round:disabled {
         color: var(--mm-muted);
         background: var(--mm-raised);
       }
@@ -1573,7 +1599,7 @@ export class MetamongChat extends LitElement {
           ? ""
           : msg("Needs a conversation record with a finished response");
       case "/stop":
-        return this.status === "working" || this.status === "blocked"
+        return this.responding
           ? this.interrupting || this.deciding
             ? msg("Handling the current request")
             : ""
@@ -1686,6 +1712,11 @@ export class MetamongChat extends LitElement {
   private onSubmit(e: Event) {
     e.preventDefault();
     void this.send();
+  }
+
+  /** Whether Claude is working on a response or waiting for the user's answer. */
+  private get responding() {
+    return this.status === "working" || this.status === "blocked";
   }
 
   private get canSend() {
@@ -2173,26 +2204,6 @@ export class MetamongChat extends LitElement {
       <!-- One element in the first grid row so the list stays in the 1fr row. -->
       <div>
         ${
-          this.status === "working" || this.status === "blocked"
-            ? html`<div class="blocked">
-                <span role="status"
-                  >${
-                    this.status === "working"
-                      ? `${workingLabel} · ${elapsedText(Date.now() - this.workingSince)}`
-                      : msg("Waiting for your answer")
-                  }</span
-                >
-                <button
-                  type="button"
-                  ?disabled=${this.interrupting || this.deciding}
-                  @click=${this.interrupt}
-                >
-                  ${msg("Stop response")}
-                </button>
-              </div>`
-            : null
-        }
-        ${
           this.status === "blocked" && !this.permissions.length && !this.waitingForms.length
             ? html`<div class="blocked" role="status">
                 <span>${msg("Needs a check in the terminal")}</span>
@@ -2306,6 +2317,20 @@ export class MetamongChat extends LitElement {
                 >
               </li>`,
           )}
+          ${
+            this.responding
+              ? html`<li class="working" role="status">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span
+                    >${
+                      this.status === "working"
+                        ? `${workingLabel} · ${elapsedText(Date.now() - this.workingSince)}`
+                        : msg("Waiting for your answer")
+                    }</span
+                  >
+                </li>`
+              : null
+          }
         </ol>
       </div>
       <form style=${column} @submit=${this.onSubmit}>
@@ -2444,9 +2469,23 @@ export class MetamongChat extends LitElement {
                   : null
               }
               <slot name="composer-model"></slot>
+              ${
+                this.responding
+                  ? html`<button
+                      type="button"
+                      class="round"
+                      aria-label=${msg("Stop response")}
+                      title=${msg("Stop response")}
+                      ?disabled=${this.interrupting || this.deciding}
+                      @click=${this.interrupt}
+                    >
+                      ${stopIcon(16)}
+                    </button>`
+                  : null
+              }
               <button
                 type="submit"
-                class="send"
+                class="round"
                 aria-label=${msg("Send")}
                 title=${msg("Send")}
                 ?disabled=${!this.canSend}
