@@ -46,6 +46,9 @@ type Record struct {
 	Model      string            `json:"model,omitempty"`
 	Effort     string            `json:"effort,omitempty"`
 	FastMode   *bool             `json:"fast_mode,omitempty"`
+	// Interrupted means the app quit while Claude was mid-reply in this
+	// session (spec §4.8).
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 // DefaultPath returns <user config dir>/metamong/sessions.

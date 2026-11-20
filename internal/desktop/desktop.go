@@ -181,6 +181,9 @@ type SessionInfo struct {
 	CompletedPromptID     string         `json:"completed_prompt_id,omitempty"`
 	CompletedPromptFailed bool           `json:"completed_prompt_failed,omitempty"`
 	Usage                 *session.Usage `json:"usage,omitempty"`
+	// Interrupted means the app quit while Claude was mid-reply, and the
+	// session has not been reopened since (spec §4.8).
+	Interrupted bool `json:"interrupted,omitempty"`
 	// Warnings are the settings files found in the working directory when
 	// the session last started (spec §4.2). They are never nil.
 	Warnings []string `json:"warnings"`
@@ -315,6 +318,9 @@ type tab struct {
 	usage                 *session.Usage
 	warnings              []string
 	lastTranscript        string
+	// interrupted means the app quit mid-reply and the tab was not reopened
+	// since. It needs a transcript to resume.
+	interrupted bool
 	// saveQueued is true while a background save of t waits to read its
 	// state, so a burst of changes writes the file once.
 	saveQueued bool
@@ -477,15 +483,26 @@ func (c *Controller) Close(ctx context.Context) error {
 	}
 	tabs := make([]*tab, 0, len(c.tabs))
 	sessions := make(map[*tab]*session.Session, len(c.tabs))
+	var interrupted []*tab
 	for _, t := range c.tabs {
 		t.closed = true
 		tabs = append(tabs, t)
 		if t.sess != nil {
 			sessions[t] = t.sess
 		}
+		if t.live && (t.status == session.StatusWorking || t.status == session.StatusBlocked) && resumeID(t.lastTranscript) != "" {
+			t.interrupted = true
+			interrupted = append(interrupted, t)
+		}
 	}
 	clear(c.tabs)
 	c.mu.Unlock()
+
+	// Remember the sessions cut off mid-reply so the next launch can offer to
+	// continue them (spec §4.8).
+	for _, t := range interrupted {
+		c.save(t)
+	}
 
 	for _, t := range tabs {
 		t.stop()
@@ -850,7 +867,14 @@ func (c *Controller) reopen(sessionID string, options *launchOptions) error {
 		c.publish(t)
 		return err
 	}
-	if options != nil {
+	c.mu.Lock()
+	wasInterrupted := t.interrupted
+	t.interrupted = false
+	c.mu.Unlock()
+	if wasInterrupted {
+		c.publish(t)
+	}
+	if options != nil || wasInterrupted {
 		c.saveLater(t)
 	}
 	return nil
@@ -966,6 +990,7 @@ func (t *tab) info() SessionInfo {
 		CompletedPromptID:     t.completedPromptID,
 		CompletedPromptFailed: t.completedPromptFailed,
 		Usage:                 t.usage,
+		Interrupted:           t.interrupted,
 	}
 }
 
@@ -1053,6 +1078,7 @@ func (c *Controller) save(t *tab) {
 	r := sessionstore.Record{
 		SessionID: t.id, Title: t.title, Created: t.created, Transcript: t.lastTranscript,
 		Model: t.launchOptions.model, Effort: t.launchOptions.effort, FastMode: t.launchOptions.fastMode,
+		Interrupted: t.interrupted,
 	}
 	c.mu.Unlock()
 	r.Surfaces = t.store.List()
@@ -1153,6 +1179,7 @@ func (c *Controller) restore(r sessionstore.Record) error {
 		t.title, t.titled = title, true
 	}
 	t.lastTranscript = path
+	t.interrupted = r.Interrupted && resumeID(path) != ""
 	c.mu.Unlock()
 
 	if path != "" {

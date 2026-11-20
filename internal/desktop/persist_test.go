@@ -500,3 +500,68 @@ func TestRestore_RestoredSessionCanBeClosed(t *testing.T) {
 		t.Errorf("saved = %+v, want none", records)
 	}
 }
+
+func TestSave_AppExitMidReplyMarksInterrupted(t *testing.T) {
+	projects := claudeConfigDir(t)
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+	reach := func(id string, status session.Status) {
+		t.Helper()
+		e.emit.sessionChanged(t, id, string(status), func(info desktop.SessionInfo) bool {
+			return info.Status == status
+		})
+	}
+	working := e.newSession(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000005.jsonl")
+	writeTranscript(t, path, userLine("u1", "long job"))
+	e.postPromptHook(t, path)
+	reach(working, session.StatusWorking)
+	blocked := e.newSession(t)
+	blockedPath := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000007.jsonl")
+	writeTranscript(t, blockedPath, userLine("u1", "risky job"))
+	e.postPromptHook(t, blockedPath)
+	e.postStatusPayload(t, "PermissionRequest", map[string]string{})
+	reach(blocked, session.StatusBlocked)
+	noTranscript := e.newSession(t)
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{})
+	reach(noTranscript, session.StatusWorking)
+	e.newSession(t)
+
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatalf("Controller.Close() error = %v", err)
+	}
+
+	for _, r := range load(t, d) {
+		if want := r.SessionID == working || r.SessionID == blocked; r.Interrupted != want {
+			t.Errorf("session %s interrupted = %v, want %v", r.SessionID, r.Interrupted, want)
+		}
+	}
+}
+
+func TestRestore_InterruptedUntilReopened(t *testing.T) {
+	projects := claudeConfigDir(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000006.jsonl")
+	writeTranscript(t, path, userLine("u1", "long job"))
+	d := openSessions(t)
+	e := newSavedEnv(t, waitScript, d)
+	r := savedRecord(savedA, time.Now())
+	r.Transcript, r.Interrupted = path, true
+	noPath := savedRecord(savedB, time.Now())
+	noPath.Interrupted = true
+
+	if err := e.ctrl.Restore([]sessionstore.Record{r, noPath}); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+	list := e.ctrl.Sessions().List()
+	if !list[0].Interrupted || list[1].Interrupted {
+		t.Fatalf("interrupted = %v, %v; want only the session with a transcript", list[0].Interrupted, list[1].Interrupted)
+	}
+
+	if err := e.ctrl.Sessions().Reopen(savedA); err != nil {
+		t.Fatalf("Reopen() error = %v", err)
+	}
+	if e.ctrl.Sessions().List()[0].Interrupted {
+		t.Error("reopened session still interrupted")
+	}
+	waitSaved(t, d, savedA, "interrupted cleared", func(r sessionstore.Record) bool { return !r.Interrupted })
+}

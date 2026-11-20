@@ -609,6 +609,21 @@ describe("metamong-app", () => {
     expect(fake.reopened).toEqual(["a"]);
   });
 
+  it("tells the view whether its reopen worked", async () => {
+    fake.list = () => Promise.resolve([info("a", "", "exited")]);
+    fake.reopen = () => Promise.reject(new Error("too many sessions"));
+    const el = await mount();
+    const results: boolean[] = [];
+
+    el.shadowRoot
+      ?.querySelector("metamong-session")
+      ?.dispatchEvent(
+        new CustomEvent("reopen", { detail: { settled: (ok: boolean) => results.push(ok) } }),
+      );
+
+    await vi.waitFor(() => expect(results).toEqual([false]));
+  });
+
   it("asks to reopen only once while a reopen is in flight", async () => {
     fake.list = () => Promise.resolve([info("a", "", "exited")]);
     let finish = () => {};

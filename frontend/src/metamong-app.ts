@@ -45,6 +45,7 @@ import {
   type SessionInfo,
   type SessionStatus,
 } from "./wails";
+import type { ReopenRequest } from "./metamong-chat";
 
 function statusLabel(status: Exclude<SessionStatus, "closed">): string {
   switch (status) {
@@ -607,8 +608,9 @@ export class MetamongApp extends LitElement {
    */
   private readonly mutedAfterFailedReopen = new Set<string>();
 
-  private async reopen(sessionId: string) {
-    if (this.heldDuringReopen.has(sessionId)) return;
+  /** Reopens the session and reports whether this call started it. */
+  private async reopen(sessionId: string): Promise<boolean> {
+    if (this.heldDuringReopen.has(sessionId)) return false;
     const held: Changes = [];
     this.heldDuringReopen.set(sessionId, held);
     this.mutedAfterFailedReopen.delete(sessionId);
@@ -616,25 +618,27 @@ export class MetamongApp extends LitElement {
       await reopenSession(sessionId);
       this.heldDuringReopen.delete(sessionId);
       this.noticeHeld(held);
+      return true;
     } catch (err) {
       this.heldDuringReopen.delete(sessionId);
       if (!held.some(([, after]) => !running(after))) {
         this.mutedAfterFailedReopen.add(sessionId);
       }
-      if (isAppClosing(err)) return;
+      if (isAppClosing(err)) return false;
       if (isLoginRequired(err)) {
         this.askLogin();
-        return;
+        return false;
       }
       if (isFolderTrustRequired(err)) {
         this.trustAsked = true;
-        return;
+        return false;
       }
       if (isMCPApprovalRequired(err)) {
         this.mcpAsked = true;
-        return;
+        return false;
       }
       await showError(msg("Could not reopen the session"), errorText(err));
+      return false;
     }
   }
 
@@ -800,7 +804,11 @@ export class MetamongApp extends LitElement {
                 .panelOpen=${this.panelOpen}
                 .panelWidth=${this.panelWidth}
                 @panel-resize=${this.resizePanel}
-                @reopen=${() => this.reopen(s.session_id)}
+                @reopen=${(event: CustomEvent<ReopenRequest | null>) =>
+                  void this.reopen(s.session_id).then(
+                    (ok) => event.detail?.settled(ok),
+                    () => event.detail?.settled(false),
+                  )}
                 @new-session=${this.create}
                 @fork-session=${(event: CustomEvent<string | undefined>) => this.fork(s.session_id, event.detail)}
                 @resume-session=${this.chooseSavedSession}

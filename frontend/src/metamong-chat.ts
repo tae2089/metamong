@@ -230,6 +230,14 @@ const longPasteChars = 2000;
 const longPasteLines = 40;
 const maxAttachmentBytes = 20 << 20;
 const maxDenyReasonBytes = 500;
+/**
+ * Detail of the continue-interrupted and reopen events. The reopen's owner
+ * calls settled with whether the session was reopened.
+ */
+export interface ReopenRequest {
+  settled(ok: boolean): void;
+}
+
 type PermissionDecision = "allow" | "allow_session" | "deny";
 /** One permission decision shown in the transcript (spec §4.6). */
 type DecisionRecord = { id: string; afterId: string; text: string; reason: string };
@@ -271,6 +279,8 @@ export class MetamongChat extends LitElement {
     sessionId: { attribute: false },
     status: { attribute: false },
     canFork: { type: Boolean, attribute: "can-fork" },
+    interrupted: { type: Boolean },
+    reopening: { state: true },
     messages: { state: true },
     draft: { state: true },
     attachments: { state: true },
@@ -301,6 +311,10 @@ export class MetamongChat extends LitElement {
   declare subagentPolling: boolean;
   declare status: SessionStatus;
   declare canFork: boolean;
+  /** The app quit while Claude was replying in this session (spec §4.8). */
+  declare interrupted: boolean;
+  /** The person asked to continue the cut-off reply once Claude is ready. */
+  declare reopening: boolean;
   declare messages: ChatMessage[];
   declare draft: string;
   declare attachments: Attachment[];
@@ -400,6 +414,10 @@ export class MetamongChat extends LitElement {
 
   override willUpdate(changed: PropertyValues) {
     if (changed.has("status")) this.trackWorkingTime();
+    const statusBefore = changed.get("status") as SessionStatus | undefined;
+    if (statusBefore && statusBefore !== "exited" && this.status === "exited") {
+      this.reopening = false;
+    }
     if (changed.get("sessionId") !== undefined) this.decisionRecords = [];
     if (changed.has("messages")) {
       this.rewindList = rewindChoices(this.messages);
@@ -945,6 +963,8 @@ export class MetamongChat extends LitElement {
     this.completedPromptFailed = false;
     this.subagentPolling = true;
     this.status = "idle";
+    this.interrupted = false;
+    this.reopening = false;
     this.messages = [];
     this.draft = "";
     this.attachments = [];
@@ -2225,7 +2245,7 @@ export class MetamongChat extends LitElement {
         </ol>
       </div>
       <form @submit=${this.onSubmit}>
-        ${this.renderTasks()} ${this.renderBackground()}
+        ${this.renderInterrupted()} ${this.renderTasks()} ${this.renderBackground()}
         <div class="history-controls">
           ${
             !this.following
@@ -2648,6 +2668,28 @@ export class MetamongChat extends LitElement {
   private closePanel() {
     this.openPanel = "";
     this.focusComposer();
+  }
+
+  // The app quit while Claude was replying (spec §4.6). Continuing asks the
+  // session to reopen and, once Claude is ready, to send a continue message.
+  private renderInterrupted() {
+    if (this.status !== "exited" || !this.interrupted) return nothing;
+    return html`<p class="interrupted" role="status">
+      ${msg("Claude was replying when the app quit.")}
+      <button type="button" ?disabled=${this.reopening} @click=${this.continueInterrupted}>
+        ${msg("Reopen and continue")}
+      </button>
+    </p>`;
+  }
+
+  private continueInterrupted() {
+    this.reopening = true;
+    const detail: ReopenRequest = {
+      settled: (ok) => {
+        if (!ok) this.reopening = false;
+      },
+    };
+    this.dispatchEvent(new CustomEvent("continue-interrupted", { detail }));
   }
 
   // Claude's usage-limit notice. Only the last message of the main chat

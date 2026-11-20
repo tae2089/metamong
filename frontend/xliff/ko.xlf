@@ -1858,6 +1858,18 @@
   <source>Stop</source>
         <target>중지</target>
 </trans-unit>
+<trans-unit id="s698b1b4b5bd56971">
+  <source>Claude was replying when the app quit.</source>
+        <target>앱을 끝낼 때 Claude가 응답 중이었습니다.</target>
+</trans-unit>
+<trans-unit id="sab100cef5a66deaa">
+  <source>Reopen and continue</source>
+        <target>다시 열고 이어 하기</target>
+</trans-unit>
+<trans-unit id="s96966c756a1ab4e2">
+  <source>Claude did not get ready, so the reply was not continued. Send a message to continue.</source>
+        <target>Claude가 준비되지 않아 응답을 이어 하지 못했습니다. 이어 하려면 메시지를 보내세요.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

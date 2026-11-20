@@ -174,6 +174,14 @@ transcript 해석과 채팅 동작은 자동 테스트로 확인했다. 실제 C
 
 근거: [spec §4.6](spec.md#46-대화-화면), [transcript 테스트](../internal/transcript/background_test.go), [채팅 테스트](../frontend/src/metamong-chat.test.ts)
 
+## 앱 재시작 뒤 끊긴 응답 이어 하기
+
+Claude가 응답 중(`working`)이거나 권한을 기다릴 때(`blocked`) 앱을 끝내고 다시 켜면, 되살린 세션의 대화 입력창 위에 "앱을 끝낼 때 Claude가 응답 중이었습니다." 안내와 **다시 열고 이어 하기** 버튼이 보인다. 누르면 세션이 `--resume`으로 다시 열리고 대화 보기에 머문다. Claude의 빈 주 프롬프트가 보이면 `Continue from where you left off.`가 대화에 한 번 보내진다. 30초 안에 준비되지 않으면 "Claude가 준비되지 않아 응답을 이어 하지 못했습니다." 오류가 보인다. 다시 열면 안내는 사라지고, 다음 실행에서도 나오지 않는다.
+
+저장 · 복원과 채팅 · 세션 동작은 자동 테스트로 확인했다. 실제 `claude --resume`에서 이어 하기 메시지가 받아들여지는지는 확인하지 않았다.
+
+근거: [spec §4.6](spec.md#46-대화-화면), [spec §4.8](spec.md#48-세션-저장), [저장 테스트](../internal/desktop/persist_test.go), [채팅 테스트](../frontend/src/metamong-chat.test.ts), [세션 테스트](../frontend/src/metamong-session.test.ts)
+
 ## 응답 중 대기 메시지 끼워 넣기
 
 Claude가 응답 중일 때 초안을 **대기 목록에 추가**한다. 펼친 대기 목록의 항목에서 **응답에 끼워 넣기**를 누르면 입력창 초안은 그대로 두고 그 메시지가 Claude 터미널로 전송된다. Claude 수신 확인이 오면 항목이 목록에서 사라진다. 응답이 끝나면 남은 항목의 **지금 보내기**가 바로 켜진다. 응답 중이 아니면 버튼이 보이지 않는다. 응답 중이라도 확인 요청이 열려 있거나 직전 메시지의 수신 확인을 기다리면 버튼이 꺼진다. Claude Code가 끼워 넣은 메시지를 도구 실행 직후 같은 턴에 전달하는지, 그때 `UserPromptSubmit` 훅이 오는지는 실제 세션에서 확인하지 않았다. 채팅 동작은 자동 테스트로 확인했다.

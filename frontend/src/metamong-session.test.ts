@@ -242,6 +242,120 @@ describe("metamong-session", () => {
     expect(view(el)).toBe("터미널");
   });
 
+  it("reopens a reply cut off by quitting and stays in the conversation", async () => {
+    const el = await mount(info({ status: "exited", interrupted: true }));
+    button(el, "대화").click();
+    await el.updateComplete;
+    const chat = el.shadowRoot?.querySelector("metamong-chat");
+    expect(chat?.interrupted).toBe(true);
+    let asked = 0;
+    el.addEventListener("reopen", () => asked++);
+
+    chatEvent(el, "continue-interrupted");
+    el.info = info({ status: "idle" });
+    await el.updateComplete;
+
+    expect(asked).toBe(1);
+    expect(view(el)).toBe("대화");
+
+    el.info = info({ status: "exited" });
+    await el.updateComplete;
+    el.info = info({ status: "idle" });
+    await el.updateComplete;
+    expect(view(el)).toBe("터미널");
+  });
+
+  it("returns to the terminal view after a failed continue reopen", async () => {
+    const el = await mount(info({ status: "exited", interrupted: true }));
+    button(el, "대화").click();
+    await el.updateComplete;
+    const chatResults: boolean[] = [];
+    el.addEventListener("reopen", (event) =>
+      (event as CustomEvent<{ settled: (ok: boolean) => void }>).detail.settled(false),
+    );
+
+    el.shadowRoot?.querySelector("metamong-chat")?.dispatchEvent(
+      new CustomEvent("continue-interrupted", {
+        detail: { settled: (ok: boolean) => chatResults.push(ok) },
+      }),
+    );
+    el.info = info({ status: "idle" });
+    await el.updateComplete;
+
+    expect(chatResults).toEqual([false]);
+    expect(view(el)).toBe("터미널");
+  });
+
+  describe("continuing a reply cut off by quitting", () => {
+    /** Mounts an ended session cut off mid-reply, shown in the chat view. */
+    async function mountCutOff(promptReady: () => boolean) {
+      const el = await mount(info({ status: "exited", interrupted: true }));
+      button(el, "대화").click();
+      await el.updateComplete;
+      const terminal = el.shadowRoot?.querySelector("metamong-terminal");
+      Object.assign(terminal ?? {}, { claimClaudePrompt: promptReady });
+      el.addEventListener("reopen", (event) => {
+        el.info = info({ status: "idle" });
+        (event as CustomEvent<{ settled: (ok: boolean) => void }>).detail.settled(true);
+      });
+      return el;
+    }
+
+    function continueCutOff(el: MetamongSession) {
+      el.shadowRoot
+        ?.querySelector("metamong-chat")
+        ?.dispatchEvent(
+          new CustomEvent("continue-interrupted", { detail: { settled: () => undefined } }),
+        );
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it("sends the continue message only once Claude's main prompt is ready", async () => {
+      vi.useFakeTimers();
+      let ready = false;
+      const el = await mountCutOff(() => ready);
+
+      continueCutOff(el);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fake.sent).toEqual([]);
+
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fake.sent).toEqual(["Continue from where you left off."]);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fake.sent).toHaveLength(1);
+    });
+
+    it("sends nothing when Claude exits again before it is ready", async () => {
+      vi.useFakeTimers();
+      let ready = false;
+      const el = await mountCutOff(() => ready);
+
+      continueCutOff(el);
+      await vi.advanceTimersByTimeAsync(500);
+      el.info = info({ status: "exited" });
+      await el.updateComplete;
+      ready = true;
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(fake.sent).toEqual([]);
+    });
+
+    it("says so when Claude never becomes ready", async () => {
+      vi.useFakeTimers();
+      const el = await mountCutOff(() => false);
+
+      continueCutOff(el);
+      await vi.advanceTimersByTimeAsync(60000);
+      await el.updateComplete;
+
+      expect(fake.sent).toEqual([]);
+      expect(el.shadowRoot?.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    });
+  });
+
   it("keeps the chosen view while a running session changes status", async () => {
     const el = await mount(info({ status: "idle" }));
     button(el, "대화").click();

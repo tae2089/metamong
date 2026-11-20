@@ -122,6 +122,8 @@ export interface SessionInfo {
   session_id: string;
   title: string;
   status: SessionStatus;
+  /** The app quit while Claude was replying; cleared on reopen (spec §4.8). */
+  interrupted?: boolean;
   model_version?: string;
   can_fork?: boolean;
   permission_mode?: string;

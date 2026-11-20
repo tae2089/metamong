@@ -110,6 +110,12 @@ export interface SessionInfo {
     "usage"?: session$0.Usage | null;
 
     /**
+     * Interrupted means the app quit while Claude was mid-reply, and the
+     * session has not been reopened since (spec §4.8).
+     */
+    "interrupted"?: boolean;
+
+    /**
      * Warnings are the settings files found in the working directory when
      * the session last started (spec §4.2). They are never nil.
      */

@@ -1758,6 +1758,75 @@ describe("metamong-chat", () => {
     });
   });
 
+  describe("reply cut off by quitting", () => {
+    const continueButton = (el: MetamongChat) =>
+      [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
+        (b) => b.textContent?.trim() === "다시 열고 이어 하기",
+      );
+
+    it("offers to continue only in an ended session cut off mid-reply", async () => {
+      const ended = await mount("exited");
+      expect(continueButton(ended)).toBeUndefined();
+
+      ended.interrupted = true;
+      await ended.updateComplete;
+      expect(shadowText(ended)).toContain("앱을 끝낼 때 Claude가 응답 중이었습니다.");
+      expect(continueButton(ended)).toBeDefined();
+
+      ended.status = "idle";
+      await ended.updateComplete;
+      expect(continueButton(ended)).toBeUndefined();
+    });
+
+    it("asks the session to reopen and continue, once", async () => {
+      const el = await mount("exited");
+      el.interrupted = true;
+      await el.updateComplete;
+      const reopen = vi.fn();
+      el.addEventListener("continue-interrupted", reopen);
+
+      continueButton(el)?.click();
+      await el.updateComplete;
+      continueButton(el)?.click();
+
+      expect(reopen).toHaveBeenCalledOnce();
+      expect(continueButton(el)?.disabled).toBe(true);
+      expect(fake.sent).toEqual([]);
+    });
+
+    it("can try again and sends nothing when the reopen fails", async () => {
+      const el = await mount("exited");
+      el.interrupted = true;
+      await el.updateComplete;
+      el.addEventListener("continue-interrupted", (event) =>
+        (event as CustomEvent<{ settled: (ok: boolean) => void }>).detail.settled(false),
+      );
+
+      continueButton(el)?.click();
+      await el.updateComplete;
+      expect(continueButton(el)?.disabled).toBe(false);
+
+      el.status = "idle";
+      await el.updateComplete;
+      await el.updateComplete;
+      expect(fake.sent).toEqual([]);
+    });
+
+    it("offers to continue again when Claude exits again", async () => {
+      const el = await mount("exited");
+      el.interrupted = true;
+      await el.updateComplete;
+
+      continueButton(el)?.click();
+      el.status = "idle";
+      await el.updateComplete;
+      el.status = "exited";
+      await el.updateComplete;
+
+      expect(continueButton(el)?.disabled).toBe(false);
+    });
+  });
+
   it("shows compact completion only after the transcript reports it", async () => {
     const el = await mount();
     const open = vi.fn();

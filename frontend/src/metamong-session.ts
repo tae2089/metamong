@@ -16,6 +16,7 @@ import {
   type SessionInfo,
   type MCPServerStatus,
 } from "./wails";
+import type { ReopenRequest } from "./metamong-chat";
 import { errorText } from "./errors";
 import { msg, str } from "@lit/localize";
 
@@ -62,6 +63,13 @@ function permissionModeLabel(mode: string): string | undefined {
 }
 
 const selectablePermissionModes = ["manual", "plan", "acceptEdits"];
+
+// Continuing a reply cut off by quitting (spec §4.6): the message sent once
+// the reopened Claude is ready, how often readiness is checked, and how long
+// to wait.
+const continueText = "Continue from where you left off.";
+const continueCheckMs = 200;
+const continueReadyTimeoutMs = 30000;
 
 function mcpStateLabel(state: string): string {
   switch (state) {
@@ -126,6 +134,10 @@ export class MetamongSession extends LitElement {
   private canvasReceipt?: { id: string; finish: (error?: Error) => void };
   private switchingView = false;
   private changingModel = false;
+  /** The chat asked to reopen and continue a cut-off reply, so the reopened
+   * session stays in the chat view. */
+  private continuing = false;
+  private continueTimer: ReturnType<typeof setTimeout> | undefined;
   private viewError = "";
   private readonly canvasAutoSend =
     (import.meta.env.DEV && import.meta.env.MODE === "development") ||
@@ -345,8 +357,9 @@ export class MetamongSession extends LitElement {
   override willUpdate(changed: PropertyValues<this>) {
     const before = changed.get("info");
     if (changed.has("info") && !before && this.info.chat_permissions) this.view = "chat";
-    if (before?.status === "exited" && this.info.status !== "exited" && !this.changingModel) {
-      this.view = "terminal";
+    if (before?.status === "exited" && this.info.status !== "exited") {
+      if (!this.changingModel && !this.continuing) this.view = "terminal";
+      this.continuing = false;
     }
     const receipt = this.canvasReceipt;
     if (receipt && this.info.received_prompt_id === receipt.id) receipt.finish();
@@ -357,6 +370,7 @@ export class MetamongSession extends LitElement {
   }
 
   override disconnectedCallback() {
+    clearTimeout(this.continueTimer);
     this.canvasReceipt?.finish(
       new Error(
         msg("The session view closed, so the app could not confirm the request was received."),
@@ -475,6 +489,54 @@ export class MetamongSession extends LitElement {
   private closeMCPPanel() {
     this.mcpOpen = false;
     this.renderRoot.querySelector("metamong-chat")?.focusComposer();
+  }
+
+  /** Reopens a session cut off by quitting, staying in the chat view (spec §4.6). */
+  private continueInterrupted = (event: CustomEvent<ReopenRequest>) => {
+    this.continuing = true;
+    const detail: ReopenRequest = {
+      settled: (ok) => {
+        if (ok) this.continueWhenReady();
+        else this.continuing = false;
+        event.detail.settled(ok);
+      },
+    };
+    this.dispatchEvent(new CustomEvent("reopen", { detail }));
+  };
+
+  /**
+   * Sends continueText once the reopened Claude shows its main prompt
+   * (spec §4.6). Status idle alone is not enough: it is set before Claude
+   * starts. Nothing is sent if Claude exits again first.
+   */
+  private continueWhenReady() {
+    clearTimeout(this.continueTimer);
+    const deadline = Date.now() + continueReadyTimeoutMs;
+    let started = false;
+    const check = () => {
+      this.continueTimer = undefined;
+      if (this.info.status !== "exited") started = true;
+      else if (started) return;
+      if (
+        this.canChangeModel &&
+        this.renderRoot.querySelector("metamong-terminal")?.claimClaudePrompt()
+      ) {
+        sendMessage(this.info.session_id, continueText).catch((error: unknown) => {
+          this.viewError = errorText(error);
+          this.requestUpdate();
+        });
+        return;
+      }
+      if (Date.now() >= deadline) {
+        this.viewError = msg(
+          "Claude did not get ready, so the reply was not continued. Send a message to continue.",
+        );
+        this.requestUpdate();
+        return;
+      }
+      this.continueTimer = setTimeout(check, continueCheckMs);
+    };
+    check();
   }
 
   /** Runs a Claude command in the same session without showing the terminal (spec §4.6). */
@@ -645,12 +707,14 @@ export class MetamongSession extends LitElement {
               .completedPromptFailed=${this.info.completed_prompt_failed ?? false}
               .subagentPolling=${this.active && this.panelOpen && this.view === "chat"}
               .status=${this.info.status}
+              .interrupted=${this.info.interrupted ?? false}
               .waitingForms=${this.waitingForms}
               ?can-fork=${this.info.can_fork}
               ?hidden=${this.view !== "chat"}
               @show-form=${(event: CustomEvent<string>) =>
                 this.renderRoot.querySelector("metamong-canvas")?.revealWaitingForm(event.detail)}
               @show-terminal=${() => this.selectView("terminal")}
+              @continue-interrupted=${this.continueInterrupted}
               @open-model=${this.openModelPicker}
               @open-mcp=${this.openMCPPanel}
               @plan=${this.openPermissionPicker}
