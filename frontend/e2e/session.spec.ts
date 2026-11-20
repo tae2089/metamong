@@ -355,6 +355,17 @@ test("runs clear in the same session after confirmation and keeps the canvas", a
   await expect(page.getByText("보존할 주문 카드")).toBeVisible();
 });
 
+test("closes the display settings on Escape after a click", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.getByRole("button", { name: "표시 설정" }).click();
+  const menu = page.getByRole("group", { name: "표시 설정" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+});
+
 test("shows usage reported by the selected Claude session", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();

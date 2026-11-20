@@ -103,7 +103,6 @@ export class MetamongDisplayMenu extends LitElement {
         class="icon"
         aria-label=${label}
         title=${label}
-        aria-haspopup="true"
         aria-expanded=${this.open ? "true" : "false"}
         @click=${this.toggle}
       >
@@ -146,7 +145,9 @@ export class MetamongDisplayMenu extends LitElement {
     </fieldset>`;
   }
 
-  private toggle = () => {
+  private toggle = (event: Event) => {
+    // WebKit does not focus a clicked button, and Escape is handled on the host.
+    (event.currentTarget as HTMLElement).focus();
     this.open = !this.open;
   };
 
