@@ -113,6 +113,18 @@ describe("metamong-session", () => {
     expect(view(el)).toBe("대화");
   });
 
+  it("offers the display settings only in the conversation view", async () => {
+    const el = await mount();
+    const gear = () =>
+      el.shadowRoot
+        ?.querySelector("metamong-display-menu")
+        ?.shadowRoot?.querySelector('button[aria-label="표시 설정"]');
+    expect(gear()).toBeFalsy();
+
+    button(el, "대화").click();
+    await vi.waitFor(() => expect(gear()).toBeTruthy());
+  });
+
   it("switches back to the terminal when the chat asks to confirm there", async () => {
     const el = await mount(info({ status: "blocked" }));
     button(el, "대화").click();

@@ -2,6 +2,7 @@ import { LitElement, css, html, type PropertyValues, type SVGTemplateResult } fr
 import "./metamong-canvas";
 import type { WaitingForm } from "./metamong-canvas";
 import "./metamong-chat";
+import "./metamong-display-menu";
 import "./metamong-terminal";
 import type { CanvasAgentRequest } from "./metamong-surface-card";
 import { reopenIcon, terminalIcon } from "./icons";
@@ -668,14 +669,15 @@ export class MetamongSession extends LitElement {
             <span class="spacer"></span>
             ${
               this.view === "chat"
-                ? html`<button
-                    type="button"
-                    aria-pressed=${focused ? "true" : "false"}
-                    ?disabled=${this.waitingForms.length > 0}
-                    @click=${() => (this.chatFocus = !this.chatFocus)}
-                  >
-                    ${focused ? msg("Show canvas too") : msg("Wide view")}
-                  </button>`
+                ? html`<metamong-display-menu></metamong-display-menu>
+                    <button
+                      type="button"
+                      aria-pressed=${focused ? "true" : "false"}
+                      ?disabled=${this.waitingForms.length > 0}
+                      @click=${() => (this.chatFocus = !this.chatFocus)}
+                    >
+                      ${focused ? msg("Show canvas too") : msg("Wide view")}
+                    </button>`
                 : null
             }
             ${

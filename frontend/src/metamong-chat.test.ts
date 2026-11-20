@@ -56,6 +56,7 @@ vi.mock("./wails", () => ({
 
 import "./metamong-chat";
 import type { MetamongChat } from "./metamong-chat";
+import { changeDisplay, loadDisplay, parseDisplay, type ChatDisplay } from "./chat-display";
 
 const session = "s1";
 
@@ -1064,21 +1065,14 @@ describe("metamong-chat", () => {
   });
 
   describe("display settings", () => {
-    const setting = (el: MetamongChat, label: string) =>
-      el.shadowRoot?.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+    // The gear menu (metamong-display-menu) picks the values; the chat follows them.
     const list = (el: MetamongChat) => el.shadowRoot?.querySelector<HTMLElement>("ol");
-    const choose = (el: MetamongChat, label: string, value: string) => {
-      const select = setting(el, label);
-      if (!select) throw new Error(`no ${label} setting`);
-      select.value = value;
-      select.dispatchEvent(new Event("change"));
-    };
+    const choose = (field: keyof ChatDisplay, value: string) =>
+      changeDisplay(parseDisplay({ ...loadDisplay(), [field]: value }));
 
     it("starts at the normal size and width", async () => {
       const el = await mount();
 
-      expect(setting(el, "글자 크기")?.value).toBe("normal");
-      expect(setting(el, "대화 폭")?.value).toBe("normal");
       expect(list(el)?.style.fontSize).toBe("13px");
       expect(list(el)?.style.getPropertyValue("--chat-width")).toBe("72ch");
     });
@@ -1087,8 +1081,8 @@ describe("metamong-chat", () => {
       const first = await mount();
       const second = await mount();
 
-      choose(first, "글자 크기", "large");
-      choose(first, "대화 폭", "wide");
+      choose("fontSize", "large");
+      choose("width", "wide");
       await first.updateComplete;
       await second.updateComplete;
 
@@ -1101,7 +1095,7 @@ describe("metamong-chat", () => {
       }
       document.body.replaceChildren();
       const later = await mount();
-      expect(setting(later, "글자 크기")?.value).toBe("large");
+      expect(list(later)?.style.fontSize).toBe("15px");
       expect(list(later)?.style.getPropertyValue("--chat-width")).toBe("100%");
     });
 
@@ -1130,7 +1124,7 @@ describe("metamong-chat", () => {
       });
       try {
         const el = await mount();
-        choose(el, "글자 크기", "small");
+        choose("fontSize", "small");
         await el.updateComplete;
 
         expect(list(el)?.style.fontSize).toBe("12px");

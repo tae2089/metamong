@@ -114,3 +114,22 @@ export function terminalIcon(size: number) {
     <path d="M4.5 6.5 6.5 8 4.5 9.5M8 10h3" />
   </svg>`;
 }
+
+/** A gear for "display settings". */
+export function gearIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    aria-hidden="true"
+  >
+    <circle cx="8" cy="8" r="2" />
+    <path
+      d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"
+    />
+    <circle cx="8" cy="8" r="4.25" />
+  </svg>`;
+}

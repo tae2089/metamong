@@ -1818,33 +1818,17 @@
   <source>Text size</source>
         <target>글자 크기</target>
 </trans-unit>
-<trans-unit id="s54903ffa7010b013">
-  <source>Small text</source>
-        <target>글자 작게</target>
-</trans-unit>
-<trans-unit id="sbc4fdf6dc3097505">
-  <source>Normal text</source>
-        <target>글자 보통</target>
-</trans-unit>
-<trans-unit id="s2f176c730ca7b0bb">
-  <source>Large text</source>
-        <target>글자 크게</target>
-</trans-unit>
 <trans-unit id="s2288509e5a4916fb">
   <source>Chat width</source>
         <target>대화 폭</target>
 </trans-unit>
 <trans-unit id="s7ebe6e1acc5d757a">
   <source>Narrow</source>
-        <target>폭 좁게</target>
-</trans-unit>
-<trans-unit id="s119b4181ca4d57a2">
-  <source>Normal width</source>
-        <target>폭 보통</target>
+        <target>좁게</target>
 </trans-unit>
 <trans-unit id="scd5bf30253fea7aa">
   <source>Wide</source>
-        <target>폭 넓게</target>
+        <target>넓게</target>
 </trans-unit>
 <trans-unit id="s1ff6688a4e7f7e01">
   <source>Background tasks <x id="0" equiv-text="${tasks.length}"/></source>
@@ -1869,6 +1853,22 @@
 <trans-unit id="s96966c756a1ab4e2">
   <source>Claude did not get ready, so the reply was not continued. Send a message to continue.</source>
         <target>Claude가 준비되지 않아 응답을 이어 하지 못했습니다. 이어 하려면 메시지를 보내세요.</target>
+</trans-unit>
+<trans-unit id="scd8f7b4cea02e542">
+  <source>Display settings</source>
+        <target>표시 설정</target>
+</trans-unit>
+<trans-unit id="s3d2cc8d952adebec">
+  <source>Small</source>
+        <target>작게</target>
+</trans-unit>
+<trans-unit id="s9ff3121d30f88d52">
+  <source>Normal</source>
+        <target>보통</target>
+</trans-unit>
+<trans-unit id="sc8736ef79380e634">
+  <source>Large</source>
+        <target>크게</target>
 </trans-unit>
 </body>
 </file>

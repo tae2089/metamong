@@ -8,7 +8,6 @@ import { highlightCode } from "./chat-code";
 import { checkIcon, copyIcon, newTabIcon, rewindIcon } from "./icons";
 import { controls } from "./styles";
 import {
-  changeDisplay,
   chatWidths,
   defaultDisplay,
   displayChangeEvent,
@@ -2846,42 +2845,19 @@ export class MetamongChat extends LitElement {
     return true;
   }
 
-  /** The jump list (with two or more messages of mine) and the display settings. */
+  /** The jump list, shown once there are two or more messages of mine. */
   private renderViewControls(conversation: ChatMessage[]) {
     const mine = conversation.filter(({ role, kind }) => role === "user" && kind === "text");
-    const { fontSize, width } = this.display;
+    if (mine.length < 2) return null;
     return html`<div class="history-controls">
-      ${
-        mine.length < 2
-          ? null
-          : html`<select aria-label=${msg("Jump to my message")} @change=${this.jumpToMessage}>
-              <option value="" selected>${msg("Jump to my message")}</option>
-              ${mine.map(
-                (m, i) =>
-                  html`<option value=${m.id}>
-                    ${`${String(i + 1)}. ${jumpPreview(m.text)}`}
-                  </option>`,
-              )}
-            </select>`
-      }
-      <select aria-label=${msg("Text size")} @change=${this.onDisplaySelect("fontSize")}>
-        <option value="small" ?selected=${fontSize === "small"}>${msg("Small text")}</option>
-        <option value="normal" ?selected=${fontSize === "normal"}>${msg("Normal text")}</option>
-        <option value="large" ?selected=${fontSize === "large"}>${msg("Large text")}</option>
-      </select>
-      <select aria-label=${msg("Chat width")} @change=${this.onDisplaySelect("width")}>
-        <option value="narrow" ?selected=${width === "narrow"}>${msg("Narrow")}</option>
-        <option value="normal" ?selected=${width === "normal"}>${msg("Normal width")}</option>
-        <option value="wide" ?selected=${width === "wide"}>${msg("Wide")}</option>
+      <select aria-label=${msg("Jump to my message")} @change=${this.jumpToMessage}>
+        <option value="" selected>${msg("Jump to my message")}</option>
+        ${mine.map(
+          (m, i) =>
+            html`<option value=${m.id}>${`${String(i + 1)}. ${jumpPreview(m.text)}`}</option>`,
+        )}
       </select>
     </div>`;
-  }
-
-  private onDisplaySelect(field: keyof ChatDisplay) {
-    return (event: Event) => {
-      const { value } = event.currentTarget as HTMLSelectElement;
-      changeDisplay(parseDisplay({ ...this.display, [field]: value }));
-    };
   }
 
   private onDisplayChange = (event: Event) => {
