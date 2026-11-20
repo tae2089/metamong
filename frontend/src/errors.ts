@@ -17,6 +17,14 @@ export function isAppClosing(err: unknown): boolean {
   return causeOf(err)?.code === "closed";
 }
 
+/**
+ * Reports whether a rejected binding call failed because Claude Code has no
+ * login (spec §4.2.1). Callers show the login card instead of a dialog.
+ */
+export function isLoginRequired(err: unknown): boolean {
+  return causeOf(err)?.code === "login_required";
+}
+
 /** The text for a failure the UI cannot explain better. */
 export function genericErrorText(): string {
   return msg("Could not complete the action.");
@@ -33,6 +41,9 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   invalid_text: () => msg("The input text is not valid."),
   restore_failed: () => msg("Could not restore the session."),
   agent_not_found: () => msg("Could not find Claude Code. Check that claude is installed."),
+  login_required: () => msg("Log in to Claude first."),
+  login_not_running: () => msg("The login is not running. Start it again."),
+  invalid_login_code: () => msg("The login code is not valid."),
   mcp_name_taken: () =>
     msg("Claude already has an MCP server named metamong. Rename or remove it."),
   unsafe_workdir: () => msg("The work folder is not safe to give to the agent."),

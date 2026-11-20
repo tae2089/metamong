@@ -48,6 +48,7 @@ func runApp() error {
 	application.RegisterEvent[desktop.InputClosed](desktop.EventInputClosed)
 	application.RegisterEvent[desktop.ChatMessages](desktop.EventChatMessages)
 	application.RegisterEvent[string](desktop.EventPermissionsChanged)
+	application.RegisterEvent[desktop.LoginChanged](desktop.EventLoginChanged)
 	application.RegisterEvent[desktop.SessionInfo](desktop.EventSessionChanged)
 	application.RegisterEvent[desktop.FormSubmit](desktop.EventFormSubmit)
 	application.RegisterEvent[desktop.FormCancel](desktop.EventFormCancel)

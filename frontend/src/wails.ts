@@ -3,7 +3,7 @@
 // logic beyond normalizing binding results (nil slices, status strings): each
 // function is one binding call or one event subscription.
 import { msg } from "@lit/localize";
-import { Clipboard, Dialogs, Events, System } from "@wailsio/runtime";
+import { Browser, Clipboard, Dialogs, Events, System } from "@wailsio/runtime";
 import {
   API as CanvasAPI,
   Service as CanvasService,
@@ -26,6 +26,7 @@ import {
   FormRejected,
   FormSubmit,
   InputClosed,
+  LoginChanged,
   PermissionChanged,
   SessionChanged,
   SurfaceChanged,
@@ -183,6 +184,38 @@ export async function interruptSession(sessionId: string): Promise<void> {
 /** Subscribes to session:changed and returns the unsubscribe function. */
 export function onSessionChanged(cb: (s: SessionInfo) => void): () => void {
   return Events.On(SessionChanged, (ev) => cb(toInfo(ev.data)));
+}
+
+/** A login:changed payload (spec §4.2.1). url is set only while waiting. */
+export interface LoginChange {
+  state: "waiting" | "done" | "failed" | "cancelled";
+  url: string;
+}
+
+/** Reports whether Claude Code has a login. */
+export async function loginStatus(): Promise<boolean> {
+  return SessionService.LoginStatus();
+}
+
+export async function startLogin(): Promise<void> {
+  await SessionService.StartLogin();
+}
+
+export async function submitLoginCode(code: string): Promise<void> {
+  await SessionService.SubmitLoginCode(code);
+}
+
+export async function cancelLogin(): Promise<void> {
+  await SessionService.CancelLogin();
+}
+
+export function onLoginChanged(cb: (c: LoginChange) => void): () => void {
+  return Events.On(LoginChanged, (ev) => cb(ev.data as LoginChange));
+}
+
+/** Opens a login page from login:changed, which Go limits to Anthropic hosts. */
+export async function openURL(url: string): Promise<void> {
+  await Browser.OpenURL(url);
 }
 
 /** Starts a new session and returns its session_id. */

@@ -11,6 +11,8 @@ const fake = vi.hoisted(() => ({
   reopen: (() => Promise.resolve()) as (id: string) => Promise<void>,
   reopened: [] as string[],
   errors: [] as { title: string; message: string }[],
+  loggedIn: (() => Promise.resolve(true)) as () => Promise<boolean>,
+  loginCancels: 0,
   /** Window calls in order: "drag" or "zoom". */
   window: [] as string[],
 }));
@@ -34,11 +36,18 @@ vi.mock("./wails", () => ({
     fake.errors.push({ title, message });
     return Promise.resolve();
   },
+  loginStatus: () => fake.loggedIn(),
+  cancelLogin: () => {
+    fake.loginCancels++;
+    return Promise.resolve();
+  },
   startWindowDrag: () => fake.window.push("drag"),
   toggleWindowZoom: () => fake.window.push("zoom"),
 }));
 // Each session view has its own tests; here it is an empty element.
 vi.mock("./metamong-session", () => ({}));
+// The login card has its own tests; here it is an empty element.
+vi.mock("./metamong-login", () => ({}));
 
 import "./metamong-app";
 import type { MetamongApp } from "./metamong-app";
@@ -109,10 +118,12 @@ describe("metamong-app", () => {
     fake.create = () => Promise.resolve("");
     fake.close = () => Promise.resolve();
     fake.closed = [];
+    fake.loginCancels = 0;
     fake.reopen = () => Promise.resolve();
     fake.reopened = [];
     fake.errors = [];
     fake.window = [];
+    fake.loggedIn = () => Promise.resolve(true);
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -193,6 +204,107 @@ describe("metamong-app", () => {
 
     await vi.waitFor(() => expect(fake.errors).toHaveLength(1));
     expect(fake.errors[0].message).toContain("denied");
+  });
+
+  it("shows the login card instead of the new session button without a Claude login", async () => {
+    fake.loggedIn = () => Promise.resolve(false);
+    const el = await mount();
+
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull());
+    expect(() => button(el.shadowRoot?.querySelector(".empty"), "새 세션")).toThrow();
+  });
+
+  it("shows no login card when Claude has a login", async () => {
+    const el = await mount();
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-login")).toBeNull();
+  });
+
+  it("shows no login card when the login status cannot be read", async () => {
+    fake.loggedIn = () => Promise.reject(new Error("claude not found"));
+    const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-login")).toBeNull();
+    expect(() => button(el.shadowRoot, "새 세션")).not.toThrow();
+  });
+
+  it("shows the login card instead of a dialog when a session needs a login", async () => {
+    fake.create = () =>
+      Promise.reject(new Error("claude login required", { cause: { code: "login_required" } }));
+    const el = await mount();
+
+    button(el.shadowRoot, "새 세션").click();
+
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull());
+    expect(fake.errors).toEqual([]);
+  });
+
+  it("shows the login card instead of a dialog when a reopen needs a login", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () =>
+      Promise.reject(new Error("claude login required", { cause: { code: "login_required" } }));
+    const el = await mount();
+
+    button(tabs(el)[0], "세션 다시 열기").click();
+
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull());
+    expect(fake.errors).toEqual([]);
+  });
+
+  it("leaves open sessions visible at start without a Claude login", async () => {
+    fake.loggedIn = () => Promise.resolve(false);
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-login")).toBeNull();
+  });
+
+  it("lets the user close the login card over open sessions", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () =>
+      Promise.reject(new Error("claude login required", { cause: { code: "login_required" } }));
+    const el = await mount();
+    button(tabs(el)[0], "세션 다시 열기").click();
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull());
+
+    button(el.shadowRoot, "로그인 닫기").click();
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-login")).toBeNull();
+  });
+
+  it("ends a running login when the user closes the login card", async () => {
+    fake.list = () => Promise.resolve([info("a", "first", "exited")]);
+    fake.reopen = () =>
+      Promise.reject(new Error("claude login required", { cause: { code: "login_required" } }));
+    const el = await mount();
+    button(tabs(el)[0], "세션 다시 열기").click();
+    await vi.waitFor(() => expect(el.shadowRoot?.querySelector("metamong-login")).not.toBeNull());
+
+    button(el.shadowRoot, "로그인 닫기").click();
+
+    expect(fake.loginCancels).toBe(1);
+  });
+
+  it("closes the login card when the login is done", async () => {
+    fake.loggedIn = () => Promise.resolve(false);
+    const el = await mount();
+    const card = await vi.waitFor(() => {
+      const c = el.shadowRoot?.querySelector("metamong-login");
+      if (!c) throw new Error("no login card");
+      return c;
+    });
+
+    card.dispatchEvent(new CustomEvent("login-done"));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-login")).toBeNull();
+    expect(() => button(el.shadowRoot, "새 세션")).not.toThrow();
   });
 
   it("shows no dialog when the app is closing", async () => {

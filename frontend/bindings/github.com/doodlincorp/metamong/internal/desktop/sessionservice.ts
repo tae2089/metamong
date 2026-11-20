@@ -34,6 +34,13 @@ export function AnswerQuestion(sessionID: string, requestID: string, answers: { 
 }
 
 /**
+ * CancelLogin ends the running login. It does nothing when none runs.
+ */
+export function CancelLogin(): $CancellablePromise<void> {
+    return $Call.ByID(3815784175);
+}
+
+/**
  * ChangeModel resumes the conversation in the same tab with a new model.
  */
 export function ChangeModel(sessionID: string, model: string, effort: string, fastMode: boolean): $CancellablePromise<void> {
@@ -108,6 +115,13 @@ export function Interrupt(sessionID: string): $CancellablePromise<void> {
  */
 export function List(): $CancellablePromise<$models.SessionInfo[] | null> {
     return $Call.ByID(2098918728);
+}
+
+/**
+ * LoginStatus reports whether Claude Code has a login (spec §4.2.1).
+ */
+export function LoginStatus(): $CancellablePromise<boolean> {
+    return $Call.ByID(2068302007);
 }
 
 /**
@@ -190,6 +204,14 @@ export function SetChatPermissions(sessionID: string, chat: boolean): $Cancellab
 }
 
 /**
+ * StartLogin starts the Claude login and reports it with login:changed. It
+ * does nothing while a login runs.
+ */
+export function StartLogin(): $CancellablePromise<void> {
+    return $Call.ByID(2569372033);
+}
+
+/**
  * SubagentMessages returns a bounded, read-only view of a subagent transcript.
  */
 export function SubagentMessages(sessionID: string, id: string): $CancellablePromise<transcript$0.Message[] | null> {
@@ -201,6 +223,13 @@ export function SubagentMessages(sessionID: string, id: string): $CancellablePro
  */
 export function Subagents(sessionID: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(2394207084, sessionID);
+}
+
+/**
+ * SubmitLoginCode passes the code the login page showed to the running login.
+ */
+export function SubmitLoginCode(code: string): $CancellablePromise<void> {
+    return $Call.ByID(1541461828, code);
 }
 
 /**

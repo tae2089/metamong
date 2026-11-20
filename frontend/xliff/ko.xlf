@@ -1542,6 +1542,62 @@
   <source>Terminal search text</source>
   <target>터미널 검색어</target>
 </trans-unit>
+<trans-unit id="sb2ccc16e298ba4f9">
+  <source>Log in to Claude</source>
+  <target>Claude에 로그인</target>
+</trans-unit>
+<trans-unit id="s10c5b5219dbd7e7e">
+  <source>Finish logging in in your browser.</source>
+  <target>브라우저에서 로그인을 마쳐 주세요.</target>
+</trans-unit>
+<trans-unit id="scfe3076716dfb5de">
+  <source>If the page shows a code, paste it here.</source>
+  <target>페이지에 코드가 보이면 여기에 붙여 넣어 주세요.</target>
+</trans-unit>
+<trans-unit id="sca0436d9111c7d2b">
+  <source>Login code</source>
+  <target>로그인 코드</target>
+</trans-unit>
+<trans-unit id="s393fa33e92e1b35c">
+  <source>Send code</source>
+  <target>코드 보내기</target>
+</trans-unit>
+<trans-unit id="sb2186d5c1959661e">
+  <source>Open the login page</source>
+  <target>로그인 페이지 열기</target>
+</trans-unit>
+<trans-unit id="sb7f247e16162f186">
+  <source>Could not finish the login.</source>
+  <target>로그인을 마치지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="scd1dd6ff53d0d01a">
+  <source>Try again</source>
+  <target>다시 시도</target>
+</trans-unit>
+<trans-unit id="scff9ed5099df99ea">
+  <source>Metamong uses your Claude Code login. Log in once to start sessions.</source>
+  <target>메타몽은 Claude Code 로그인을 씁니다. 한 번 로그인하면 세션을 시작할 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s340c09bdc77a4c93">
+  <source>Log in to Claude first.</source>
+  <target>먼저 Claude에 로그인해 주세요.</target>
+</trans-unit>
+<trans-unit id="sdea5b0b6b0f6472c">
+  <source>The login is not running. Start it again.</source>
+  <target>로그인이 진행 중이 아닙니다. 다시 시작해 주세요.</target>
+</trans-unit>
+<trans-unit id="s5ae43037200c00a9">
+  <source>The login code is not valid.</source>
+  <target>로그인 코드가 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s105e73f26057bffe">
+  <source>Close login</source>
+  <target>로그인 닫기</target>
+</trans-unit>
+<trans-unit id="s5c763084d034350d">
+  <source>Could not cancel the login</source>
+  <target>로그인을 취소할 수 없습니다</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -7,6 +7,7 @@ import type {
   ChatMessage,
   InputClose,
   InputEnd,
+  LoginChange,
   PermissionRequest,
   SessionInfo,
   Surface,
@@ -41,6 +42,10 @@ type Calls = {
   errors: { title: string; message: string }[];
   submits: { sessionId: string; surfaceId: string; revision: number; values: unknown }[];
   cancels: { sessionId: string; surfaceId: string; revision: number }[];
+  /** Login calls in order: "start", "code <code>", "cancel". */
+  login: string[];
+  /** URLs the UI asked the system browser to open. */
+  opened: string[];
 };
 
 /** When set, writeTerminal rejects with this message. */
@@ -51,6 +56,10 @@ let allowCanvasDelete = true;
 let allowConversationClear = true;
 let failCanvasAPI = false;
 let failTerminalRestore = false;
+/** Claude Code has a login unless the page opens with ?logged-out=1. */
+let loggedIn = new URLSearchParams(location.search).get("logged-out") !== "1";
+let loginRunning = false;
+const loginListeners = new Set<(c: LoginChange) => void>();
 
 const sessionListeners = new Set<(s: SessionInfo) => void>();
 const surfaceListeners = new Set<(sessionId: string, s: Surface) => void>();
@@ -82,6 +91,8 @@ const calls: Calls = {
   errors: [],
   submits: [],
   cancels: [],
+  login: [],
+  opened: [],
 };
 
 /**
@@ -215,13 +226,64 @@ export function onSessionChanged(cb: (s: SessionInfo) => void): () => void {
   return () => sessionListeners.delete(cb);
 }
 
+function loginChanged(c: LoginChange) {
+  loginListeners.forEach((cb) => cb({ ...c }));
+}
+
+function loginRequired(): Error {
+  return new Error("claude login required", { cause: { code: "login_required" } });
+}
+
+export async function loginStatus(): Promise<boolean> {
+  return loggedIn;
+}
+
+/** Like Go: a second start while one runs does nothing; the URL comes after waiting. */
+export async function startLogin(): Promise<void> {
+  calls.login.push("start");
+  if (loginRunning) return;
+  loginRunning = true;
+  loginChanged({ state: "waiting", url: "" });
+  setTimeout(() => {
+    if (loginRunning)
+      loginChanged({ state: "waiting", url: "https://claude.com/cai/oauth/authorize?state=e2e" });
+  }, 0);
+}
+
+/** The code "rejected" ends the login without a login, as a refused code does. */
+export async function submitLoginCode(code: string): Promise<void> {
+  calls.login.push(`code ${code}`);
+  if (!loginRunning) throw new Error("no login running", { cause: { code: "login_not_running" } });
+  loginRunning = false;
+  loggedIn = code !== "rejected";
+  setTimeout(() => loginChanged({ state: loggedIn ? "done" : "failed", url: "" }), 0);
+}
+
+export async function cancelLogin(): Promise<void> {
+  calls.login.push("cancel");
+  if (!loginRunning) return;
+  loginRunning = false;
+  setTimeout(() => loginChanged({ state: "cancelled", url: "" }), 0);
+}
+
+export function onLoginChanged(cb: (c: LoginChange) => void): () => void {
+  loginListeners.add(cb);
+  return () => loginListeners.delete(cb);
+}
+
+export async function openURL(url: string): Promise<void> {
+  calls.opened.push(url);
+}
+
 export async function newSession(): Promise<string> {
+  if (!loggedIn) throw loginRequired();
   const id = `s${nextId++}`;
   changed({ session_id: id, title: "새 세션", status: "idle", warnings: [] });
   return id;
 }
 
 export async function reopenSession(sessionId: string): Promise<void> {
+  if (!loggedIn) throw loginRequired();
   calls.reopened.push(sessionId);
 }
 

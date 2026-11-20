@@ -43,6 +43,7 @@
 | D21 | 캔버스 페이지 | 세션 캔버스를 페이지(탭) 여러 개로 나눈다. Agent가 `render_ui` · `request_input`의 `page`로 페이지를 만든다. 사용자는 탭을 고르기만 한다 | 대시보드와 목록, 세부 화면을 한 그리드에 쌓으면 캔버스가 길어진다. 페이지를 Agent만 만들면 도구 인자 하나로 끝나고, 사용자가 만든 빈 페이지를 저장할 곳이 필요 없다 |
 | D22 | 세부 패널 | `render_ui`의 `display: "panel"`로 그리드에 보이지 않는 surface를 그린다. A2UI `event` action `open`이 그 surface를 캔버스 오른쪽 패널에 연다. 여는 동작은 캔버스 안에서 끝나고 백엔드와 Agent로 가지 않는다 | 표 행을 눌러 세부 내용을 보는 흐름을 Agent 왕복 없이 만든다. Agent가 행마다 세부 surface를 미리 그리므로 바로 열린다 |
 | D23 | 캔버스 동작 메시지 (2단계) | A2UI 동작을 정해진 꼴의 요청 초안으로 만든다. 사용자는 터미널의 일반 입력창에 붙여 넣고 전송한다. 자동 전송은 안전한 전달 경로 검증 뒤에 검토한다 | 캔버스 클릭이 터미널 권한 확인에 입력을 보내지 않아야 한다 |
+| D24 | 앱 안 로그인 · 초기 설정 | 로그인 · 폴더 신뢰 · MCP 첫 승인을 터미널이 아니라 대화 화면의 카드로 처리한다. 1단계는 로그인이다. `claude auth status`로 확인하고 `claude auth login`을 짧게 띄워 브라우저 로그인을 기다린다 | 채팅 앱에서 Claude의 터미널 화면을 열어 설정하게 하는 것은 좋은 경험이 아니다. 두 명령은 Claude Code CLI 문서에 있는 계약이다 |
 
 ## 4. 아키텍처
 
@@ -136,7 +137,7 @@ Agent의 작업 디렉터리는 `~/.metamong`이다(D19). 폴더가 없으면 �
 
    `--allowedTools`는 뒤따르는 위치 인자를 모두 도구 이름으로 받는다. 초기 프롬프트 같은 위치 인자를 넘기려면 `--allowedTools`보다 앞에 둔다.
 
-   Claude Code는 시작할 때 아래 확인 창을 터미널에 띄울 수 있다. 메타몽은 이 창을 건너뛰지 않는다. 사용자가 터미널에서 답하기 전까지 메타몽 도구는 연결되지 않는다.
+   Claude Code는 시작할 때 아래 확인 창을 터미널에 띄울 수 있다. 로그인은 세션을 시작하기 전에 메타몽이 따로 확인한다(§4.2.1). 메타몽은 이 창을 건너뛰지 않는다. 사용자가 터미널에서 답하기 전까지 메타몽 도구는 연결되지 않는다.
 
    - `~/.metamong`을 처음 열 때의 "이 폴더를 신뢰하는가" 창. 기본 선택은 종료다. Claude Code가 답을 기억하면 다음 세션부터는 뜨지 않는다.
    - 작업 디렉터리에 `.mcp.json`이 있을 때의 "New MCP server found in this project" 승인 창. 메타몽은 `~/.metamong`에 `.mcp.json`을 만들지 않으므로, 사용자나 agent가 그 파일을 넣었을 때만 뜬다.
@@ -155,6 +156,17 @@ Agent의 작업 디렉터리는 `~/.metamong`이다(D19). 폴더가 없으면 �
    나머지 환경변수는 앱 프로세스에서 그대로 물려받는다. 같은 이름이 이미 있으면 위 값으로 바꾼다. 앱을 Claude Code 세션 안에서 띄우면(예: Claude Code 안에서 `wails3 task dev`) `CLAUDECODE` · `CLAUDE_CODE_*`가 물려 들어가고, 자식 Claude Code가 transcript를 쓰지 않아 대화 화면이 빈다(§10). 메타몽은 이 변수들을 걸러 내지 않는다. Finder에서 연 앱에는 이 변수들이 없다. 개발 중에는 앱을 Claude Code 밖의 터미널에서 띄운다.
 
 5. PTY 출력을 프론트엔드 터미널로 전달한다.
+
+#### 4.2.1 로그인 확인 (D24)
+
+- 새 세션, 다시 열기, 갈라내기, 설정을 바꿔 다시 실행하기는 1단계 전에 `claude auth status`를 실행한다. 작업 디렉터리는 `~/.metamong`이고 제한 시간은 15초다. 종료 코드 0이면 로그인된 것이고, 1이면 로그인되지 않은 것이다. 출력 내용(계정 · 조직 정보)은 읽지 않고 로그에 남기지 않는다.
+- 로그인되지 않았으면 세션을 시작하지 않고 `login_required` 오류를 돌려준다. 다른 종료 코드나 실행 실패는 기존 시작 실패와 같다. 이미 실행 중인 세션은 그대로 둔다.
+- 앱을 열 때 프론트엔드는 `SessionService.LoginStatus()`로 로그인 상태를 묻는다. 로그인되지 않았으면 빈 화면의 "새 세션" 버튼 대신 로그인 카드를 보인다. 세션이 열려 있으면 앱을 열 때는 카드를 보이지 않는다. 세션 시작이 `login_required`로 실패하면 오류 창 대신 로그인 카드를 보인다. 세션이 열려 있으면 카드는 주 영역 위에 뜨고, 사용자가 닫을 수 있다.
+- 로그인 카드의 버튼은 `SessionService.StartLogin()`을 부른다. Go는 `claude auth login`을 PTY 없이 자식 프로세스로 띄운다. 이 명령이 브라우저를 열고 로그인 완료를 기다린다. 한 번에 하나만 띄운다. 이미 떠 있으면 아무것도 하지 않는다.
+- Go는 그 출력에서 `https://` 로그인 주소를 찾으면 `login:changed`의 `url`로 알린다. 카드는 "브라우저가 열리지 않았으면" 아래에 그 주소를 여는 버튼을 보인다. 주소의 호스트가 `claude.com`, `claude.ai`, `anthropic.com`이나 그 하위 도메인이 아니면 알리지 않는다.
+- 브라우저가 코드를 보여 주는 로그인 방식이면 사용자는 카드의 입력칸에 코드를 붙여 넣는다. `SessionService.SubmitLoginCode(code)`는 그 코드에 줄바꿈을 붙여 자식 프로세스의 표준 입력에 쓴다. 코드는 공백 없는 출력 가능한 ASCII 1–512자만 받고, 로그와 오류 메시지에 남기지 않는다.
+- 자식 프로세스가 끝나면 `claude auth status`를 다시 실행해 결과를 정한다. 로그인되었으면 `done`, 아니면 `failed`다. `SessionService.CancelLogin()`은 자식 프로세스 그룹을 끝내고 `cancelled`로 알린다. 앱을 끝낼 때도 자식 프로세스 그룹을 끝낸다.
+- 프론트엔드는 `done`을 받으면 로그인 카드를 닫는다. 로그인 카드를 연 동작이 세션 시작이었으면 그 동작을 다시 하지 않는다. 사용자가 다시 누른다.
 
 ### 4.3 세션 종료 흐름
 
@@ -205,6 +217,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `form:rejected` | `{"session_id", "surface_id", "revision"}`. 받은 `form:submit` · `form:cancel`의 값 그대로 | 백엔드가 `form:submit` · `form:cancel`을 받아들이지 않았을 때(아래). 프론트엔드는 그 폼이 아직 `waiting`이면 잠금을 풀고 알린다 |
 | `chat:messages` | `{"session_id", "replace", "messages"}`. `messages`는 §4.6의 메시지 배열 | transcript에서 새 메시지를 읽었을 때. `replace`가 참이면 그 세션의 대화 화면을 통째로 바꾼다 |
 | `permission:changed` | 세션 ID 문자열 | 대화의 권한·질문 대기 목록이 바뀌었을 때 |
+| `login:changed` | `{"state", "url"}`. `state`는 `waiting` · `done` · `failed` · `cancelled`. `url`은 `waiting`일 때 찾은 로그인 주소이고, 없으면 빈 문자열이다 | 로그인 자식 프로세스의 상태가 바뀔 때(§4.2.1) |
 | `session:changed` | `{"session_id", "title", "status", "warnings"}`. `title`이 빈 문자열이면 아직 제목이 없는 세션이다. `status`는 §4.4의 값이고, agent를 띄운 뒤 첫 상태가 오기 전에는 `idle`이다. `warnings`는 세션 시작이나 다시 열기 때 찾은 설정 파일의 `~/.metamong` 기준 상대 경로 배열이다. 없으면 빈 배열이다(§4.2) | 세션이 생기거나 제목 · 상태가 바뀌거나 닫힐 때. 닫히면 `status`가 `closed`다 |
 
 프론트엔드에서 Go로 보내는 것:
@@ -245,6 +258,10 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.Subagents(session_id)` | 세션 ID | 그 세션에 저장된 하위 에이전트 대화 ID 목록. 최근에 수정한 순서이고 최대 256개다. 더 오래된 대화는 목록에 없다 |
 | `SessionService.SubagentMessages(session_id, id)` | 세션 ID, 하위 에이전트 대화 ID | 그 하위 에이전트 대화의 읽기 전용 메시지 배열(크기 제한) |
 | `SessionService.MCPServers(session_id)` | 세션 ID | 세션 작업 폴더에서 `claude mcp list`로 MCP 서버 이름과 연결 상태를 읽는다(`/mcp`, §4.6) |
+| `SessionService.LoginStatus()` | 없음 | Claude Code에 로그인되어 있는지 돌려준다(§4.2.1) |
+| `SessionService.StartLogin()` | 없음 | `claude auth login`을 띄운다. 이미 떠 있으면 아무것도 하지 않는다(§4.2.1) |
+| `SessionService.SubmitLoginCode(code)` | 브라우저가 보여 준 로그인 코드 | 떠 있는 로그인 프로세스의 표준 입력에 쓴다. 떠 있지 않으면 `login_not_running` 오류 |
+| `SessionService.CancelLogin()` | 없음 | 떠 있는 로그인 프로세스를 끝낸다 |
 | `TerminalService.Output(session_id)` | 세션 ID | 메모리의 최근 PTY 출력(최대 1 MiB)과 스트림 위치를 돌려준다(§4.7 터미널 복원) |
 | `canvas.API.Register(name, url, query, schema)` | 작업 이름, URL, 쿼리 키 목록, 응답 JSON Schema | 새 읽기 작업을 설정 파일에 저장하고 바로 반영한다. `bearer`는 받지 않고 기존 이름은 덮어쓰지 않는다(§4.13) |
 | `canvas.API.Check(name, args)` | 등록된 작업 이름, 인자 | 시험 GET을 보내 연결·응답 스키마 상태만 돌려준다(§4.13) |

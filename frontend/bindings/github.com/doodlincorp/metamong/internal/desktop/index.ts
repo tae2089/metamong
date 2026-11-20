@@ -16,6 +16,7 @@ export type {
     FormRejected,
     FormSubmit,
     InputClosed,
+    LoginChanged,
     SessionInfo,
     TerminalOutput
 } from "./models.js";

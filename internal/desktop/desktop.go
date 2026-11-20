@@ -247,11 +247,17 @@ type Controller struct {
 	// carries its last state and no write follows its delete. Lock it before
 	// mu.
 	saveMu sync.Mutex
+	// loginEmitMu makes a change of the running login and its login:changed
+	// event one step, so events of an ended login never follow those of a
+	// newer one. Lock it before mu.
+	loginEmitMu sync.Mutex
 
 	mu     sync.Mutex
 	closed bool
 	tabs   map[string]*tab
-	seq    int
+	// login is the running "claude auth login", or nil.
+	login *loginRun
+	seq   int
 	// abandoned counts starts of tabs closed while starting. They still
 	// count toward MaxSessions until the start ends.
 	abandoned int
@@ -443,6 +449,10 @@ func (c *Controller) lookup(sessionID string) (*tab, error) {
 func (c *Controller) Close(ctx context.Context) error {
 	c.mu.Lock()
 	c.closed = true
+	if c.login != nil {
+		c.login.cancelled = true
+		c.login.cancel()
+	}
 	tabs := make([]*tab, 0, len(c.tabs))
 	sessions := make(map[*tab]*session.Session, len(c.tabs))
 	for _, t := range c.tabs {
@@ -507,6 +517,9 @@ func (c *Controller) newSession(model, forkFrom, checkpoint string) (string, err
 	warnings, err := workdir.Prepare(c.dir)
 	if err != nil {
 		return "", fmt.Errorf("prepare agent working directory: %w", err)
+	}
+	if err := c.requireLogin(); err != nil {
+		return "", err
 	}
 	id, err := randomHex(sessionIDBytes)
 	if err != nil {
@@ -750,6 +763,9 @@ func (c *Controller) reopen(sessionID string, options *launchOptions) error {
 	warnings, err := workdir.Prepare(c.dir)
 	if err != nil {
 		return fmt.Errorf("prepare agent working directory: %w", err)
+	}
+	if err := c.requireLogin(); err != nil {
+		return err
 	}
 
 	c.mu.Lock()
@@ -1409,6 +1425,10 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 	if sess.WaitingForConfirmation() {
 		return uierr.New("permission_pending", "a permission request is open")
 	}
+	// The restart closes the session first, so check the login before that.
+	if err := c.requireLogin(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
 	defer cancel()
 	if err := sess.Close(ctx); err != nil {
@@ -1528,6 +1548,9 @@ var errorCodes = []struct {
 	{ErrInvalidText, "invalid_text"},
 	{ErrRestore, "restore_failed"},
 	{session.ErrAgentNotFound, "agent_not_found"},
+	{ErrLoginRequired, "login_required"},
+	{ErrLoginNotRunning, "login_not_running"},
+	{session.ErrInvalidLoginCode, "invalid_login_code"},
 	{session.ErrMCPServerNameTaken, "mcp_name_taken"},
 	{workdir.ErrUnsafe, "unsafe_workdir"},
 }

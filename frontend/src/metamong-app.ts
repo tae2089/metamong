@@ -2,16 +2,19 @@ import { msg, str } from "@lit/localize";
 import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
-import { errorText, isAppClosing } from "./errors";
+import { errorText, isAppClosing, isLoginRequired } from "./errors";
 import "./metamong-api-settings";
+import "./metamong-login";
 import "./metamong-notices";
 import "./metamong-session";
 import { addNotice, noticeFor, readNotices, running, writeNotices, type Notice } from "./notices";
-import { reopenIcon } from "./icons";
+import { closeIcon, reopenIcon } from "./icons";
 import { controls } from "./styles";
 import {
   closeSession,
+  cancelLogin,
   listSessions,
+  loginStatus,
   newSession,
   onSessionChanged,
   reopenSession,
@@ -112,6 +115,8 @@ export class MetamongApp extends LitElement {
     panelWidth: { state: true },
     sidebarOpen: { state: true },
     notices: { state: true },
+    loginNeeded: { state: true },
+    loginAsked: { state: true },
   };
 
   declare sessions: SessionInfo[];
@@ -126,6 +131,10 @@ export class MetamongApp extends LitElement {
   declare panelWidth: number;
   /** False while the user has collapsed the session sidebar. */
   declare sidebarOpen: boolean;
+  /** True while Claude Code has no login; the empty state shows the login card (spec §4.2.1). */
+  declare loginNeeded: boolean;
+  /** True after a session start needed a login; the login card shows over open sessions. */
+  declare loginAsked: boolean;
   private unsubscribe?: () => void;
   /** Sessions that closed while the initial list was loading. */
   private closedDuringLoad = new Set<string>();
@@ -269,7 +278,20 @@ export class MetamongApp extends LitElement {
         color: var(--mm-text);
       }
       .main {
+        position: relative;
         min-height: 0;
+      }
+      .login-over {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        overflow: auto;
+        background: color-mix(in srgb, var(--mm-bg) 85%, transparent);
+      }
+      .login-close {
+        position: absolute;
+        top: 8px;
+        right: 8px;
       }
       .empty,
       .error {
@@ -303,6 +325,8 @@ export class MetamongApp extends LitElement {
     this.panelWidth = readPanelWidth();
     this.sidebarOpen = readSidebarOpen();
     this.notices = readNotices();
+    this.loginNeeded = false;
+    this.loginAsked = false;
   }
 
   override willUpdate(changed: PropertyValues<this>) {
@@ -320,6 +344,7 @@ export class MetamongApp extends LitElement {
     // Capture phase, so Cmd+B works while the terminal or a text box has focus.
     window.addEventListener("keydown", this.onShortcut, true);
     void this.load();
+    void this.checkLogin();
   }
 
   override disconnectedCallback() {
@@ -428,12 +453,45 @@ export class MetamongApp extends LitElement {
     if (this.sessions.some((s) => s.session_id === e.detail)) this.activeId = e.detail;
   }
 
+  /** Shows the login card when Claude Code has no login. An unreadable status shows nothing; starting a session reports it. */
+  private async checkLogin() {
+    try {
+      if (!(await loginStatus())) this.loginNeeded = true;
+    } catch {
+      // A session start reports the same failure with its reason.
+    }
+  }
+
+  private askLogin() {
+    this.loginNeeded = true;
+    this.loginAsked = true;
+  }
+
+  private loginDone() {
+    this.loginNeeded = false;
+    this.loginAsked = false;
+  }
+
+  /** Closes the login card over open sessions and ends a login it started. */
+  private async closeLogin() {
+    this.loginAsked = false;
+    try {
+      await cancelLogin();
+    } catch (err) {
+      await showError(msg("Could not cancel the login"), errorText(err));
+    }
+  }
+
   private async create() {
     try {
       const model = this.renderRoot.querySelector<HTMLSelectElement>("#new-session-model")?.value;
       this.activeId = await newSession(model);
     } catch (err) {
       if (isAppClosing(err)) return;
+      if (isLoginRequired(err)) {
+        this.askLogin();
+        return;
+      }
       await showError(msg("Could not start a new session"), errorText(err));
     }
   }
@@ -442,8 +500,12 @@ export class MetamongApp extends LitElement {
     try {
       this.activeId = await forkSession(sessionId, through);
     } catch (err) {
-      if (!isAppClosing(err))
-        await showError(msg("Could not fork the conversation"), errorText(err));
+      if (isAppClosing(err)) return;
+      if (isLoginRequired(err)) {
+        this.askLogin();
+        return;
+      }
+      await showError(msg("Could not fork the conversation"), errorText(err));
     }
   }
 
@@ -505,6 +567,10 @@ export class MetamongApp extends LitElement {
         this.mutedAfterFailedReopen.add(sessionId);
       }
       if (isAppClosing(err)) return;
+      if (isLoginRequired(err)) {
+        this.askLogin();
+        return;
+      }
       await showError(msg("Could not reopen the session"), errorText(err));
     }
   }
@@ -659,7 +725,7 @@ export class MetamongApp extends LitElement {
       </nav>
       <div class="content">
         <div class="main">
-          ${this.renderStatus()}
+          ${this.renderStatus()} ${this.renderLogin()}
           ${repeat(
             this.sessions,
             (s) => s.session_id,
@@ -732,6 +798,31 @@ export class MetamongApp extends LitElement {
     </div>`;
   }
 
+  /**
+   * The login card: in place of the empty state, or over the open sessions
+   * after a session start needed a login. Only the card over sessions closes.
+   */
+  private renderLogin() {
+    if (this.loading) return null;
+    if (this.sessions.length === 0) {
+      if (!this.loginNeeded) return null;
+      return html`<metamong-login @login-done=${this.loginDone}></metamong-login>`;
+    }
+    if (!this.loginAsked) return null;
+    return html`<div class="login-over">
+      <button
+        type="button"
+        class="icon login-close"
+        aria-label=${msg("Close login")}
+        title=${msg("Close login")}
+        @click=${this.closeLogin}
+      >
+        ${closeIcon(14)}
+      </button>
+      <metamong-login @login-done=${this.loginDone}></metamong-login>
+    </div>`;
+  }
+
   private renderStatus() {
     if (this.loadError) {
       return html`<p class="error">${msg(str`Could not load the sessions: ${this.loadError}`)}</p>`;
@@ -740,6 +831,7 @@ export class MetamongApp extends LitElement {
       return html`<p class="empty">Loading…</p>`;
     }
     if (this.sessions.length === 0) {
+      if (this.loginNeeded) return null;
       return html`<div class="empty">
         <p>${msg("No open sessions.")}</p>
         <button type="button" class="start" @click=${this.create}>${msg("New session")}</button>

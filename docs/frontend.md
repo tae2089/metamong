@@ -13,6 +13,7 @@ frontend/src/
   metamong-app.ts             # session sidebar, "New session" button, reopen, notices, sidebar and panel toggles, session:changed
   metamong-session.ts         # one tab: canvas | agent panel (chat or terminal), reopen button (asks the app with a `reopen` event)
   metamong-notices.ts         # title bar bell, notice list and top-right toasts
+  metamong-login.ts           # Claude login card: start, login page link, code, cancel, retry
   notices.ts                  # notice rules and their localStorage copy
   metamong-terminal.ts        # xterm.js wrapper for one session's PTY
   hangul.ts                   # holds the Hangul syllable WebKit types without composition events
@@ -35,7 +36,8 @@ frontend/src/
 - 세션별 컴포넌트(`terminal`, `chat`, `canvas`)는 `sessionId`를 받아 연결될 때 직접 이벤트를 구독하고, 자기 `session_id`의 이벤트만 쓴다.
 - 앱은 `session:changed`를 먼저 구독하고 `SessionService.List()`를 부른다. 로드 중에 온 이벤트가 목록보다 새것이다. 로드 중에 `closed`를 받은 세션은 목록에 있어도 다시 넣지 않는다.
 - 대화 화면은 `chat:messages`를 먼저 구독하고 `SessionService.Messages(sessionId)`를 부른다(spec §4.6). 로드 중에 `replace` 묶음이 오면 받은 목록을 버린다. 아니면 목록 순서를 따르되 같은 `id`는 묶음 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다. 로드가 실패하면 오류 문구를 보이고 이벤트는 계속 받는다. 그 뒤 `replace` 묶음이 오면 대화 전체가 왔으므로 오류 문구를 지운다.
-- `New` · `Close` · `Reopen` 실패는 오류 창(`showError`)으로 알린다. 단 앱이 닫히는 중이라 실패한 것(`errors.ts`의 `isAppClosing`, spec §4.7)은 알리지 않는다.
+- `New` · `Close` · `Reopen` 실패는 오류 창(`showError`)으로 알린다. 단 앱이 닫히는 중이라 실패한 것(`errors.ts`의 `isAppClosing`, spec §4.7)은 알리지 않는다. 로그인이 없어 실패한 것(`isLoginRequired`, spec §4.2.1)은 오류 창 대신 로그인 카드(`<metamong-login>`)를 띄운다.
+- 앱은 연결될 때 `LoginStatus()`를 한 번 부른다. `false`면 세션이 없을 때 빈 화면의 **새 세션** 자리에 로그인 카드를 띄운다. 세션이 있으면 시작할 때는 띄우지 않는다. 세션 시작이 `login_required`로 실패하면 세션이 있어도 주 영역 위에 카드를 덮어 띄운다. 덮은 카드는 닫기 버튼(`aria-label="로그인 닫기"`)으로 닫는다. 상태를 읽지 못하면 카드를 띄우지 않는다. 세션을 시작할 때 Go가 같은 실패를 이유와 함께 알린다. 카드는 `login:changed`를 구독하고 `done`이면 `login-done` 이벤트를 올린다. 앱은 그 이벤트로 카드를 닫는다. 로그인 페이지 링크는 `openURL`(Wails `Browser.OpenURL`)로 시스템 브라우저에서 연다.
 - 창 위 50px은 제목 줄이다. 배경색(`--mm-titlebar`)을 아래 영역과 달리 해 구분한다. 제목 줄의 빈 곳을 누르고 움직이면 창을 끌고, 두 번 누르면 창을 키우거나 되돌린다. 버튼 위에서 누른 것은 끌기로 쓰지 않는다. 네이티브 끌기 영역(`InvisibleTitleBarHeight`)은 쓰지 않는다. 그 영역은 안에 둔 버튼의 클릭까지 창 끌기로 가져간다. Wails의 CSS 끌기(`--wails-draggable`)도 쓰지 않는다. 런타임이 이벤트 대상을 shadow root 밖의 `metamong-app`으로 보아 제목 줄을 구분하지 못한다. 그래서 앱이 `wails.ts`의 `startWindowDrag` · `toggleWindowZoom`으로 런타임에 직접 알린다. 제목 줄 아래 왼쪽에 세션 사이드바, 오른쪽에 세션 화면을 둔다.
 - 사이드바 머리에는 "세션" 글자와 "새 세션" 버튼(+)을 둔다. 목록(`role="tablist"`, `aria-orientation="vertical"`)은 세션을 만든 순서로 한 줄씩(`role="tab"`) 보인다. 각 줄은 상태 점, 제목, 상태 글자다. 닫기 버튼(`aria-label="세션 닫기"`)은 그 줄에 마우스를 올리거나 줄 안에 포커스가 있을 때만 보인다.
 - 줄에 포커스를 두고 위 · 아래 화살표 키로 이전 · 다음 세션을 고른다. 고른 줄로 포커스도 옮긴다. 끝에서는 멈춘다.

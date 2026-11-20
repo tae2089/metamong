@@ -81,6 +81,15 @@ export interface InputClosed {
 }
 
 /**
+ * LoginChanged is the login:changed payload. URL is the login page Claude
+ * printed while State is waiting, or empty.
+ */
+export interface LoginChanged {
+    "state": string;
+    "url": string;
+}
+
+/**
  * SessionInfo is the session:changed payload and one SessionService.List
  * entry.
  */

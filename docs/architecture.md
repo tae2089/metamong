@@ -58,6 +58,15 @@ PTY read goroutine -> chan -> batch goroutine (16ms, 256KiB 넘으면 바로)
 xterm.js input/resize -> desktop.TerminalService(Write · Resize) -> Session.Write / Session.Resize   # Session 자체는 바인딩하지 않는다
 ```
 
+### Claude 로그인 (spec §4.2.1)
+
+```
+login card -> desktop.SessionService.StartLogin -> session.ClaudeCode.Login: "claude auth login" (stdin/stdout pipe, PTY 없음)
+  -> stdout scan: 허용 호스트 https URL 한 번 -> login:changed {waiting, url} -> 카드의 "로그인 페이지 열기"
+login card code -> SubmitLoginCode -> Login.SubmitCode (검사한 한 줄) -> claude stdin
+claude exit -> watchLogin -> "claude auth status" -> login:changed {done | failed | cancelled}
+```
+
 ### Agent 상태 (spec §4.4)
 
 ```
