@@ -1521,7 +1521,7 @@ var errorCodes = []struct {
 }{
 	{ErrClosed, "closed"},
 	{ErrUnknownSession, "unknown_session"},
-	{ErrNotRunning, "not_running"},
+	{ErrNotRunning, uierr.CodeNotRunning},
 	{ErrNotExited, "not_exited"},
 	{ErrTooManySessions, "too_many_sessions"},
 	{ErrInvalidSize, "invalid_size"},

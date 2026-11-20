@@ -9,6 +9,10 @@ import (
 	"maps"
 )
 
+// CodeNotRunning is the code for a call that needs a running session. More
+// than one package returns it, so it is defined once here.
+const CodeNotRunning = "not_running"
+
 // Error is an error the frontend shows by its code.
 type Error struct {
 	code    string

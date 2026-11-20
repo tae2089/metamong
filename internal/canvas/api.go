@@ -256,7 +256,7 @@ func (a *API) Run(ctx context.Context, call APICall) (json.RawMessage, error) {
 	}
 	store, exited, err := a.stores.RunningStore(call.SessionID)
 	if err != nil {
-		return nil, uierr.New("not_running", "session not running")
+		return nil, uierr.New(uierr.CodeNotRunning, "session not running")
 	}
 	card, changed, ok := store.Observe(call.SurfaceID, call.Revision)
 	if !ok || !declaresAPI(card, call.Operation) {
