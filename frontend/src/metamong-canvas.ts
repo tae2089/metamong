@@ -1,3 +1,4 @@
+import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { styleMap } from "lit/directives/style-map.js";
@@ -35,6 +36,7 @@ import {
   type Surface,
   type SurfaceReference,
 } from "./wails";
+import { errorText } from "./errors";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -81,6 +83,11 @@ function comparePageNames(a: string, b: string): number {
     if (diff !== 0) return diff;
   }
   return left.length - right.length;
+}
+
+/** The name shown for a page; the unnamed page is the default one. */
+function pageLabel(page: string): string {
+  return page || msg("Default");
 }
 
 /**
@@ -574,7 +581,7 @@ export class MetamongCanvas extends LitElement {
     const s = this.ended(this.surfaces[i]);
     if (s !== this.surfaces[i]) {
       this.surfaces = this.surfaces.with(i, s);
-      if (c.status === "submitted") this.recordAction(s, "폼 제출");
+      if (c.status === "submitted") this.recordAction(s, msg("Form submitted"));
     }
   }
 
@@ -649,8 +656,8 @@ export class MetamongCanvas extends LitElement {
     if (!cards || cards.length === 0 || cards.some((card) => card.input === "waiting")) return;
     const references = cards.map(({ id, revision }) => ({ id, revision }));
     void this.deleteSelection(
-      "페이지 삭제",
-      `‘${page || "기본"}’ 페이지와 카드 ${cards.length}개를 삭제할까요?`,
+      msg("Delete page"),
+      msg(str`Delete the page ‘${pageLabel(page)}’ and its ${cards.length} cards?`),
       references,
       () => deleteCanvasPage(this.sessionId, page, references),
     );
@@ -659,8 +666,8 @@ export class MetamongCanvas extends LitElement {
   private deleteCard(card: Surface) {
     const reference = { id: card.id, revision: card.revision };
     return this.deleteSelection(
-      "카드 삭제",
-      `‘${card.title || card.id}’ 카드를 삭제할까요?`,
+      msg("Delete card"),
+      msg(str`Delete the card ‘${card.title || card.id}’?`),
       [reference],
       () => deleteCanvasCard(this.sessionId, reference),
     );
@@ -674,8 +681,8 @@ export class MetamongCanvas extends LitElement {
   private deletePanel(panel: Surface) {
     const reference = { id: panel.id, revision: panel.revision };
     return this.deleteSelection(
-      "패널 삭제",
-      `‘${panel.title || panel.id}’ 패널을 삭제할까요?`,
+      msg("Delete panel"),
+      msg(str`Delete the panel ‘${panel.title || panel.id}’?`),
       [reference],
       () => deleteCanvasPanel(this.sessionId, reference),
     );
@@ -708,7 +715,7 @@ export class MetamongCanvas extends LitElement {
       )
         void this.closePanel();
     } catch (error) {
-      this.deleteError = error instanceof Error ? error.message : "화면을 삭제하지 못했습니다.";
+      this.deleteError = errorText(error, msg("Could not delete the screen."));
     } finally {
       this.deleting = false;
     }
@@ -730,7 +737,7 @@ export class MetamongCanvas extends LitElement {
         this.selectPage(card.page ?? "", true);
       }
     } catch (error) {
-      this.deleteError = error instanceof Error ? error.message : "화면을 복구하지 못했습니다.";
+      this.deleteError = errorText(error, msg("Could not restore the screen."));
     } finally {
       this.undoLayouts = undefined;
       this.deleting = false;
@@ -760,9 +767,9 @@ export class MetamongCanvas extends LitElement {
       if (this.sessionStatus === "exited" || this.sessionStatus === "closed") return;
       state.results = new Map(state.results).set(event.detail.operation, result);
       state.lastSuccess = new Date();
-      this.recordAction(surface, "API 조회 성공");
+      this.recordAction(surface, msg("API call succeeded"));
     } catch (error) {
-      state.error = error instanceof Error ? error.message : "API 조회에 실패했습니다.";
+      state.error = errorText(error, msg("The API call failed."));
       state.retry = event.detail;
     } finally {
       if (this.isConnected && this.apiStates.get(surface.id) === state) {
@@ -789,7 +796,7 @@ export class MetamongCanvas extends LitElement {
         ${
           this.undoLayouts
             ? html`<button type="button" ?disabled=${this.deleting} @click=${this.undoDelete}>
-                삭제 실행 취소
+                ${msg("Undo delete")}
               </button>`
             : null
         }
@@ -806,13 +813,13 @@ export class MetamongCanvas extends LitElement {
 
   private renderTabs() {
     if (this.pages.size === 0) return null;
-    return html`<div class="tabs" role="tablist" aria-label="캔버스 페이지">
+    return html`<div class="tabs" role="tablist" aria-label=${msg("Canvas pages")}>
       ${repeat(
         this.pages,
         ([page]) => page,
         ([page, cards]) => {
           const active = page === this.activePage;
-          const label = page || "기본";
+          const label = pageLabel(page);
           const waiting = cards.some((card) => card.input === "waiting");
           return html`
             <div class=${active ? "page-tab active" : "page-tab"} role="presentation">
@@ -823,15 +830,15 @@ export class MetamongCanvas extends LitElement {
                 @click=${() => this.selectPage(page, true)}
               >
                 ${label}
-                ${this.unread.has(page) ? html`<span class="unread" role="img" aria-label="새 변경"></span>` : null}
+                ${this.unread.has(page) ? html`<span class="unread" role="img" aria-label=${msg("New changes")}></span>` : null}
               </button>
               ${
                 active
                   ? html`<button
                       type="button"
                       class="icon"
-                      aria-label=${`페이지 삭제: ${label}`}
-                      title=${waiting ? "대기 중인 폼을 먼저 제출하거나 취소해 주세요." : "페이지 삭제"}
+                      aria-label=${msg(str`Delete page: ${label}`)}
+                      title=${waiting ? msg("Submit or cancel the waiting form first") : msg("Delete page")}
                       ?disabled=${this.deleting || waiting}
                       @click=${this.deletePage}
                     >
@@ -854,9 +861,9 @@ export class MetamongCanvas extends LitElement {
       ${
         panels.length
           ? html`<details class="canvas-menu">
-              <summary aria-label="캔버스 메뉴">⋯</summary>
+              <summary aria-label=${msg("Canvas menu")}>⋯</summary>
               <details class="panel-management">
-                <summary>패널 관리</summary>
+                <summary>${msg("Manage panels")}</summary>
                 ${panels.map(
                   (panel) =>
                     html`<button type="button" @click=${() => this.openPanel(panel.id)}>
@@ -874,13 +881,13 @@ export class MetamongCanvas extends LitElement {
     const waiting = this.surfaces.filter((s) => s.input === "waiting");
     if (!waiting.length) return null;
     return html`
-      <div role="status">응답 대기 ${waiting.length}건</div>
+      <div role="status">${msg(str`${waiting.length} waiting for a response`)}</div>
       ${waiting.map(
         (s) =>
           html`<div class="input-request">
-            <span>입력 요청 · ${s.title || s.id}</span>
+            <span>${msg(str`Input request · ${s.title || s.id}`)}</span>
             <button type="button" @click=${() => this.goToForm(s)}>
-              ${s.display !== "panel" && (s.page ?? "") === this.activePage ? "폼 위치 보기" : "폼으로 이동"}
+              ${s.display !== "panel" && (s.page ?? "") === this.activePage ? msg("Show form") : msg("Go to form")}
             </button>
           </div>`,
       )}
@@ -890,7 +897,7 @@ export class MetamongCanvas extends LitElement {
   private renderActionHistory() {
     if (this.actionHistory.length === 0) return null;
     return html`<details>
-      <summary>액션 기록</summary>
+      <summary>${msg("Action history")}</summary>
       <ol>
         ${this.actionHistory.map(
           ({ title, action, at }) => html`
@@ -911,7 +918,7 @@ export class MetamongCanvas extends LitElement {
       (a, b) => boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x,
     );
     return html`
-      <section role="tabpanel" aria-label=${page || "기본"} ?hidden=${page !== this.activePage}>
+      <section role="tabpanel" aria-label=${pageLabel(page)} ?hidden=${page !== this.activePage}>
         <div class="grid">
           ${repeat(
             cards,
@@ -928,7 +935,7 @@ export class MetamongCanvas extends LitElement {
                 @card-grab=${(e: CustomEvent<CardGrab>) => this.onGrab(e, s.id)}
                 @panel-open=${this.onPanelOpen}
                 @canvas-api=${(e: CustomEvent<CardAPIAction>) => this.onCanvasAPI(e, s)}
-                @agent-draft-copied=${() => this.recordAction(s, "초안 복사됨")}
+                @agent-draft-copied=${() => this.recordAction(s, msg("Draft copied"))}
               >
                 <details
                   class="card-actions"
@@ -946,10 +953,10 @@ export class MetamongCanvas extends LitElement {
                     }
                   }}
                 >
-                  <summary aria-label=${`카드 메뉴: ${s.title || s.id}`}>⋯</summary>
+                  <summary aria-label=${msg(str`Card menu: ${s.title || s.id}`)}>⋯</summary>
                   <button
                     type="button"
-                    aria-label=${`카드 삭제: ${s.title || s.id}`}
+                    aria-label=${msg(str`Delete card: ${s.title || s.id}`)}
                     ?disabled=${this.deleting || s.input === "waiting"}
                     @click=${(event: MouseEvent) => {
                       const actions = (event.currentTarget as HTMLButtonElement).closest("details");
@@ -957,7 +964,7 @@ export class MetamongCanvas extends LitElement {
                       void this.deleteCard(s);
                     }}
                   >
-                    카드 삭제
+                    ${msg("Delete card")}
                   </button>
                 </details>
               </metamong-surface-card>`,
@@ -974,7 +981,7 @@ export class MetamongCanvas extends LitElement {
       type="button"
       class="panel-close"
       slot="header-actions"
-      aria-label="패널 닫기"
+      aria-label=${msg("Close panel")}
       @click=${this.closePanel}
     >
       ×
@@ -984,7 +991,7 @@ export class MetamongCanvas extends LitElement {
         type="button"
         class="shade"
         tabindex="-1"
-        aria-label="패널 바깥"
+        aria-label=${msg("Outside the panel")}
         @click=${this.closePanel}
       ></button>
       <div class="panel" role="dialog" aria-label=${target?.title || this.panelId}>
@@ -994,7 +1001,7 @@ export class MetamongCanvas extends LitElement {
             ? html`<div class="panel-placeholder">
                 ${close}
                 <p>
-                  ${this.deleted.has(this.panelId) ? "미리 그린 화면이 없다" : "아직 그려지지 않은 화면이다"}
+                  ${this.deleted.has(this.panelId) ? msg("No screen was drawn in advance") : msg("This screen is not drawn yet")}
                 </p>
               </div>`
             : repeat(
@@ -1010,7 +1017,7 @@ export class MetamongCanvas extends LitElement {
                     .formSendState=${this.formStates.get(s.id)?.state}
                     @panel-open=${this.onPanelOpen}
                     @canvas-api=${(e: CustomEvent<CardAPIAction>) => this.onCanvasAPI(e, s)}
-                    @agent-draft-copied=${() => this.recordAction(s, "초안 복사됨")}
+                    @agent-draft-copied=${() => this.recordAction(s, msg("Draft copied"))}
                   >
                     ${
                       s.display === "panel"
@@ -1020,7 +1027,7 @@ export class MetamongCanvas extends LitElement {
                             ?disabled=${this.deleting}
                             @click=${() => this.deletePanel(s)}
                           >
-                            패널 삭제
+                            ${msg("Delete panel")}
                           </button>`
                         : null
                     }

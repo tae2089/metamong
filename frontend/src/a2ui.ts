@@ -1,3 +1,4 @@
+import { msg, str } from "@lit/localize";
 /**
  * Builds an A2UI surface from an untrusted agent payload (docs/frontend.md §3,
  * docs/security.md §4).
@@ -53,12 +54,14 @@ export function buildSurface(
   onAction?: ActionListener,
 ): Built {
   if (!Array.isArray(payload)) {
-    return { error: "A2UI payload는 메시지 목록(배열)이어야 합니다" };
+    return { error: msg("The A2UI payload must be a list (array) of messages") };
   }
   const foreign = foreignSurfaceId(surfaceId, payload);
   if (foreign !== undefined) {
     return {
-      error: `메시지의 surfaceId "${foreign}"가 surface_id "${surfaceId}"와 다릅니다`,
+      error: msg(
+        str`A message has surfaceId "${foreign}", which differs from surface_id "${surfaceId}"`,
+      ),
     };
   }
 
@@ -71,7 +74,9 @@ export function buildSurface(
     processor.model.dispose();
     const reasons = errors.map((e) => e.error.message);
     return {
-      error: `A2UI 화면을 그릴 수 없습니다: ${reasons.join("; ") || "createSurface가 없습니다"}`,
+      error: msg(
+        str`Could not draw the A2UI screen: ${reasons.join("; ") || msg("createSurface is missing")}`,
+      ),
     };
   }
   return { surface, model: processor.model };

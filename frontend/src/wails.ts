@@ -2,6 +2,7 @@
 // Tests and the e2e fake runtime replace this module alone, so it holds no
 // logic beyond normalizing binding results (nil slices, status strings): each
 // function is one binding call or one event subscription.
+import { msg } from "@lit/localize";
 import { Clipboard, Dialogs, Events, System } from "@wailsio/runtime";
 import {
   API as CanvasAPI,
@@ -286,21 +287,23 @@ export async function deleteCanvasPanel(sessionId: string, panel: SurfaceReferen
 }
 
 export async function confirmCanvasDelete(title: string, message: string): Promise<boolean> {
+  const remove = msg("Delete");
   const chosen = await Dialogs.Question({
     Title: title,
     Message: message,
-    Buttons: [{ Label: "취소", IsCancel: true, IsDefault: true }, { Label: "삭제" }],
+    Buttons: [{ Label: msg("Cancel"), IsCancel: true, IsDefault: true }, { Label: remove }],
   });
-  return chosen === "삭제";
+  return chosen === remove;
 }
 
 export async function confirmConversationClear(): Promise<boolean> {
+  const proceed = msg("Continue");
   const chosen = await Dialogs.Question({
-    Title: "현재 대화의 컨텍스트를 비울까요?",
-    Message: "같은 탭에서 새 대화를 시작합니다. 현재 캔버스는 계속 사용할 수 있습니다.",
-    Buttons: [{ Label: "취소", IsDefault: true, IsCancel: true }, { Label: "계속" }],
+    Title: msg("Clear the current conversation's context?"),
+    Message: msg("A new conversation starts in the same tab. The current canvas stays usable."),
+    Buttons: [{ Label: msg("Cancel"), IsDefault: true, IsCancel: true }, { Label: proceed }],
   });
-  return chosen === "계속";
+  return chosen === proceed;
 }
 
 export async function undoCanvasDelete(sessionId: string): Promise<Surface[]> {

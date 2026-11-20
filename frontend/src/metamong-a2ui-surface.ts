@@ -1,3 +1,4 @@
+import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import type { ActionPayload } from "@a2ui/web_core/v1_0";
 import "@a2ui/lit";
@@ -116,12 +117,12 @@ export class MetamongA2uiSurface extends LitElement {
       const name = buttonEventName(button);
       let description: string | undefined;
       if (name !== undefined && (!this.locked || this.allowedWhenLocked(name))) {
-        if (name === "open") description = "저장된 패널 열기";
-        else if (name === "metamong_api") description = "등록 API 조회";
+        if (name === "open") description = msg("Open saved panel");
+        else if (name === "metamong_api") description = msg("Call registered API");
         else if (name === "metamong_agent" || !this.waitingForm) {
           description = this.agentBlockReason
-            ? `Agent 요청 초안 · ${this.agentBlockReason}`
-            : "Agent 요청 초안";
+            ? msg(str`Agent request draft · ${this.agentBlockReason}`)
+            : msg("Agent request draft");
         }
       }
       const host = button.closest("a2ui-basic-button");
@@ -170,7 +171,9 @@ export class MetamongA2uiSurface extends LitElement {
       ></a2ui-surface>
       ${
         this.apiModelError
-          ? html`<p class="error" role="alert">API 결과를 카드에 표시하지 못했습니다.</p>`
+          ? html`<p class="error" role="alert">
+              ${msg("Could not show the API result on the card.")}
+            </p>`
           : null
       }
     `;

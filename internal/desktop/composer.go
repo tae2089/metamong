@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/doodlincorp/metamong/internal/uierr"
 )
 
 // ComposerCommand is a locally discovered Claude command or skill.
@@ -47,7 +49,7 @@ func (s *SessionService) SearchFiles(sessionID, query string) ([]string, error) 
 	visited := 0
 	root, err := os.OpenRoot(s.c.dir)
 	if err != nil {
-		return nil, errors.New("세션 폴더를 열 수 없습니다")
+		return nil, uierr.New("session_files_unavailable", "cannot open the session folder")
 	}
 	defer root.Close()
 	err = fs.WalkDir(root.FS(), ".", func(file string, entry fs.DirEntry, err error) error {
@@ -73,7 +75,7 @@ func (s *SessionService) SearchFiles(sessionID, query string) ([]string, error) 
 		return nil
 	})
 	if err != nil {
-		return nil, errors.New("세션 파일 목록을 읽을 수 없습니다")
+		return nil, uierr.New("session_files_unavailable", "cannot read the session file list")
 	}
 	return files, nil
 }
@@ -131,7 +133,7 @@ func discoverComposerCommands(dir string) ([]ComposerCommand, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, errors.New("명령 폴더를 열 수 없습니다")
+		return nil, uierr.New("commands_unavailable", "cannot open the command folder")
 	}
 	defer root.Close()
 	var commands []ComposerCommand
@@ -156,7 +158,7 @@ func discoverComposerCommands(dir string) ([]ComposerCommand, error) {
 			return nil
 		})
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, errors.New("명령 목록을 읽을 수 없습니다")
+			return nil, uierr.New("commands_unavailable", "cannot read the command list")
 		}
 	}
 	return commands, nil

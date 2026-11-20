@@ -17,43 +17,76 @@ import {
   type SessionInfo,
   type MCPServerStatus,
 } from "./wails";
+import { errorText } from "./errors";
+import { msg, str } from "@lit/localize";
 
 type View = "terminal" | "chat";
 
-const models = [
-  { id: "opus", name: "Claude Opus", use: "복잡한 분석과 긴 작업" },
-  { id: "sonnet", name: "Claude Sonnet", use: "일상 작업과 균형 잡힌 응답" },
-  { id: "haiku", name: "Claude Haiku", use: "짧고 빠른 응답" },
-] as const;
+function models() {
+  return [
+    { id: "opus", name: "Claude Opus", use: msg("Complex analysis and long tasks") },
+    { id: "sonnet", name: "Claude Sonnet", use: msg("Everyday tasks and balanced answers") },
+    { id: "haiku", name: "Claude Haiku", use: msg("Short, fast answers") },
+  ] as const;
+}
 
-const efforts = [
-  { id: "", label: "기본" },
-  { id: "low", label: "낮음" },
-  { id: "medium", label: "중간" },
-  { id: "high", label: "높음" },
-  { id: "xhigh", label: "매우 높음" },
-  { id: "max", label: "최대" },
-] as const;
+function efforts() {
+  return [
+    { id: "", label: msg("Default") },
+    { id: "low", label: msg("Low") },
+    { id: "medium", label: msg("Medium") },
+    { id: "high", label: msg("High") },
+    { id: "xhigh", label: msg("Very high") },
+    { id: "max", label: msg("Max") },
+  ] as const;
+}
 
-const permissionModeLabels: Record<string, string> = {
-  default: "기본 확인",
-  manual: "수동 확인",
-  plan: "계획",
-  acceptEdits: "편집 허용",
-  auto: "자동",
-  dontAsk: "확인 없이 거절",
-  bypassPermissions: "권한 검사 건너뛰기",
-};
+function permissionModeLabel(mode: string): string | undefined {
+  switch (mode) {
+    case "default":
+      return msg("Default checks");
+    case "manual":
+      return msg("Manual checks");
+    case "plan":
+      return msg("Plan");
+    case "acceptEdits":
+      return msg("Accept edits");
+    case "auto":
+      return msg("Auto");
+    case "dontAsk":
+      return msg("Deny without asking");
+    case "bypassPermissions":
+      return msg("Skip permission checks");
+    default:
+      return undefined;
+  }
+}
+
+/** Puts part in place of token in a translated text. */
+function withPart(text: string, token: string, part: unknown) {
+  const at = text.indexOf(token);
+  if (at < 0) return text;
+  return html`${text.slice(0, at)}${part}${text.slice(at + token.length)}`;
+}
 
 const selectablePermissionModes = ["manual", "plan", "acceptEdits"];
 
-const mcpStateLabel: Record<string, string> = {
-  connected: "연결됨",
-  failed: "연결 실패",
-  auth: "인증 필요",
-  pending: "승인 대기",
-  disabled: "비활성",
-};
+function mcpStateLabel(state: string): string {
+  switch (state) {
+    case "connected":
+      return msg("Connected");
+    case "failed":
+      return msg("Connection failed");
+    case "auth":
+      return msg("Needs sign-in");
+    case "pending":
+      return msg("Waiting for approval");
+    case "disabled":
+      return msg("Disabled");
+    default:
+      return msg("Unknown");
+  }
+}
 
 /**
  * One session tab's content: the canvas as the main area and the agent panel
@@ -337,12 +370,16 @@ export class MetamongSession extends LitElement {
     const receipt = this.canvasReceipt;
     if (receipt && this.info.received_prompt_id === receipt.id) receipt.finish();
     else if (receipt && this.info.status === "exited")
-      receipt.finish(new Error("Claude가 종료되어 요청의 수신 여부를 확인하지 못했습니다."));
+      receipt.finish(
+        new Error(msg("Claude exited, so the app could not confirm the request was received.")),
+      );
   }
 
   override disconnectedCallback() {
     this.canvasReceipt?.finish(
-      new Error("세션 화면이 닫혀 요청의 수신 여부를 확인하지 못했습니다."),
+      new Error(
+        msg("The session view closed, so the app could not confirm the request was received."),
+      ),
     );
     super.disconnectedCallback();
   }
@@ -358,18 +395,20 @@ export class MetamongSession extends LitElement {
       this.canvasReceipt ||
       (this.info.status !== "idle" && this.info.status !== "done")
     ) {
-      throw new Error("Agent가 다음 요청을 받을 수 있는 상태가 아닙니다.");
+      throw new Error(msg("The agent cannot take the next request yet."));
     }
     const terminal = this.renderRoot.querySelector("metamong-terminal");
     if (!terminal?.claimClaudePrompt()) {
-      throw new Error("Claude 일반 입력창을 확인할 수 없습니다.");
+      throw new Error(msg("Could not find Claude's main prompt."));
     }
     const id = crypto.randomUUID();
     const received = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
         () =>
           this.canvasReceipt?.finish(
-            new Error("Claude의 요청 수신 여부를 확인하지 못했습니다. 대화 기록을 확인해 주세요."),
+            new Error(
+              msg("Could not confirm Claude received the request. Check the conversation."),
+            ),
           ),
         10000,
       );
@@ -393,7 +432,8 @@ export class MetamongSession extends LitElement {
 
   private failCanvasReceipt(id: string) {
     const receipt = this.canvasReceipt;
-    if (receipt?.id === id) receipt.finish(new Error("Agent 요청 전송에 실패했습니다."));
+    if (receipt?.id === id)
+      receipt.finish(new Error(msg("Could not send the request to the agent.")));
   }
 
   private async selectView(view: View) {
@@ -406,7 +446,7 @@ export class MetamongSession extends LitElement {
       this.setupOpen = false;
       this.view = view;
     } catch {
-      this.viewError = "세션의 권한 보기를 바꾸지 못했습니다. 다시 시도하세요.";
+      this.viewError = msg("Could not switch the session's permission view. Try again.");
     } finally {
       this.switchingView = false;
       this.requestUpdate();
@@ -422,7 +462,7 @@ export class MetamongSession extends LitElement {
       this.setupOpen = !this.setupOpen;
       if (!this.setupOpen) this.setupCommand = "";
     } catch {
-      this.viewError = "초기 설정 화면을 전환하지 못했습니다. 다시 시도하세요.";
+      this.viewError = msg("Could not switch the setup view. Try again.");
     } finally {
       this.switchingView = false;
       this.requestUpdate();
@@ -496,7 +536,7 @@ export class MetamongSession extends LitElement {
         await this.openSetupCommand("/clear");
       }
     } catch (error) {
-      this.viewError = error instanceof Error ? error.message : String(error);
+      this.viewError = errorText(error);
       this.requestUpdate();
     }
   }
@@ -516,7 +556,7 @@ export class MetamongSession extends LitElement {
     this.openModelPicker();
     await this.updateComplete;
     this.renderRoot
-      .querySelector<HTMLSelectElement>('select[aria-label="권한 모드 변경"]')
+      .querySelector<HTMLSelectElement>('select[aria-label=${msg("Change permission mode")}]')
       ?.focus();
   }
 
@@ -532,7 +572,7 @@ export class MetamongSession extends LitElement {
       await changePermissionMode(this.info.session_id, mode);
       this.requestedPermissionMode = mode;
     } catch (error) {
-      this.viewError = error instanceof Error ? error.message : String(error);
+      this.viewError = errorText(error);
     } finally {
       select.value = "";
       this.changingModel = false;
@@ -550,7 +590,7 @@ export class MetamongSession extends LitElement {
       await changeModel(this.info.session_id, model, this.draftEffort, fastMode);
       this.modelPickerOpen = false;
     } catch (error) {
-      this.viewError = error instanceof Error ? error.message : String(error);
+      this.viewError = errorText(error);
     } finally {
       this.changingModel = false;
       this.requestUpdate();
@@ -572,10 +612,10 @@ export class MetamongSession extends LitElement {
       this.info.usage?.model && observedModel ? observedModel[1] : this.info.requested_model;
     const modelTitle =
       observedModel && (!modelSelection || modelSelection === observedModel[1])
-        ? `Claude ${observedModel[1][0].toUpperCase()}${observedModel[1].slice(1)} ${observedModel[2]}${observedModel[3] ? "." + observedModel[3] : ""}${observedModel[4] ? " · 1M 컨텍스트" : ""}`
-        : (models.find(({ id }) => id === modelSelection)?.name ?? "모델 변경");
-    const currentModel = models.find(({ id }) => id === (modelSelection || observedModel?.[1]));
-    const filteredModels = models.filter(({ name, use }) =>
+        ? `Claude ${observedModel[1][0].toUpperCase()}${observedModel[1].slice(1)} ${observedModel[2]}${observedModel[3] ? "." + observedModel[3] : ""}${observedModel[4] ? msg(" · 1M context") : ""}`
+        : (models().find(({ id }) => id === modelSelection)?.name ?? msg("Change model"));
+    const currentModel = models().find(({ id }) => id === (modelSelection || observedModel?.[1]));
+    const filteredModels = models().filter(({ name, use }) =>
       `${name} ${use}`.toLowerCase().includes(this.modelQuery.trim().toLowerCase()),
     );
     const focused =
@@ -592,21 +632,21 @@ export class MetamongSession extends LitElement {
           class="edge"
           role="separator"
           aria-orientation="vertical"
-          aria-label="패널 크기"
+          aria-label=${msg("Panel size")}
           tabindex="0"
           ?hidden=${!this.panelOpen}
           @keydown=${this.onEdgeKeydown}
           @pointerdown=${this.onEdgePointerdown}
         ></div>
         <aside
-          aria-label="에이전트 패널"
+          aria-label=${msg("Agent panel")}
           ?hidden=${!this.panelOpen}
           style=${this.panelWidth > 0 ? `--mm-panel-width: ${this.panelWidth}px` : ""}
         >
           <div class="panel-head">
-            <div role="group" aria-label="보기">
-              ${this.renderViewButton("chat", "대화")}
-              ${this.renderViewButton("terminal", "터미널")}
+            <div role="group" aria-label=${msg("View")}>
+              ${this.renderViewButton("chat", msg("Chat"))}
+              ${this.renderViewButton("terminal", msg("Terminal"))}
             </div>
             <span class="spacer"></span>
             ${
@@ -617,7 +657,7 @@ export class MetamongSession extends LitElement {
                     ?disabled=${this.waitingForms.length > 0}
                     @click=${() => (this.chatFocus = !this.chatFocus)}
                   >
-                    ${focused ? "캔버스 함께 보기" : "넓게 보기"}
+                    ${focused ? msg("Show canvas too") : msg("Wide view")}
                   </button>`
                 : null
             }
@@ -628,7 +668,7 @@ export class MetamongSession extends LitElement {
                     aria-expanded=${this.setupOpen ? "true" : "false"}
                     @click=${this.toggleSetup}
                   >
-                    ${this.setupOpen ? "초기 설정 닫기" : "로그인·초기 설정"}
+                    ${this.setupOpen ? msg("Close setup") : msg("Sign-in and setup")}
                   </button>`
                 : null
             }
@@ -637,8 +677,8 @@ export class MetamongSession extends LitElement {
                 ? html`<button
                     type="button"
                     class="icon"
-                    aria-label="세션 다시 열기"
-                    title="다시 열기"
+                    aria-label=${msg("Reopen session")}
+                    title=${msg("Reopen")}
                     @click=${() => this.dispatchEvent(new CustomEvent("reopen"))}
                   >
                     ${reopenIcon(16)}
@@ -652,13 +692,20 @@ export class MetamongSession extends LitElement {
               ? html`<p role="status">
                   ${
                     this.setupCommand === "permissions"
-                      ? html`Claude의 일반 입력창에서 <kbd>Shift</kbd> + <kbd>Tab</kbd>으로 권한
-                          모드를 고르세요. 선택한 모드는 Claude가 다음 이벤트에 기록하면 채팅에도
-                          표시됩니다.`
-                      : this.setupCommandPrepared
-                        ? html`Claude 입력창에 <code>${this.setupCommand}</code>를 넣었습니다.
-                            Enter로 실행하세요.`
-                        : html`Claude 입력창에서 <code>${this.setupCommand}</code>를 실행하세요.`
+                      ? withPart(
+                          msg(
+                            "In Claude's main prompt, press {keys} to choose a permission mode. The chat shows the mode after Claude records it in its next event.",
+                          ),
+                          "{keys}",
+                          html`<kbd>Shift</kbd> + <kbd>Tab</kbd>`,
+                        )
+                      : withPart(
+                          this.setupCommandPrepared
+                            ? msg("{command} is in the Claude prompt. Press Enter to run it.")
+                            : msg("Run {command} in the Claude prompt."),
+                          "{command}",
+                          html`<code>${this.setupCommand}</code>`,
+                        )
                   }
                 </p>`
               : null
@@ -707,7 +754,7 @@ export class MetamongSession extends LitElement {
                   ? html`<section
                       slot="composer-panel"
                       class="mcp-panel"
-                      aria-label="MCP 서버"
+                      aria-label=${msg("MCP servers")}
                       @keydown=${(event: KeyboardEvent) => {
                         if (event.key === "Escape") {
                           event.preventDefault();
@@ -716,37 +763,37 @@ export class MetamongSession extends LitElement {
                       }}
                     >
                       <header>
-                        <strong>MCP 서버</strong>
+                        <strong>${msg("MCP servers")}</strong>
                         <div class="mcp-actions">
                           <button
                             type="button"
                             ?disabled=${this.mcpLoading}
                             @click=${this.openMCPPanel}
                           >
-                            새로고침
+                            ${msg("Refresh")}
                           </button>
                           <button class="mcp-close" type="button" @click=${this.closeMCPPanel}>
-                            닫기
+                            ${msg("Close")}
                           </button>
                         </div>
                       </header>
-                      <p>작업 폴더의 연결 점검 결과입니다.</p>
-                      ${this.mcpLoading ? html`<p role="status">서버 상태 확인 중</p>` : null}
-                      ${this.mcpError ? html`<p role="alert">Claude MCP 목록을 불러오지 못했습니다.</p>` : null}
+                      <p>${msg("Connection check results for the work folder.")}</p>
+                      ${this.mcpLoading ? html`<p role="status">${msg("Checking server status")}</p>` : null}
+                      ${this.mcpError ? html`<p role="alert">${msg("Could not load Claude's MCP list.")}</p>` : null}
                       <ul>
-                        <li><span>metamong</span><span>앱에서 제공</span></li>
+                        <li><span>metamong</span><span>${msg("Provided by the app")}</span></li>
                         ${this.mcpServers
                           .filter(({ name }) => name !== "metamong")
                           .map(
                             (server) =>
                               html`<li>
                                 <span>${server.name}</span
-                                ><span>${mcpStateLabel[server.state] ?? "알 수 없음"}</span>
+                                ><span>${mcpStateLabel(server.state)}</span>
                               </li>`,
                           )}
                       </ul>
                       <button type="button" @click=${() => this.openSetupCommand("/mcp")}>
-                        Claude에서 MCP 관리
+                        ${msg("Manage MCP in Claude")}
                       </button>
                     </section>`
                   : null
@@ -765,50 +812,55 @@ export class MetamongSession extends LitElement {
               >
                 <button
                   type="button"
-                  aria-label="현재 세션 모델 변경"
+                  aria-label=${msg("Change this session's model")}
                   aria-expanded=${this.modelPickerOpen ? "true" : "false"}
                   @click=${() => {
                     if (this.modelPickerOpen) this.modelPickerOpen = false;
                     else this.openModelPicker();
                   }}
                 >
-                  ${this.changingModel ? "모델 변경 중…" : modelTitle}
-                  ${efforts.find(({ id }) => id === this.info.requested_effort)?.label ?? ""}
+                  ${this.changingModel ? msg("Changing model…") : modelTitle}
+                  ${efforts().find(({ id }) => id === this.info.requested_effort)?.label ?? ""}
                 </button>
                 ${
                   this.modelPickerOpen
-                    ? html`<div class="model-options" role="group" aria-label="Claude 모델">
+                    ? html`<div
+                        class="model-options"
+                        role="group"
+                        aria-label=${msg("Claude model")}
+                      >
                         <p>
-                          권한 모드 ·
-                          ${permissionModeLabels[this.info.permission_mode ?? ""] ?? "확인 전"}
+                          ${msg("Permission mode ·")}
+                          ${permissionModeLabel(this.info.permission_mode ?? "") ?? msg("Not confirmed")}
                         </p>
                         ${
                           this.requestedPermissionMode &&
                           this.requestedPermissionMode !== this.info.permission_mode
                             ? html`<small role="status"
-                                >${permissionModeLabels[this.requestedPermissionMode]} 요청됨 ·
-                                Claude 확인 전</small
+                                >${msg(
+                                  str`${permissionModeLabel(this.requestedPermissionMode) ?? ""} requested · Claude has not confirmed`,
+                                )}</small
                               >`
                             : null
                         }
                         <label>
-                          권한 모드 변경
+                          ${msg("Change permission mode")}
                           <select
-                            aria-label="권한 모드 변경"
+                            aria-label=${msg("Change permission mode")}
                             ?disabled=${this.changingModel || !this.canChangeModel}
                             @change=${this.selectPermissionMode}
                           >
-                            <option value="">모드 선택</option>
-                            ${selectablePermissionModes.map((mode) => html`<option value=${mode}>${permissionModeLabels[mode]}</option>`)}
+                            <option value="">${msg("Choose a mode")}</option>
+                            ${selectablePermissionModes.map((mode) => html`<option value=${mode}>${permissionModeLabel(mode)}</option>`)}
                           </select>
                         </label>
                         <button type="button" @click=${this.openPermissionModes}>
-                          Claude에서 권한 모드 선택
+                          ${msg("Choose permission mode in Claude")}
                         </button>
                         <input
                           type="search"
-                          aria-label="모델 검색"
-                          placeholder="모델 검색"
+                          aria-label=${msg("Search models")}
+                          placeholder=${msg("Search models")}
                           .value=${this.modelQuery}
                           @input=${(event: Event) => (this.modelQuery = (event.target as HTMLInputElement).value)}
                           @keydown=${(event: KeyboardEvent) => {
@@ -818,8 +870,8 @@ export class MetamongSession extends LitElement {
                               void this.selectModel(filteredModels[0].id);
                           }}
                         />
-                        ${!this.canChangeModel ? html`<p>Claude 응답이 끝난 뒤 모델을 바꿀 수 있습니다.</p>` : null}
-                        ${!filteredModels.length ? html`<p role="status">검색 결과가 없습니다.</p>` : null}
+                        ${!this.canChangeModel ? html`<p>${msg("You can change the model after Claude finishes responding.")}</p>` : null}
+                        ${!filteredModels.length ? html`<p role="status">${msg("No results.")}</p>` : null}
                         ${filteredModels.map(
                           (model) =>
                             html`<button
@@ -834,8 +886,8 @@ export class MetamongSession extends LitElement {
                             </button>`,
                         )}
                         <fieldset class="effort-options" ?disabled=${this.changingModel}>
-                          <legend>추론 수준</legend>
-                          ${efforts.map(
+                          <legend>${msg("Effort")}</legend>
+                          ${efforts().map(
                             ({ id, label }) =>
                               html`<button
                                 type="button"
@@ -847,19 +899,20 @@ export class MetamongSession extends LitElement {
                           )}
                         </fieldset>
                         <fieldset class="effort-options" ?disabled=${this.changingModel}>
-                          <legend>속도</legend>
+                          <legend>${msg("Speed")}</legend>
                           <label
                             ><input
                               type="checkbox"
                               .checked=${this.draftFastMode}
                               @change=${(event: Event) => (this.draftFastMode = (event.target as HTMLInputElement).checked)}
-                            />빠른 모드</label
+                            />${msg("Fast mode")}</label
                           >
                           <p>
-                            Opus에서만 적용됩니다. 계정에서 사용 가능해야 하며 추가 비용이 발생할 수
-                            있습니다.
+                            ${msg(
+                              "Applies only to Opus. Your account must allow it, and it may cost extra.",
+                            )}
                           </p>
-                          ${this.info.fast_mode_requested ? html`<p role="status">빠른 모드 요청됨 · 적용 여부 미확인</p>` : null}
+                          ${this.info.fast_mode_requested ? html`<p role="status">${msg("Fast mode requested · not confirmed yet")}</p>` : null}
                           <button
                             type="button"
                             ?disabled=${this.changingModel || !this.canChangeModel}
@@ -868,7 +921,7 @@ export class MetamongSession extends LitElement {
                               void this.openSetupCommand("/fast");
                             }}
                           >
-                            Claude에서 빠른 모드 확인
+                            ${msg("Check fast mode in Claude")}
                           </button>
                         </fieldset>
                         ${
@@ -881,7 +934,7 @@ export class MetamongSession extends LitElement {
                                 ?disabled=${!this.canChangeModel || this.changingModel}
                                 @click=${() => this.selectModel(currentModel.id)}
                               >
-                                설정 적용
+                                ${msg("Apply settings")}
                               </button>`
                             : null
                         }
@@ -894,7 +947,7 @@ export class MetamongSession extends LitElement {
                                   void this.openSetupCommand("/model");
                                 }}
                               >
-                                Claude에서 모델 선택
+                                ${msg("Choose model in Claude")}
                               </button>`
                             : null
                         }

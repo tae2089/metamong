@@ -1,6 +1,8 @@
+import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import { controls } from "./styles";
 import { checkCanvasAPI, registerCanvasAPI } from "./wails";
+import { errorText } from "./errors";
 
 export class MetamongAPISettings extends LitElement {
   static override styles = [
@@ -83,10 +85,10 @@ export class MetamongAPISettings extends LitElement {
       if (check) {
         const args: unknown = JSON.parse(String(fields.get("arguments") ?? ""));
         if (!args || typeof args !== "object" || Array.isArray(args)) {
-          throw new Error("시험 인자는 JSON 객체여야 합니다.");
+          throw new Error(msg("The test arguments must be a JSON object."));
         }
         await checkCanvasAPI(name, args as Record<string, unknown>);
-        this.message = "연결과 응답 형식을 확인했습니다.";
+        this.message = msg("Checked the connection and the response shape.");
       } else {
         const endpoint = String(fields.get("url") ?? "").trim();
         const query = String(fields.get("query") ?? "")
@@ -94,16 +96,14 @@ export class MetamongAPISettings extends LitElement {
           .map((key) => key.trim())
           .filter(Boolean);
         await registerCanvasAPI(name, endpoint, query, String(fields.get("schema") ?? ""));
-        this.message = "API 작업을 등록했습니다.";
+        this.message = msg("Registered the API operation.");
       }
     } catch (error) {
       this.failed = true;
       this.message =
         error instanceof SyntaxError
-          ? "시험 인자 JSON이 올바르지 않습니다."
-          : error instanceof Error
-            ? error.message
-            : "API 설정을 처리하지 못했습니다.";
+          ? msg("The test arguments JSON is not valid.")
+          : errorText(error, msg("Could not process the API settings."));
     } finally {
       this.pending = false;
     }
@@ -112,22 +112,35 @@ export class MetamongAPISettings extends LitElement {
   override render() {
     return html`<dialog aria-labelledby="api-settings-title">
       <header>
-        <h2 id="api-settings-title">캔버스 API 설정</h2>
-        <form method="dialog"><button type="submit" aria-label="API 설정 닫기">×</button></form>
+        <h2 id="api-settings-title">${msg("Canvas API settings")}</h2>
+        <form method="dialog">
+          <button type="submit" aria-label=${msg("Close API settings")}>×</button>
+        </form>
       </header>
       <form @submit=${(event: SubmitEvent) => this.submit(event, false)}>
-        <label>등록 이름 <input name="name" required placeholder="orders.getDetail" /></label>
+        <label>${msg("Name")} <input name="name" required placeholder="orders.getDetail" /></label>
         <label>GET URL <input name="url" type="url" required /></label>
-        <label>쿼리 키 (쉼표로 구분) <input name="query" placeholder="orderId" /></label>
-        <label>응답 JSON Schema <textarea name="schema" required rows="3"></textarea></label>
-        <button type="submit" class="outline" ?disabled=${this.pending}>API 등록</button>
+        <label
+          >${msg("Query keys (comma-separated)")} <input name="query" placeholder="orderId"
+        /></label>
+        <label
+          >${msg("Response JSON Schema")} <textarea name="schema" required rows="3"></textarea>
+        </label>
+        <button type="submit" class="outline" ?disabled=${this.pending}>
+          ${msg("Register API")}
+        </button>
       </form>
       <form @submit=${(event: SubmitEvent) => this.submit(event, true)}>
-        <label>시험할 작업 이름 <input name="name" required /></label>
-        <label>시험 인자 (JSON) <textarea name="arguments" required rows="2">{} </textarea></label>
-        <button type="submit" class="outline" ?disabled=${this.pending}>연결 확인</button>
+        <label>${msg("Operation to test")} <input name="name" required /></label>
+        <label
+          >${msg("Test arguments (JSON)")}
+          <textarea name="arguments" required rows="2">{} </textarea>
+        </label>
+        <button type="submit" class="outline" ?disabled=${this.pending}>
+          ${msg("Check connection")}
+        </button>
       </form>
-      ${this.pending ? html`<p role="status">처리 중…</p>` : null}
+      ${this.pending ? html`<p role="status">${msg("Working…")}</p>` : null}
       ${this.message ? html`<p role=${this.failed ? "alert" : "status"}>${this.message}</p>` : null}
     </dialog>`;
   }

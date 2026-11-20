@@ -2,12 +2,12 @@ package desktop
 
 import (
 	"crypto/sha256"
-	"errors"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/doodlincorp/metamong/internal/session"
+	"github.com/doodlincorp/metamong/internal/uierr"
 )
 
 // promptReceiptTimeout is how long a tracked chat message waits for Claude's
@@ -26,7 +26,7 @@ type promptReceipt struct {
 // SendTracked submits a chat message and associates a client ID with a matching Claude hook.
 func (s *SessionService) SendTracked(sessionID, text, receiptID string) error {
 	if !promptReceiptID.MatchString(receiptID) {
-		return errors.New("메시지 확인 ID가 올바르지 않습니다")
+		return uierr.New("invalid_request", "invalid message receipt ID")
 	}
 	return s.send(sessionID, text, receiptID)
 }
@@ -41,7 +41,7 @@ func (c *Controller) expectPrompt(id string, sess *session.Session, text, receip
 	defer c.mu.Unlock()
 	if t := c.tabs[id]; t != nil && t.sess == sess {
 		if pending := t.promptReceipt; pending != nil && now.Before(pending.deadline) {
-			return nil, errors.New("이전 메시지의 Claude 수신 여부를 확인 중입니다")
+			return nil, uierr.New("prompt_pending", "still checking whether Claude received the previous message")
 		}
 		t.promptReceipt = receipt
 	}

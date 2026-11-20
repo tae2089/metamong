@@ -1,3 +1,5 @@
+import { msg } from "@lit/localize";
+
 /**
  * Checks a Vega-Lite payload before vega-embed sees it (docs/frontend.md §4,
  * docs/security.md §4). Agent payloads are untrusted.
@@ -6,12 +8,13 @@ export type Prepared = { spec: Record<string, unknown> } | { error: string };
 
 export function prepareSpec(payload: unknown): Prepared {
   if (!isObject(payload)) {
-    return { error: "Vega-Lite spec은 JSON 객체여야 합니다" };
+    return { error: msg("The Vega-Lite spec must be a JSON object") };
   }
   if (hasUrl(payload)) {
     return {
-      error:
-        "외부 URL을 막으려고 `url` 키는 어디에도 쓸 수 없습니다. 데이터는 spec 안의 values로 넣고, 행에 `url` 필드가 있으면 이름을 바꿔 주세요",
+      error: msg(
+        "The `url` key is not allowed anywhere, to block external URLs. Put the data in the spec as values, and rename any `url` field in rows",
+      ),
     };
   }
   // vega-embed merges usermeta.embedOptions into its options, so drop it.

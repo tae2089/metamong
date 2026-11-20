@@ -1,3 +1,4 @@
+import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import "./metamong-a2ui-surface";
 import type { SurfaceAction } from "./metamong-a2ui-surface";
@@ -11,12 +12,18 @@ import {
   type SessionStatus,
   type Surface,
 } from "./wails";
+import { errorText } from "./errors";
 
-const ENDED_LABEL: Record<InputEnd, string> = {
-  submitted: "제출됨",
-  cancelled: "취소됨",
-  timeout: "시간 초과",
-};
+function endedLabel(end: InputEnd): string {
+  switch (end) {
+    case "submitted":
+      return msg("Submitted");
+    case "cancelled":
+      return msg("Cancelled");
+    case "timeout":
+      return msg("Timed out");
+  }
+}
 
 /** What a press on a card starts: moving it by the title or resizing it by the corner. */
 export type GrabMode = "move" | "resize";
@@ -175,7 +182,7 @@ export class MetamongSurfaceCard extends LitElement {
       if (sessionId !== this.sessionId || surfaceId !== this.surface.id) return;
       if (revision !== this.surface.revision || this.surface.input !== "waiting") return;
       if (this.sendState.sending) {
-        this.sendState.set(false, "폼이 받아들여지지 않았습니다. 다시 보내 주세요.");
+        this.sendState.set(false, msg("The form was not accepted. Send it again."));
       }
     });
   }
@@ -237,13 +244,13 @@ export class MetamongSurfaceCard extends LitElement {
       </header>
       <div class="body">
         ${this.renderBody()}
-        ${this.agentRequestSent ? html`<p role="status">Claude가 요청을 받았습니다.</p>` : null}
-        ${this.agentRequestPending ? html`<p role="status">Claude 요청 수신 확인 중…</p>` : null}
-        ${this.apiState?.pending ? html`<p role="status">API 조회 중…</p>` : null}
+        ${this.agentRequestSent ? html`<p role="status">${msg("Claude received the request.")}</p>` : null}
+        ${this.agentRequestPending ? html`<p role="status">${msg("Checking that Claude received the request…")}</p>` : null}
+        ${this.apiState?.pending ? html`<p role="status">${msg("Calling the API…")}</p>` : null}
         ${
           this.apiState?.lastSuccess
             ? html`<p class="input-status">
-                마지막 조회 성공
+                ${msg("Last successful call")}
                 <time datetime=${this.apiState.lastSuccess.toISOString()}
                   >${this.apiState.lastSuccess.toLocaleTimeString()}</time
                 >
@@ -252,7 +259,7 @@ export class MetamongSurfaceCard extends LitElement {
         }
         ${
           this.apiState?.retry
-            ? html`<button type="button" @click=${this.retryAPI}>API 조회 재시도</button>`
+            ? html`<button type="button" @click=${this.retryAPI}>${msg("Retry API call")}</button>`
             : null
         }
         ${this.renderAgentDraft()}
@@ -262,8 +269,8 @@ export class MetamongSurfaceCard extends LitElement {
         this.movable
           ? html`<div
               class="resize"
-              aria-label="카드 크기"
-              title="카드 크기"
+              aria-label=${msg("Card size")}
+              title=${msg("Card size")}
               @pointerdown=${this.onGrabCorner}
             ></div>`
           : null
@@ -275,10 +282,10 @@ export class MetamongSurfaceCard extends LitElement {
     const input = this.surface.input;
     if (input === undefined) return null;
     if (input !== "waiting") {
-      return html`<span class="input-status">${ENDED_LABEL[input]}</span>`;
+      return html`<span class="input-status">${endedLabel(input)}</span>`;
     }
     return html`<button class="cancel" ?disabled=${this.sendState.sending} @click=${this.onCancel}>
-      취소
+      ${msg("Cancel")}
     </button>`;
   }
 
@@ -293,7 +300,11 @@ export class MetamongSurfaceCard extends LitElement {
       .allowPanelOpen=${true}
       .allowFollowup=${this.surface.input === "submitted"}
       .waitingForm=${this.surface.input === "waiting"}
-      .agentBlockReason=${this.agentRequestPending ? "Claude 요청 수신 확인 중" : this.agentBlocked()}
+      .agentBlockReason=${
+        this.agentRequestPending
+          ? msg("Checking that Claude received the request")
+          : this.agentBlocked()
+      }
       .apiResults=${this.apiState?.results}
       @metamong-action=${this.onAction}
     ></metamong-a2ui-surface>`;
@@ -308,24 +319,28 @@ export class MetamongSurfaceCard extends LitElement {
   private agentBlocked(): string {
     switch (this.sessionStatus) {
       case "working":
-        return "Agent가 작업 중입니다";
+        return msg("The agent is working");
       case "blocked":
-        return "Agent가 확인을 기다리는 중입니다";
+        return msg("The agent is waiting for a permission answer");
       case "idle":
       case "done":
         return "";
       default:
-        return "실행 중인 세션이 아닙니다";
+        return msg("No session is running");
     }
   }
 
   private renderAgentDraft() {
     if (!this.agentDraft) return null;
     return html`
-      <p>터미널의 일반 입력창에서 요청을 붙여 넣고 직접 보내세요.</p>
-      <textarea aria-label="Agent 요청 초안" readonly .value=${this.agentDraft}></textarea>
-      <button type="button" @click=${this.copyAgentDraft}>Agent 요청 복사</button>
-      ${this.copied ? html`<span role="status">복사했습니다.</span>` : null}
+      <p>${msg("Paste the request into the terminal input and send it yourself.")}</p>
+      <textarea
+        aria-label=${msg("Agent request draft")}
+        readonly
+        .value=${this.agentDraft}
+      ></textarea>
+      <button type="button" @click=${this.copyAgentDraft}>${msg("Copy agent request")}</button>
+      ${this.copied ? html`<span role="status">${msg("Copied.")}</span>` : null}
     `;
   }
 
@@ -339,7 +354,7 @@ export class MetamongSurfaceCard extends LitElement {
         this.dispatchEvent(new Event("agent-draft-copied"));
       }
     } catch {
-      if (this.agentDraft === draft) this.actionError = "클립보드에 복사하지 못했습니다.";
+      if (this.agentDraft === draft) this.actionError = msg("Could not copy to the clipboard.");
     }
   };
 
@@ -361,7 +376,7 @@ export class MetamongSurfaceCard extends LitElement {
       context: action.context,
     })}`;
     if (new TextEncoder().encode(text).length > 64 * 1024) {
-      this.actionError = "Agent 요청이 64KiB를 초과했습니다.";
+      this.actionError = msg("The agent request is over 64KiB.");
       return;
     }
     const request: CanvasAgentRequest = { text };
@@ -389,8 +404,7 @@ export class MetamongSurfaceCard extends LitElement {
         if (!isCurrent()) return;
         this.agentRequestPending = false;
         if (!this.agentBlocked()) this.agentDraft = text;
-        this.actionError =
-          error instanceof Error ? error.message : "Agent 요청 전송에 실패했습니다.";
+        this.actionError = errorText(error, msg("Could not send the agent request."));
       },
     );
   }
@@ -423,7 +437,7 @@ export class MetamongSurfaceCard extends LitElement {
       // Opening a panel changes no form value or state (spec §4.11).
       const target = e.detail.context.surface_id;
       if (typeof target !== "string" || target === "") {
-        this.actionError = "열 화면의 surface_id가 필요합니다.";
+        this.actionError = msg("A surface_id for the screen to open is required.");
         return;
       }
       this.actionError = "";
@@ -441,7 +455,7 @@ export class MetamongSurfaceCard extends LitElement {
         typeof args !== "object" ||
         Array.isArray(args)
       ) {
-        this.actionError = "API 작업 이름과 인자 객체가 필요합니다.";
+        this.actionError = msg("An API operation name and an argument object are required.");
         return;
       }
       this.actionError = "";
@@ -461,7 +475,7 @@ export class MetamongSurfaceCard extends LitElement {
         typeof args !== "object" ||
         Array.isArray(args)
       ) {
-        this.actionError = "Agent 동작 이름과 인자 객체가 필요합니다.";
+        this.actionError = msg("An agent action name and an argument object are required.");
         return;
       }
       this.prepareAgentDraft({ name: action, context: args as Record<string, unknown> });
@@ -488,10 +502,7 @@ export class MetamongSurfaceCard extends LitElement {
     try {
       await emit();
     } catch (err) {
-      state.set(
-        false,
-        `폼을 보내지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      state.set(false, msg(str`Could not send the form: ${errorText(err)}`));
     }
   }
 }

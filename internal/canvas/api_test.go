@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/doodlincorp/metamong/internal/uierr"
 )
 
 type apiSession struct {
@@ -52,6 +54,80 @@ func TestAPIOnlyRunsRegisteredCurrentSurfaceActions(t *testing.T) {
 	result, err := api.Run(context.Background(), call)
 	if err != nil || string(result) != `{"status":"shipped"}` {
 		t.Fatalf("Run() = %s, %v", result, err)
+	}
+}
+
+func TestAPIErrorsCarryAUICode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	_, api, card := orderAPI(t, server.URL)
+	call := func(operation string, args map[string]any) canvas.APICall {
+		return canvas.APICall{SessionID: "s1", SurfaceID: card.ID, Revision: card.Revision, Operation: operation, Arguments: args}
+	}
+	long := strings.Repeat("a", 4097)
+	tests := []struct {
+		name string
+		call canvas.APICall
+		want string
+	}{
+		{"unknown operation", call("nope", nil), `{"code":"api_unknown_operation"}`},
+		{"argument too long", call("orders.getDetail", map[string]any{"orderId": long}), `{"code":"api_arg_too_long","field":"orderId","limit":4096}`},
+		{"HTTP status", call("orders.getDetail", map[string]any{"orderId": "A"}), `{"code":"api_http_status","status":503}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := api.Run(context.Background(), tt.call)
+			if got := string(uierr.Cause(err)); got != tt.want {
+				t.Errorf("Run() cause = %s, want %s (err %v)", got, tt.want, err)
+			}
+		})
+	}
+}
+
+func TestAPIRegisterErrorsCarryAUICode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "canvas-api.json")
+	api, err := canvas.LoadAPI(nil, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := `{"type":"object"}`
+	tests := []struct {
+		name     string
+		opName   string
+		endpoint string
+		query    []string
+		schema   string
+		want     string
+	}{
+		{"invalid name", "bad name!", "https://example.com", nil, schema, `{"code":"api_name_invalid"}`},
+		{"invalid endpoint", "ok", "ftp://example.com", nil, schema, `{"code":"api_endpoint_invalid"}`},
+		{"invalid query", "ok", "https://example.com", []string{"a", "a"}, schema, `{"code":"api_query_invalid"}`},
+		{"invalid result schema", "ok", "https://example.com", nil, `{"$ref":"#/nope"}`, `{"code":"api_schema_invalid"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := api.Register(tt.opName, tt.endpoint, tt.query, tt.schema)
+			if got := string(uierr.Cause(err)); got != tt.want {
+				t.Errorf("Register() cause = %s, want %s (err %v)", got, tt.want, err)
+			}
+		})
+	}
+}
+
+func TestAPIRegisterRejectsAnInvalidSavedConfigWithACode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "canvas-api.json")
+	api, err := canvas.LoadAPI(nil, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = api.Register("ok", "https://example.com", nil, `{"type":"object"}`)
+	if got, want := string(uierr.Cause(err)), `{"code":"api_config_invalid"}`; got != want {
+		t.Errorf("Register() cause = %s, want %s (err %v)", got, want, err)
 	}
 }
 

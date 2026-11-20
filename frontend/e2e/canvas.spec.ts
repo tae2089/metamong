@@ -160,6 +160,7 @@ test("live canvas send checks the terminal even when the session status is done"
 
 test("deletes only the selected card from a canvas page", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => {
     const m = window.__metamong;
@@ -199,6 +200,7 @@ test("deletes only the selected card from a canvas page", async ({ page }) => {
 
 test("deletes the current canvas page without closing the session", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => {
     const m = window.__metamong;
@@ -243,6 +245,7 @@ test("deletes the current canvas page without closing the session", async ({ pag
 
 test("closes and deletes a dedicated panel from the canvas menu", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   const menu = page.getByLabel("캔버스 메뉴", { exact: true });
   await expect(menu).toHaveCount(0);
@@ -274,6 +277,7 @@ test("closes and deletes a dedicated panel from the canvas menu", async ({ page 
 
 test("tells the user a deleted panel has no pre-drawn screen", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => {
     const m = window.__metamong;
@@ -326,6 +330,7 @@ test("dispatches API buttons and prepares Agent requests without writing to the 
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => {
     window.__metamong.surface("s1", {
@@ -458,6 +463,7 @@ test("dispatches API buttons and prepares Agent requests without writing to the 
 
 test("a rendered surface appears and updates in place", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await expect(page.getByText("No surfaces yet.")).toBeVisible();
 
@@ -482,6 +488,7 @@ test("a rendered surface appears and updates in place", async ({ page }) => {
 
 test("each session tab has its own canvas", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   const add = page.getByRole("button", { name: "새 세션" }).first();
   await add.click();
   await add.click();
@@ -505,6 +512,7 @@ test("each session tab has its own canvas", async ({ page }) => {
 
 test("jumps to a waiting form and opens its detail panel locally", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => {
     const m = window.__metamong;

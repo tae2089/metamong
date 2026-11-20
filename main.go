@@ -96,7 +96,9 @@ func runApp() error {
 	// The bound services take no path, argument, or environment variable from
 	// the WebView. The Renderer and form results stay in Go
 	// (docs/architecture.md §3).
-	app.RegisterService(application.NewService(canvas.NewService(ctrl)))
+	app.RegisterService(application.NewServiceWithOptions(canvas.NewService(ctrl), application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
 	configDir, err := os.UserConfigDir()
 	apiPath := ""
 	switch {
@@ -111,8 +113,12 @@ func runApp() error {
 	if err != nil {
 		slog.Warn("canvas API disabled", "err", err)
 	}
-	app.RegisterService(application.NewService(api))
-	app.RegisterService(application.NewService(ctrl.Terminal()))
+	app.RegisterService(application.NewServiceWithOptions(api, application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
+	app.RegisterService(application.NewServiceWithOptions(ctrl.Terminal(), application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
 	app.RegisterService(application.NewServiceWithOptions(ctrl.Sessions(), application.ServiceOptions{
 		MarshalError: desktop.MarshalError,
 	}))

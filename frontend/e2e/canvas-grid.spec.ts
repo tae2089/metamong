@@ -9,6 +9,7 @@ function chart(id: string, layout?: Surface["layout"]): Surface {
 
 async function open(page: Page, surfaces: Surface[]) {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.evaluate((list) => {
     const m = window.__metamong;
     m.session({ session_id: "s1", title: "새 세션", status: "idle", warnings: [] });

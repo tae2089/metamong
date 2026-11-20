@@ -44,7 +44,7 @@ import "./metamong-app";
 import type { MetamongApp } from "./metamong-app";
 import type { MetamongNotices } from "./metamong-notices";
 
-function info(id: string, title = "새 세션", status: SessionStatus = "idle"): SessionInfo {
+function info(id: string, title = "", status: SessionStatus = "idle"): SessionInfo {
   return { session_id: id, title, status, warnings: [] };
 }
 
@@ -144,6 +144,15 @@ describe("metamong-app", () => {
       expect.stringContaining("first"),
       expect.stringContaining("second"),
     ]);
+  });
+
+  it("names a session without a title as a new session", async () => {
+    fake.list = () => Promise.resolve([info("a", "")]);
+
+    const el = await mount();
+
+    const title = tabs(el)[0]?.querySelector(".title")?.textContent?.trim();
+    expect(title).toBe("새 세션");
   });
 
   it("opens a new session and makes its tab active", async () => {
@@ -262,7 +271,7 @@ describe("metamong-app", () => {
   });
 
   it("reopens an exited session from its row without selecting it", async () => {
-    fake.list = () => Promise.resolve([info("a"), info("b", "새 세션", "exited")]);
+    fake.list = () => Promise.resolve([info("a"), info("b", "", "exited")]);
     const el = await mount();
 
     button(tabs(el)[1], "세션 다시 열기").click();
@@ -272,7 +281,7 @@ describe("metamong-app", () => {
   });
 
   it("reopens a session when its view asks", async () => {
-    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    fake.list = () => Promise.resolve([info("a", "", "exited")]);
     const el = await mount();
 
     el.shadowRoot?.querySelector("metamong-session")?.dispatchEvent(new CustomEvent("reopen"));
@@ -281,7 +290,7 @@ describe("metamong-app", () => {
   });
 
   it("asks to reopen only once while a reopen is in flight", async () => {
-    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    fake.list = () => Promise.resolve([info("a", "", "exited")]);
     let finish = () => {};
     fake.reopen = () => new Promise<void>((r) => (finish = r));
     const el = await mount();
@@ -297,14 +306,14 @@ describe("metamong-app", () => {
   });
 
   it("offers no reopen on a row whose agent runs", async () => {
-    fake.list = () => Promise.resolve([info("a", "새 세션", "working")]);
+    fake.list = () => Promise.resolve([info("a", "", "working")]);
     const el = await mount();
 
     expect(() => button(tabs(el)[0], "세션 다시 열기")).toThrow();
   });
 
   it("shows an error dialog when reopening fails", async () => {
-    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    fake.list = () => Promise.resolve([info("a", "", "exited")]);
     fake.reopen = () => Promise.reject(new Error("too many running sessions"));
     const el = await mount();
 
@@ -315,7 +324,7 @@ describe("metamong-app", () => {
   });
 
   it("shows no dialog when reopening fails because the app is closing", async () => {
-    fake.list = () => Promise.resolve([info("a", "새 세션", "exited")]);
+    fake.list = () => Promise.resolve([info("a", "", "exited")]);
     const failed = Promise.reject(
       new Error("desktop controller closed", { cause: { code: "closed" } }),
     );
@@ -575,8 +584,8 @@ describe("metamong-app", () => {
     fake.list = () => Promise.resolve([info("a"), info("b", "새 세션", "working")]);
     const el = await mount();
 
-    emit(info("a", "새 세션", "exited"));
-    emit(info("b", "새 세션", "exited"));
+    emit(info("a", "", "exited"));
+    emit(info("b", "", "exited"));
     emit(info("b", "새 세션", "closed"));
     await el.updateComplete;
     const n = notices(el);
@@ -617,7 +626,7 @@ describe("metamong-app", () => {
     const el = document.createElement("metamong-app");
     document.body.append(el);
 
-    emit(info("a", "새 세션", "closed"));
+    emit(info("a", "", "closed"));
     emit(info("b", "updated", "working"));
     resolve([info("a"), info("b", "stale")]);
 

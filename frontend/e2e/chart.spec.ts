@@ -25,6 +25,7 @@ async function draw(page: Page, id: string, payload: unknown, revision: number) 
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
 });
 

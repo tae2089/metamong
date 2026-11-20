@@ -1,3 +1,4 @@
+import { msg } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Notice } from "./notices";
@@ -211,8 +212,8 @@ export class MetamongNotices extends LitElement {
       <button
         type="button"
         class="icon bell"
-        aria-label="알림"
-        title="알림"
+        aria-label=${msg("Notifications")}
+        title=${msg("Notifications")}
         aria-expanded=${this.open ? "true" : "false"}
         @click=${() => (this.open = !this.open)}
       >
@@ -235,10 +236,10 @@ export class MetamongNotices extends LitElement {
                       ${this.renderGoTo(n)}
                       <button
                         type="button"
-                        aria-label="알림 숨기기"
+                        aria-label=${msg("Hide notification")}
                         @click=${() => this.hideToast(n.id)}
                       >
-                        닫기
+                        ${msg("Close")}
                       </button>
                     </div>
                   </div>`,
@@ -253,25 +254,25 @@ export class MetamongNotices extends LitElement {
     return html`<div
       class="list"
       role="dialog"
-      aria-label="알림 목록"
+      aria-label=${msg("Notification list")}
       @mousedown=${stop}
       @dblclick=${stop}
     >
       <div class="list-head">
-        <span>알림</span>
+        <span>${msg("Notifications")}</span>
         <span class="spacer"></span>
         <button
           type="button"
           ?disabled=${this.notices.length === 0}
           @click=${() => this.ask("notice-confirm-all")}
         >
-          모두 확인
+          ${msg("Dismiss all")}
         </button>
       </div>
       <div class="items">
         ${
           this.notices.length === 0
-            ? html`<div class="empty">알림이 없습니다</div>`
+            ? html`<div class="empty">${msg("No notifications")}</div>`
             : repeat(
                 this.notices,
                 (n) => n.id,
@@ -281,7 +282,7 @@ export class MetamongNotices extends LitElement {
                     <div class="row actions">
                       ${this.renderGoTo(n)}
                       <button type="button" @click=${() => this.ask("notice-confirm", n.id)}>
-                        확인
+                        ${msg("Dismiss")}
                       </button>
                     </div>
                   </div>`,
@@ -293,7 +294,7 @@ export class MetamongNotices extends LitElement {
 
   /** Text only: lines can hold file paths from the agent's folder. */
   private renderNotice(n: Notice) {
-    return html`<span class="session">${n.sessionTitle}</span>
+    return html`<span class="session">${n.sessionTitle || msg("New session")}</span>
       <span>${n.text}</span>
       ${
         n.lines.length > 0
@@ -306,7 +307,9 @@ export class MetamongNotices extends LitElement {
 
   private renderGoTo(n: Notice) {
     if (!this.sessionIds.includes(n.sessionId)) return null;
-    return html`<button type="button" @click=${() => this.goTo(n)}>세션으로 이동</button>`;
+    return html`<button type="button" @click=${() => this.goTo(n)}>
+      ${msg("Go to session")}
+    </button>`;
   }
 }
 

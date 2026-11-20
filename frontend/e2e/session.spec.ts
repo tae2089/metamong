@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("shows observed workspace changes only in the matching Bash details", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await page.evaluate(() => {
@@ -35,6 +36,7 @@ test("shows observed workspace changes only in the matching Bash details", async
 
 test("opens a new session from a selected assistant answer", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() =>
     window.__metamong.session({
@@ -70,6 +72,7 @@ test("opens a new session from a selected assistant answer", async ({ page }) =>
 
 test("shows an answer without extra indentation and copies it from an icon", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => {
     window.__metamong.session({
@@ -126,6 +129,7 @@ test("shows an answer without extra indentation and copies it from an icon", asy
 
 test("shows the fast mode request when the session view mounts", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.evaluate(() =>
     window.__metamong.session({
       session_id: "s1",
@@ -152,6 +156,7 @@ test("opens fast mode controls in Claude without submitting or changing settings
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "메시지" });
@@ -169,6 +174,7 @@ test("recovers an unacknowledged queue item after reload without resending it", 
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.evaluate(() => {
     localStorage.setItem(
       "metamong.chat.queue.s1",
@@ -179,6 +185,7 @@ test("recovers an unacknowledged queue item after reload without resending it", 
     );
   });
   await page.reload();
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.evaluate(() =>
     window.__metamong.session({
       session_id: "s1",
@@ -203,6 +210,7 @@ for (const failed of [false, true]) {
     page,
   }) => {
     await page.goto("/");
+    await page.waitForFunction(() => window.__metamong !== undefined);
     const publish = (
       status: "working" | "done",
       receipt?: string,
@@ -237,6 +245,7 @@ for (const failed of [false, true]) {
     expect(receipt).toBeTruthy();
     await expect(sends.first()).toBeDisabled();
     await page.reload();
+    await page.waitForFunction(() => window.__metamong !== undefined);
     await publish("done");
     const chat = page.getByRole("button", { name: "대화", exact: true });
     if ((await chat.getAttribute("aria-pressed")) !== "true") await chat.click();
@@ -262,6 +271,7 @@ for (const failed of [false, true]) {
 
 test("prepares clear in the same session without automatically submitting it", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await page.evaluate(() => {
@@ -318,6 +328,7 @@ test("prepares clear in the same session without automatically submitting it", a
 
 test("shows usage reported by the selected Claude session", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await page.evaluate(() =>
@@ -341,6 +352,7 @@ test("opens the same Claude terminal for rewind without submitting the command",
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "메시지" });
@@ -356,6 +368,7 @@ test("shows the observed permission mode and opens the same Claude session for c
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await page.evaluate(() =>
@@ -388,6 +401,7 @@ test("requests an answer image only when the user opens its preview", async ({ p
     });
   });
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await page.evaluate(() =>
@@ -419,6 +433,7 @@ test("requests an answer image only when the user opens its preview", async ({ p
 
 test("shows a sent message immediately and reconciles it with Claude history", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await page.getByRole("textbox", { name: "메시지" }).fill("오늘 주문 보여줘");
@@ -446,6 +461,7 @@ test("shows a sent message immediately and reconciles it with Claude history", a
 
 test("runs app slash commands in the selected session", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   const draft = page.getByRole("textbox", { name: "메시지" });
@@ -512,6 +528,7 @@ test("runs app slash commands in the selected session", async ({ page }) => {
 
 test("shows MCP server status in chat without opening the terminal", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   const draft = page.getByRole("textbox", { name: "메시지" });
@@ -537,6 +554,7 @@ test("shows MCP server status in chat without opening the terminal", async ({ pa
 
 test("does not write MCP to a confirmed empty terminal prompt", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() =>
     window.__metamong.output(
@@ -558,6 +576,7 @@ test("answers Claude's question and opens startup setup alongside the conversati
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화" }).click();
   await page.evaluate(() =>
@@ -602,6 +621,7 @@ test("answers Claude's question and opens startup setup alongside the conversati
 
 test("shows the whole command in a chat permission card", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화" }).click();
   const command = ["echo ok", ...Array(60).fill(""), "rm -rf ~/work"].join("\n");
@@ -621,6 +641,7 @@ test("handles a Bash decision in chat and hands other requests to the terminal",
   page,
 }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화" }).click();
   const draft = page.getByRole("textbox", { name: "메시지" });
@@ -660,6 +681,7 @@ test("handles a Bash decision in chat and hands other requests to the terminal",
 
 test("new sessions open as tabs and closing moves to the neighbour", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   const tabs = page.getByRole("tab");
   await expect(tabs).toHaveCount(0);
 
@@ -676,6 +698,7 @@ test("new sessions open as tabs and closing moves to the neighbour", async ({ pa
 
 test("the terminal shows output, sends input, and reports its size", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
 
   // The PTY gets a real size once the terminal is laid out.
@@ -705,6 +728,7 @@ test("the terminal shows output, sends input, and reports its size", async ({ pa
 
 test("a hidden session keeps its terminal output", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   const add = page.getByRole("button", { name: "새 세션" }).first();
   await add.click();
   await add.click();
@@ -717,6 +741,7 @@ test("a hidden session keeps its terminal output", async ({ page }) => {
 
 test("the conversation view shows messages and sends typed text", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화" }).click();
 
@@ -741,6 +766,7 @@ test("the conversation view shows messages and sends typed text", async ({ page 
 
 test("a conversation view that mounts late shows the earlier messages", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   // The batch is sent before the session's tab, and so its view, exists.
   await page.evaluate(() =>
     window.__metamong.chat("s1", {
@@ -758,6 +784,7 @@ test("a conversation view that mounts late shows the earlier messages", async ({
 
 test("a failed terminal write is shown until a write succeeds", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   const alert = page.locator("metamong-terminal").getByRole("alert");
 
@@ -773,6 +800,7 @@ test("a failed terminal write is shown until a write succeeds", async ({ page })
 
 test("switching views does not resend an unchanged terminal size", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await expect.poll(() => page.evaluate(() => window.__metamong.calls.resizes.length)).toBe(1);
 
@@ -784,6 +812,7 @@ test("switching views does not resend an unchanged terminal size", async ({ page
 
 test("tells the user when earlier terminal output cannot be restored", async ({ page }) => {
   await page.goto("/");
+  await page.waitForFunction(() => window.__metamong !== undefined);
   await page.evaluate(() => window.__metamong.failTerminalRestore(true));
   await page.getByRole("button", { name: "새 세션" }).first().click();
   await expect(page.locator("metamong-terminal").getByRole("status")).toContainText(

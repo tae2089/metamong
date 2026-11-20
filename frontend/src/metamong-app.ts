@@ -1,7 +1,8 @@
+import { msg, str } from "@lit/localize";
 import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
-import { isAppClosing } from "./errors";
+import { errorText, isAppClosing } from "./errors";
 import "./metamong-api-settings";
 import "./metamong-notices";
 import "./metamong-session";
@@ -22,13 +23,25 @@ import {
   type SessionStatus,
 } from "./wails";
 
-const statusLabel: Record<Exclude<SessionStatus, "closed">, string> = {
-  idle: "대기",
-  working: "작업 중",
-  blocked: "확인 필요",
-  done: "완료",
-  exited: "종료됨",
-};
+function statusLabel(status: Exclude<SessionStatus, "closed">): string {
+  switch (status) {
+    case "idle":
+      return msg("Idle");
+    case "working":
+      return msg("Working");
+    case "blocked":
+      return msg("Needs you");
+    case "done":
+      return msg("Done");
+    case "exited":
+      return msg("Ended");
+  }
+}
+
+/** The name to show for a session; Go sends an empty title until there is one (spec §4.14). */
+function sessionTitle(title: string): string {
+  return title || msg("New session");
+}
 
 /** Session changes as (before, after) pairs, in the order they came. */
 type Changes = [SessionInfo | undefined, SessionInfo][];
@@ -82,10 +95,6 @@ function writeStored(key: string, value: string) {
   } catch {
     // The state only lasts for this run when storage is blocked.
   }
-}
-
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**
@@ -336,7 +345,7 @@ export class MetamongApp extends LitElement {
       ];
       this.noticeLoadChanges(list);
     } catch (err) {
-      this.loadError = message(err);
+      this.loadError = errorText(err);
     } finally {
       this.loading = false;
       this.closedDuringLoad.clear();
@@ -425,7 +434,7 @@ export class MetamongApp extends LitElement {
       this.activeId = await newSession(model);
     } catch (err) {
       if (isAppClosing(err)) return;
-      await showError("새 세션을 시작할 수 없습니다", message(err));
+      await showError(msg("Could not start a new session"), errorText(err));
     }
   }
 
@@ -433,7 +442,8 @@ export class MetamongApp extends LitElement {
     try {
       this.activeId = await forkSession(sessionId, through);
     } catch (err) {
-      if (!isAppClosing(err)) await showError("대화를 분기할 수 없습니다", message(err));
+      if (!isAppClosing(err))
+        await showError(msg("Could not fork the conversation"), errorText(err));
     }
   }
 
@@ -465,7 +475,7 @@ export class MetamongApp extends LitElement {
       }
     } catch (err) {
       if (isAppClosing(err)) return;
-      await showError("세션을 닫을 수 없습니다", message(err));
+      await showError(msg("Could not close the session"), errorText(err));
     }
   }
 
@@ -495,7 +505,7 @@ export class MetamongApp extends LitElement {
         this.mutedAfterFailedReopen.add(sessionId);
       }
       if (isAppClosing(err)) return;
-      await showError("세션을 다시 열 수 없습니다", message(err));
+      await showError(msg("Could not reopen the session"), errorText(err));
     }
   }
 
@@ -570,8 +580,8 @@ export class MetamongApp extends LitElement {
         <button
           type="button"
           class="icon"
-          aria-label="캔버스 API 설정"
-          title="캔버스 API 설정"
+          aria-label=${msg("Canvas API settings")}
+          title=${msg("Canvas API settings")}
           @click=${() => this.renderRoot.querySelector("metamong-api-settings")?.open()}
         >
           ⚙
@@ -587,8 +597,8 @@ export class MetamongApp extends LitElement {
         <button
           type="button"
           class="icon"
-          aria-label="에이전트 패널"
-          title="에이전트 패널"
+          aria-label=${msg("Agent panel")}
+          title=${msg("Agent panel")}
           aria-expanded=${this.panelOpen ? "true" : "false"}
           @click=${this.togglePanel}
         >
@@ -599,12 +609,16 @@ export class MetamongApp extends LitElement {
           </svg>
         </button>
       </div>
-      <nav class="sidebar" aria-label="세션 목록" ?hidden=${!this.sidebarOpen}>
+      <nav class="sidebar" aria-label=${msg("Session list")} ?hidden=${!this.sidebarOpen}>
         <div class="sidebar-head">
-          <span>세션</span>
+          <span>${msg("Sessions")}</span>
           <span class="spacer"></span>
-          <select id="new-session-model" aria-label="새 세션 모델" title="새 세션 모델">
-            <option value="">기본</option>
+          <select
+            id="new-session-model"
+            aria-label=${msg("New session model")}
+            title=${msg("New session model")}
+          >
+            <option value="">${msg("Default")}</option>
             <option value="sonnet">Sonnet</option>
             <option value="opus">Opus</option>
             <option value="haiku">Haiku</option>
@@ -612,8 +626,8 @@ export class MetamongApp extends LitElement {
           <button
             type="button"
             class="icon"
-            aria-label="새 세션"
-            title="새 세션"
+            aria-label=${msg("New session")}
+            title=${msg("New session")}
             @click=${this.create}
           >
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -621,7 +635,7 @@ export class MetamongApp extends LitElement {
             </svg>
           </button>
         </div>
-        <div role="tablist" aria-label="세션" aria-orientation="vertical">
+        <div role="tablist" aria-label=${msg("Sessions")} aria-orientation="vertical">
           ${repeat(
             this.sessions,
             (s) => s.session_id,
@@ -657,7 +671,7 @@ export class MetamongApp extends LitElement {
 
   private renderTab(s: SessionInfo) {
     const selected = s.session_id === this.activeId;
-    const status = s.status === "closed" ? "" : statusLabel[s.status];
+    const status = s.status === "closed" ? "" : statusLabel(s.status);
     return html`<div
       role="tab"
       data-session=${s.session_id}
@@ -667,15 +681,15 @@ export class MetamongApp extends LitElement {
       @keydown=${(e: KeyboardEvent) => this.onTabKeydown(e, s.session_id)}
     >
       <span class="dot ${s.status}"></span>
-      <span class="title">${s.title}</span>
+      <span class="title">${sessionTitle(s.title)}</span>
       <span class="status ${s.status}">${status}</span>
       ${
         s.status === "exited"
           ? html`<button
               type="button"
               class="reopen"
-              aria-label="세션 다시 열기"
-              title="다시 열기"
+              aria-label=${msg("Reopen session")}
+              title=${msg("Reopen")}
               @click=${(e: Event) => {
                 e.stopPropagation();
                 void this.reopen(s.session_id);
@@ -687,7 +701,7 @@ export class MetamongApp extends LitElement {
       }
       <button
         type="button"
-        aria-label="세션 닫기"
+        aria-label=${msg("Close session")}
         @click=${(e: Event) => this.close(e, s.session_id)}
       >
         <svg
@@ -706,15 +720,15 @@ export class MetamongApp extends LitElement {
 
   private renderStatus() {
     if (this.loadError) {
-      return html`<p class="error">세션 목록을 불러오지 못했습니다: ${this.loadError}</p>`;
+      return html`<p class="error">${msg(str`Could not load the sessions: ${this.loadError}`)}</p>`;
     }
     if (this.loading) {
       return html`<p class="empty">Loading…</p>`;
     }
     if (this.sessions.length === 0) {
       return html`<div class="empty">
-        <p>열린 세션이 없습니다.</p>
-        <button type="button" class="start" @click=${this.create}>새 세션</button>
+        <p>${msg("No open sessions.")}</p>
+        <button type="button" class="start" @click=${this.create}>${msg("New session")}</button>
       </div>`;
     }
     return null;

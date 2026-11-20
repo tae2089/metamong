@@ -345,7 +345,7 @@ func TestSessions_New_ReportsSessionWithWarnings(t *testing.T) {
 
 	id := e.newSession(t)
 
-	want := desktop.SessionInfo{SessionID: id, Title: desktop.DefaultTitle, Status: desktop.StatusIdle, Warnings: []string{".mcp.json"}}
+	want := desktop.SessionInfo{SessionID: id, Title: "", Status: desktop.StatusIdle, Warnings: []string{".mcp.json"}}
 	got := e.emit.sessionChanged(t, id, "after New", func(desktop.SessionInfo) bool { return true })
 	if !sameInfo(got, want) {
 		t.Errorf("session:changed = %+v, want %+v", got, want)
@@ -1673,9 +1673,28 @@ func TestMarshalError_MarksShutdownErrors(t *testing.T) {
 	}
 }
 
-func TestMarshalError_LeavesOtherErrorsToDefault(t *testing.T) {
+func TestMarshalError_GivesUserErrorsACode(t *testing.T) {
 	e := newEnv(t, "exec cat")
-	err := e.ctrl.Sessions().Close("nope")
+	tests := []struct {
+		name string
+		call func() error
+		want string
+	}{
+		{"unknown session", func() error { return e.ctrl.Sessions().Close("nope") }, `{"code":"unknown_session"}`},
+		{"unsupported model", func() error { _, err := e.ctrl.Sessions().NewWithModel("gpt"); return err }, `{"code":"unsupported_model"}`},
+		{"fast mode needs opus", func() error { return e.ctrl.Sessions().ChangeModel("nope", "sonnet", "", true) }, `{"code":"fast_mode_needs_opus"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := string(desktop.MarshalError(tt.call())); got != tt.want {
+				t.Errorf("MarshalError() = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMarshalError_LeavesUncodedErrorsToDefault(t *testing.T) {
+	err := errors.New("internal failure")
 	if got := desktop.MarshalError(err); got != nil {
 		t.Errorf("MarshalError(%v) = %s, want nil (default marshaling)", err, got)
 	}

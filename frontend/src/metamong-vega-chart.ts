@@ -1,7 +1,9 @@
+import { msg, str } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import type { Result } from "vega-embed";
 import { cssTokens } from "./styles";
 import { prepareSpec } from "./vega";
+import { errorText } from "./errors";
 
 /** Vega is large, so it loads with the first chart, not with the app. */
 const vega = () => Promise.all([import("vega-embed"), import("vega")]);
@@ -132,7 +134,7 @@ export class MetamongVegaChart extends LitElement {
     } catch (err) {
       if (seq !== this.seq) return;
       target.remove();
-      this.error = `차트를 그릴 수 없습니다: ${err instanceof Error ? err.message : String(err)}`;
+      this.error = msg(str`Could not draw the chart: ${errorText(err)}`);
     }
   }
 }

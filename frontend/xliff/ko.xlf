@@ -1,0 +1,1535 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+<file target-language="ko" source-language="en" original="lit-localize-inputs" datatype="plaintext">
+<body>
+<trans-unit id="se4622e587294b919">
+  <source>Could not complete the action.</source>
+  <target>작업을 완료하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="sd0ecb7a7cd26d852">
+  <source>The session no longer exists.</source>
+  <target>세션이 더 이상 없습니다.</target>
+</trans-unit>
+<trans-unit id="s710e4a1f4acf912c">
+  <source>The session is not running.</source>
+  <target>실행 중인 세션이 아닙니다.</target>
+</trans-unit>
+<trans-unit id="s21bae97fc164772b">
+  <source>The session has not ended yet.</source>
+  <target>세션이 아직 끝나지 않았습니다.</target>
+</trans-unit>
+<trans-unit id="sbc7bb1ed4613a4b0">
+  <source>Too many sessions are running. Close one and try again.</source>
+  <target>실행 중인 세션이 너무 많습니다. 하나를 닫고 다시 시도해 주세요.</target>
+</trans-unit>
+<trans-unit id="s507eaa64ad4c1c66">
+  <source>The terminal size is not valid.</source>
+  <target>터미널 크기가 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s83136bdaaafc204c">
+  <source>The input text is not valid.</source>
+  <target>입력 텍스트가 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s11943cc6e0de75c8">
+  <source>Could not restore the session.</source>
+  <target>세션을 복원하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="sae4d8898607bc430">
+  <source>Could not find Claude Code. Check that claude is installed.</source>
+  <target>Claude Code를 찾을 수 없습니다. claude가 설치되어 있는지 확인해 주세요.</target>
+</trans-unit>
+<trans-unit id="sb1e08321c4645ff8">
+  <source>Claude already has an MCP server named metamong. Rename or remove it.</source>
+  <target>Claude에 이미 metamong이라는 MCP 서버가 있습니다. 이름을 바꾸거나 제거해 주세요.</target>
+</trans-unit>
+<trans-unit id="s7f5430c3842391a0">
+  <source>The work folder is not safe to give to the agent.</source>
+  <target>작업 폴더를 에이전트에게 맡기기에 안전하지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s318a9de10bb4ebef">
+  <source>Could not find the session's conversation record.</source>
+  <target>세션의 대화 기록을 찾을 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sda7d5bcb7e174b33">
+  <source>Could not read the subagent records.</source>
+  <target>하위 에이전트 목록을 읽을 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s9e991fb0304eb23e">
+  <source>The request is not valid.</source>
+  <target>요청이 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s604518c7cfd58804">
+  <source>There is no subagent record.</source>
+  <target>하위 에이전트 기록이 없습니다.</target>
+</trans-unit>
+<trans-unit id="s7cb2534843f82758">
+  <source>Could not read the subagent record.</source>
+  <target>하위 에이전트 기록을 읽을 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sac1e81d0536c34d0">
+  <source>Still checking whether Claude received the previous message.</source>
+  <target>이전 메시지를 Claude가 받았는지 아직 확인하고 있습니다.</target>
+</trans-unit>
+<trans-unit id="s8db4057cee65b01f">
+  <source>Could not read the session's files.</source>
+  <target>세션 파일을 읽을 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s81371ffb240e4fe5">
+  <source>Could not read the command list.</source>
+  <target>명령 목록을 읽을 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sef227271948835ad">
+  <source>Conversation points open after the response ends.</source>
+  <target>대화 지점은 응답이 끝난 뒤 열 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s414ebbc9029c7398">
+  <source>There is no conversation record to fork. Try again after the response ends.</source>
+  <target>분기할 대화 기록이 없습니다. 응답이 끝난 뒤 다시 시도해 주세요.</target>
+</trans-unit>
+<trans-unit id="s444fec6c1d99531b">
+  <source>This Claude model is not supported.</source>
+  <target>지원하지 않는 Claude 모델입니다.</target>
+</trans-unit>
+<trans-unit id="s8a4e22fdc0c99610">
+  <source>Fast mode is available only with Opus.</source>
+  <target>빠른 모드는 Opus에서만 쓸 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s445b0826ab4ce130">
+  <source>This Claude effort level is not supported.</source>
+  <target>지원하지 않는 Claude 추론 강도입니다.</target>
+</trans-unit>
+<trans-unit id="s5a7ca6fae78279a0">
+  <source>This permission mode is not supported.</source>
+  <target>지원하지 않는 권한 모드입니다.</target>
+</trans-unit>
+<trans-unit id="s8f61549565f0bf69">
+  <source>Session settings can change after the conversation is recorded and Claude finishes responding.</source>
+  <target>이전 대화가 기록되고 Claude 응답이 끝난 뒤 세션 설정을 바꿀 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s792f385ae3192012">
+  <source>Answer the open permission request first.</source>
+  <target>현재 확인 요청을 먼저 처리해 주세요.</target>
+</trans-unit>
+<trans-unit id="sb607453af8436afb">
+  <source>Could not list MCP servers in this Claude environment.</source>
+  <target>이 Claude 환경의 MCP 서버 목록을 확인할 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s888c386a4be4381c">
+  <source>A permission request opened during the paste, so sending stopped. Check the terminal input.</source>
+  <target>붙여넣는 중 확인 요청이 열려 전송을 멈췄습니다. 터미널 입력을 확인해 주세요.</target>
+</trans-unit>
+<trans-unit id="s2e42f33dde13509f">
+  <source>Switch to the terminal view to type.</source>
+  <target>터미널 보기로 바꾼 뒤 입력해 주세요.</target>
+</trans-unit>
+<trans-unit id="s58f807577e94a19e">
+  <source>Submit or cancel the waiting form first.</source>
+  <target>기다리는 양식을 먼저 제출하거나 취소해 주세요.</target>
+</trans-unit>
+<trans-unit id="sf995b70dcce4d1bf">
+  <source>The canvas changed. Check it again.</source>
+  <target>캔버스가 바뀌었습니다. 다시 확인해 주세요.</target>
+</trans-unit>
+<trans-unit id="s974c132c2354ccbe">
+  <source>Could not save the API settings.</source>
+  <target>API 설정을 저장할 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sd34f17bb9a42ffc5">
+  <source>The response JSON Schema is not valid.</source>
+  <target>응답 JSON Schema가 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="se8bf9a865131b888">
+  <source>An API operation with this name is already registered.</source>
+  <target>이미 등록된 API 작업 이름입니다.</target>
+</trans-unit>
+<trans-unit id="s3afed148178e7df0">
+  <source>The API settings are over the 1 MiB limit or not valid.</source>
+  <target>API 설정이 1 MiB 제한을 초과했거나 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s81f21420b1a6aad3">
+  <source>This API operation is not registered.</source>
+  <target>등록된 API 작업이 아닙니다.</target>
+</trans-unit>
+<trans-unit id="s4a7f088b256eaa6a">
+  <source>This card does not allow the API operation.</source>
+  <target>현재 카드에서 허용되지 않은 API 작업입니다.</target>
+</trans-unit>
+<trans-unit id="s31f123f91706db31">
+  <source>An API request for this card is already running.</source>
+  <target>이 카드의 API 요청이 이미 진행 중입니다.</target>
+</trans-unit>
+<trans-unit id="s5a71d73e34e9b176">
+  <source>The API request arguments do not match the operation.</source>
+  <target>API 요청 인자가 작업 정의와 다릅니다.</target>
+</trans-unit>
+<trans-unit id="s9b96605c576947a4">
+  <source>API argument <x id="0" equiv-text="${field}"/> must be a string of at most <x id="1" equiv-text="${limit}"/> bytes.</source>
+  <target>API 인자 <x id="0" equiv-text="${field}"/>는 <x id="1" equiv-text="${limit}"/>바이트 이하의 문자열이어야 합니다.</target>
+</trans-unit>
+<trans-unit id="sf879b993e3bcf143">
+  <source>The card or session changed.</source>
+  <target>카드 또는 세션이 변경되었습니다.</target>
+</trans-unit>
+<trans-unit id="s3e2cae05983a6c35">
+  <source>Could not build the API request.</source>
+  <target>API 요청을 만들 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sa837ce9896ec0d4e">
+  <source>Could not reach the API, or it timed out.</source>
+  <target>API에 연결하지 못했거나 시간이 초과되었습니다.</target>
+</trans-unit>
+<trans-unit id="scb1239de24ddf397">
+  <source>The API request failed (HTTP <x id="0" equiv-text="${status}"/>).</source>
+  <target>API 조회에 실패했습니다 (HTTP <x id="0" equiv-text="${status}"/>).</target>
+</trans-unit>
+<trans-unit id="sc6c502b2039fcc0c">
+  <source>Could not read the API response, or it is over the size limit.</source>
+  <target>API 응답을 읽을 수 없거나 크기 제한을 넘었습니다.</target>
+</trans-unit>
+<trans-unit id="s11f828e55d897c2a">
+  <source>The API response does not match the operation's result shape.</source>
+  <target>API 응답이 작업의 결과 형식과 맞지 않습니다.</target>
+</trans-unit>
+<trans-unit id="sa12a55d64a088eb5">
+  <source>The A2UI payload must be a list (array) of messages</source>
+  <target>A2UI payload는 메시지 목록(배열)이어야 합니다</target>
+</trans-unit>
+<trans-unit id="sff0bb29aab9f1a6a">
+  <source>A message has surfaceId "<x id="0" equiv-text="${foreign}"/>", which differs from surface_id "<x id="1" equiv-text="${surfaceId}"/>"</source>
+  <target>메시지의 surfaceId "<x id="0" equiv-text="${foreign}"/>"가 surface_id "<x id="1" equiv-text="${surfaceId}"/>"와 다릅니다</target>
+</trans-unit>
+<trans-unit id="sd48721114526b511">
+  <source>Could not draw the A2UI screen: <x id="0" equiv-text="${reasons.join(&quot;; &quot;) || msg(&quot;createSurface is missing&quot;)}"/></source>
+  <target>A2UI 화면을 그릴 수 없습니다: <x id="0" equiv-text="${reasons.join(&quot;; &quot;) || msg(&quot;createSurface is missing&quot;)}"/></target>
+</trans-unit>
+<trans-unit id="s34a7e79ae42abf3c">
+  <source>createSurface is missing</source>
+  <target>createSurface가 없습니다</target>
+</trans-unit>
+<trans-unit id="s7f6d6a6e4e26ab90">
+  <source>Open saved panel</source>
+  <target>저장된 패널 열기</target>
+</trans-unit>
+<trans-unit id="s6f5a33ed268a973f">
+  <source>Call registered API</source>
+  <target>등록 API 조회</target>
+</trans-unit>
+<trans-unit id="s45d568d7b37f2697">
+  <source>Agent request draft · <x id="0" equiv-text="${this.agentBlockReason}"/></source>
+  <target>Agent 요청 초안 · <x id="0" equiv-text="${this.agentBlockReason}"/></target>
+</trans-unit>
+<trans-unit id="s1411606eab93daa4">
+  <source>Agent request draft</source>
+  <target>Agent 요청 초안</target>
+</trans-unit>
+<trans-unit id="sc04782a02d677866">
+  <source>Could not show the API result on the card.</source>
+  <target>API 결과를 카드에 표시하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="se02a91a9e35a2aca">
+  <source>The test arguments must be a JSON object.</source>
+  <target>시험 인자는 JSON 객체여야 합니다.</target>
+</trans-unit>
+<trans-unit id="s1d68d1cfe543fe4d">
+  <source>Checked the connection and the response shape.</source>
+  <target>연결과 응답 형식을 확인했습니다.</target>
+</trans-unit>
+<trans-unit id="s0ca76a7a827e439b">
+  <source>Registered the API operation.</source>
+  <target>API 작업을 등록했습니다.</target>
+</trans-unit>
+<trans-unit id="s69faa7ac602ab6ed">
+  <source>The test arguments JSON is not valid.</source>
+  <target>시험 인자 JSON이 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="sfdd99cc06505cc14">
+  <source>Could not process the API settings.</source>
+  <target>API 설정을 처리하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s198b55d3faa1bdce">
+  <source>Canvas API settings</source>
+  <target>캔버스 API 설정</target>
+</trans-unit>
+<trans-unit id="s2e3e3cea114f1254">
+  <source>Close API settings</source>
+  <target>API 설정 닫기</target>
+</trans-unit>
+<trans-unit id="sef49aec68fd1dc66">
+  <source>Name</source>
+  <target>등록 이름</target>
+</trans-unit>
+<trans-unit id="s024f102639b33d9d">
+  <source>Query keys (comma-separated)</source>
+  <target>쿼리 키 (쉼표로 구분)</target>
+</trans-unit>
+<trans-unit id="s4f2acd9357611387">
+  <source>Response JSON Schema</source>
+  <target>응답 JSON Schema</target>
+</trans-unit>
+<trans-unit id="s5db0ac5703161430">
+  <source>Register API</source>
+  <target>API 등록</target>
+</trans-unit>
+<trans-unit id="s380d2c50f2427345">
+  <source>Operation to test</source>
+  <target>시험할 작업 이름</target>
+</trans-unit>
+<trans-unit id="sb8bb239d345011a6">
+  <source>Test arguments (JSON)</source>
+  <target>시험 인자 (JSON)</target>
+</trans-unit>
+<trans-unit id="s49b5a4979b16f8b9">
+  <source>Check connection</source>
+  <target>연결 확인</target>
+</trans-unit>
+<trans-unit id="se6d0c90fca026c0a">
+  <source>Working…</source>
+  <target>처리 중…</target>
+</trans-unit>
+<trans-unit id="sc92905d14a9421f3">
+  <source>Idle</source>
+  <target>대기</target>
+</trans-unit>
+<trans-unit id="s2e0c68be1fa79ae8">
+  <source>Working</source>
+  <target>작업 중</target>
+</trans-unit>
+<trans-unit id="sbe7e191d6dc3cee1">
+  <source>Needs you</source>
+  <target>확인 필요</target>
+</trans-unit>
+<trans-unit id="s0379fc73608ab971">
+  <source>Done</source>
+  <target>완료</target>
+</trans-unit>
+<trans-unit id="sf113fa256db9617b">
+  <source>Ended</source>
+  <target>종료됨</target>
+</trans-unit>
+<trans-unit id="sa984eb418b495912">
+  <source>Could not start a new session</source>
+  <target>새 세션을 시작할 수 없습니다</target>
+</trans-unit>
+<trans-unit id="s5b9c4286c2e57c31">
+  <source>Could not fork the conversation</source>
+  <target>대화를 분기할 수 없습니다</target>
+</trans-unit>
+<trans-unit id="sa64eb8dfdd995954">
+  <source>Could not close the session</source>
+  <target>세션을 닫을 수 없습니다</target>
+</trans-unit>
+<trans-unit id="s2b6f115de50d19fb">
+  <source>Could not reopen the session</source>
+  <target>세션을 다시 열 수 없습니다</target>
+</trans-unit>
+<trans-unit id="s94aad42275afc771">
+  <source>Session list</source>
+  <target>세션 목록</target>
+</trans-unit>
+<trans-unit id="s5c18cae48b93138c">
+  <source>Sessions</source>
+  <target>세션</target>
+</trans-unit>
+<trans-unit id="seb7a9791dd6d23d4">
+  <source>New session model</source>
+  <target>새 세션 모델</target>
+</trans-unit>
+<trans-unit id="s793860c36ac83cdb">
+  <source>Close session</source>
+  <target>세션 닫기</target>
+</trans-unit>
+<trans-unit id="se0868006cc126401">
+  <source>Could not load the sessions: <x id="0" equiv-text="${this.loadError}"/></source>
+  <target>세션 목록을 불러오지 못했습니다: <x id="0" equiv-text="${this.loadError}"/></target>
+</trans-unit>
+<trans-unit id="s0edde70429c0a10b">
+  <source>No open sessions.</source>
+  <target>열린 세션이 없습니다.</target>
+</trans-unit>
+<trans-unit id="s11326fd2590f4e5e">
+  <source>Default</source>
+  <target>기본</target>
+</trans-unit>
+<trans-unit id="se965d27ed8f6b5a2">
+  <source>Form submitted</source>
+  <target>폼 제출</target>
+</trans-unit>
+<trans-unit id="s9ee4c202515c84c5">
+  <source>Delete page</source>
+  <target>페이지 삭제</target>
+</trans-unit>
+<trans-unit id="s51fe9b6d057df548">
+  <source>Delete the page ‘<x id="0" equiv-text="${pageLabel(page)}"/>’ and its <x id="1" equiv-text="${cards.length}"/> cards?</source>
+  <target>‘<x id="0" equiv-text="${pageLabel(page)}"/>’ 페이지와 카드 <x id="1" equiv-text="${cards.length}"/>개를 삭제할까요?</target>
+</trans-unit>
+<trans-unit id="secf3757f546fbccc">
+  <source>Delete card</source>
+  <target>카드 삭제</target>
+</trans-unit>
+<trans-unit id="sc03edb7e72a6e431">
+  <source>Delete the card ‘<x id="0" equiv-text="${card.title || card.id}"/>’?</source>
+  <target>‘<x id="0" equiv-text="${card.title || card.id}"/>’ 카드를 삭제할까요?</target>
+</trans-unit>
+<trans-unit id="saac0e1f06db2733c">
+  <source>Delete panel</source>
+  <target>패널 삭제</target>
+</trans-unit>
+<trans-unit id="s70b8d62d9430bb7b">
+  <source>Delete the panel ‘<x id="0" equiv-text="${panel.title || panel.id}"/>’?</source>
+  <target>‘<x id="0" equiv-text="${panel.title || panel.id}"/>’ 패널을 삭제할까요?</target>
+</trans-unit>
+<trans-unit id="sccd108b654b9c4a7">
+  <source>Could not delete the screen.</source>
+  <target>화면을 삭제하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s51edaf91ac71dbe0">
+  <source>Could not restore the screen.</source>
+  <target>화면을 복구하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s02c577d9eeb1bc20">
+  <source>API call succeeded</source>
+  <target>API 조회 성공</target>
+</trans-unit>
+<trans-unit id="s4de115a14b698edd">
+  <source>The API call failed.</source>
+  <target>API 조회에 실패했습니다.</target>
+</trans-unit>
+<trans-unit id="s854e72e7980a7912">
+  <source>Undo delete</source>
+  <target>삭제 실행 취소</target>
+</trans-unit>
+<trans-unit id="sb53c3710dce10dd1">
+  <source>Canvas pages</source>
+  <target>캔버스 페이지</target>
+</trans-unit>
+<trans-unit id="se3e48a232fde5adc">
+  <source>New changes</source>
+  <target>새 변경</target>
+</trans-unit>
+<trans-unit id="s6d52f7d6233725ab">
+  <source>Delete page: <x id="0" equiv-text="${label}"/></source>
+  <target>페이지 삭제: <x id="0" equiv-text="${label}"/></target>
+</trans-unit>
+<trans-unit id="s46a4fdb6a34e9cc4">
+  <source>Submit or cancel the waiting form first</source>
+  <target>대기 중인 폼을 먼저 제출하거나 취소해 주세요.</target>
+</trans-unit>
+<trans-unit id="s5123b83bb1ed6e94">
+  <source>Canvas menu</source>
+  <target>캔버스 메뉴</target>
+</trans-unit>
+<trans-unit id="sb8ba64aba70b0869">
+  <source>Manage panels</source>
+  <target>패널 관리</target>
+</trans-unit>
+<trans-unit id="sc5d94d4ea5baf0c5">
+  <source><x id="0" equiv-text="${waiting.length}"/> waiting for a response</source>
+  <target>응답 대기 <x id="0" equiv-text="${waiting.length}"/>건</target>
+</trans-unit>
+<trans-unit id="sf7b88431310b6f79">
+  <source>Input request · <x id="0" equiv-text="${s.title || s.id}"/></source>
+  <target>입력 요청 · <x id="0" equiv-text="${s.title || s.id}"/></target>
+</trans-unit>
+<trans-unit id="s2b2472f6ba272332">
+  <source>Show form</source>
+  <target>폼 위치 보기</target>
+</trans-unit>
+<trans-unit id="s25172b2fc854e676">
+  <source>Go to form</source>
+  <target>폼으로 이동</target>
+</trans-unit>
+<trans-unit id="s38860f29fc9025d7">
+  <source>Action history</source>
+  <target>액션 기록</target>
+</trans-unit>
+<trans-unit id="sd53b004fc88bb470">
+  <source>Draft copied</source>
+  <target>초안 복사됨</target>
+</trans-unit>
+<trans-unit id="s2d62fe1372a31472">
+  <source>Card menu: <x id="0" equiv-text="${s.title || s.id}"/></source>
+  <target>카드 메뉴: <x id="0" equiv-text="${s.title || s.id}"/></target>
+</trans-unit>
+<trans-unit id="sf707c59b9e75d008">
+  <source>Delete card: <x id="0" equiv-text="${s.title || s.id}"/></source>
+  <target>카드 삭제: <x id="0" equiv-text="${s.title || s.id}"/></target>
+</trans-unit>
+<trans-unit id="s84fb3f534483ba99">
+  <source>Close panel</source>
+  <target>패널 닫기</target>
+</trans-unit>
+<trans-unit id="s1965efab4f90a7bd">
+  <source>Outside the panel</source>
+  <target>패널 바깥</target>
+</trans-unit>
+<trans-unit id="s549af429aa4415dc">
+  <source>No screen was drawn in advance</source>
+  <target>미리 그린 화면이 없다</target>
+</trans-unit>
+<trans-unit id="sf935ea6b8f2685a6">
+  <source>This screen is not drawn yet</source>
+  <target>아직 그려지지 않은 화면이다</target>
+</trans-unit>
+<trans-unit id="scde70fa4f7771404">
+  <source>Change model</source>
+  <target>모델 변경</target>
+</trans-unit>
+<trans-unit id="s63fd974f1e0aa9f2">
+  <source>Choose the Claude model for this conversation</source>
+  <target>이 대화에서 사용할 Claude 모델 선택</target>
+</trans-unit>
+<trans-unit id="s51b551e59b764bd9">
+  <source>MCP connection status</source>
+  <target>MCP 연결 상태</target>
+</trans-unit>
+<trans-unit id="s4848da35f85dc12e">
+  <source>Check the server list and connection status</source>
+  <target>서버 목록과 연결 상태 확인</target>
+</trans-unit>
+<trans-unit id="sc95e2ca6276db96f">
+  <source>Reasoning effort</source>
+  <target>추론 수준</target>
+</trans-unit>
+<trans-unit id="sfb6205ee83d7f94e">
+  <source>Choose Claude's reasoning effort</source>
+  <target>Claude 추론 수준 선택</target>
+</trans-unit>
+<trans-unit id="s938a404aeb4de24d">
+  <source>Permission mode</source>
+  <target>권한 모드</target>
+</trans-unit>
+<trans-unit id="s16993850e17902a3">
+  <source>Choose this session's permission mode in Claude</source>
+  <target>Claude에서 현재 세션의 권한 모드 선택</target>
+</trans-unit>
+<trans-unit id="sd1d335acb1e8b90c">
+  <source>Stop response</source>
+  <target>응답 중단</target>
+</trans-unit>
+<trans-unit id="s31dbce06c482839c">
+  <source>Stop the current Claude task</source>
+  <target>현재 Claude 작업 중단</target>
+</trans-unit>
+<trans-unit id="sd0dc8337ac092425">
+  <source>Summarize conversation</source>
+  <target>대화 요약</target>
+</trans-unit>
+<trans-unit id="saf11e2b6dc100eee">
+  <source>Compact the current conversation's context</source>
+  <target>현재 대화의 컨텍스트 압축</target>
+</trans-unit>
+<trans-unit id="s70ff24f6ac8b1ced">
+  <source>Clear conversation</source>
+  <target>대화 초기화</target>
+</trans-unit>
+<trans-unit id="s8ae95afd13201b17">
+  <source>Start a new conversation in this tab</source>
+  <target>이 탭에서 새 대화 시작</target>
+</trans-unit>
+<trans-unit id="sa94e0d035eb5a329">
+  <source>Rewind conversation</source>
+  <target>대화 되감기</target>
+</trans-unit>
+<trans-unit id="s34d54c97ab8818f7">
+  <source>Choose the message and scope to restore in Claude</source>
+  <target>Claude에서 복원할 메시지와 범위 선택</target>
+</trans-unit>
+<trans-unit id="s17f5e9adf58ebb9b">
+  <source>Context usage</source>
+  <target>컨텍스트 사용량</target>
+</trans-unit>
+<trans-unit id="s8653c9c067d4b98e">
+  <source>Check Claude's usage for this conversation</source>
+  <target>Claude의 현재 대화 사용량 확인</target>
+</trans-unit>
+<trans-unit id="sd2b94935ab47941b">
+  <source>Account usage</source>
+  <target>계정 사용량</target>
+</trans-unit>
+<trans-unit id="s316fe7acda5baa7f">
+  <source>Check the Claude account's usage and limits</source>
+  <target>Claude 계정의 사용량과 한도 확인</target>
+</trans-unit>
+<trans-unit id="sd46f7b3653c1d14a">
+  <source>Fast mode</source>
+  <target>빠른 모드</target>
+</trans-unit>
+<trans-unit id="s35230a087af6835d">
+  <source>Open Claude's fast mode menu</source>
+  <target>Claude의 빠른 모드 메뉴 열기</target>
+</trans-unit>
+<trans-unit id="s7c5a361585c8333d">
+  <source>Plan mode</source>
+  <target>계획 모드</target>
+</trans-unit>
+<trans-unit id="s39b0bc0c4651a1e2">
+  <source>Choose Claude's plan mode</source>
+  <target>Claude의 계획 모드 선택</target>
+</trans-unit>
+<trans-unit id="s79e517e3feeb3a5b">
+  <source>Earlier conversations</source>
+  <target>이전 대화</target>
+</trans-unit>
+<trans-unit id="s0303463b29a65044">
+  <source>Choose a saved session</source>
+  <target>저장된 세션 선택</target>
+</trans-unit>
+<trans-unit id="s89e669f048d88ccc">
+  <source>Fork conversation</source>
+  <target>대화 분기</target>
+</trans-unit>
+<trans-unit id="s858999649382adb3">
+  <source>Continue this conversation in a new session</source>
+  <target>이 대화를 새 세션에서 이어가기</target>
+</trans-unit>
+<trans-unit id="s0058d65423075c1c">
+  <source>New conversation</source>
+  <target>새 대화</target>
+</trans-unit>
+<trans-unit id="s9967d30a2e371273">
+  <source>Keep this conversation and open a new session</source>
+  <target>현재 대화를 유지하고 새 세션 열기</target>
+</trans-unit>
+<trans-unit id="s71a63219c1881047">
+  <source>Open terminal</source>
+  <target>터미널 열기</target>
+</trans-unit>
+<trans-unit id="s258254111ca9eae5">
+  <source>View the Claude terminal for the same session</source>
+  <target>같은 세션의 Claude 터미널 보기</target>
+</trans-unit>
+<trans-unit id="s7464753e81283f8c">
+  <source>Toggle canvas view</source>
+  <target>캔버스 보기 전환</target>
+</trans-unit>
+<trans-unit id="sba1bdcff61027520">
+  <source>Switch between the wide chat view and the view with the canvas</source>
+  <target>넓은 대화 보기와 캔버스 함께 보기 전환</target>
+</trans-unit>
+<trans-unit id="s45a6251fda8d3b62">
+  <source>Metamong command</source>
+  <target>메타몽 명령</target>
+</trans-unit>
+<trans-unit id="sb730e0a376b9a296">
+  <source>Skill</source>
+  <target>스킬</target>
+</trans-unit>
+<trans-unit id="s6fe7008943b15cc2">
+  <source>Claude command</source>
+  <target>Claude 명령</target>
+</trans-unit>
+<trans-unit id="sd1f81284eeb7b503">
+  <source>File</source>
+  <target>파일</target>
+</trans-unit>
+<trans-unit id="s3f01b57ed3b04666">
+  <source>Claude's response to the earlier queued message failed. You can send the remaining messages yourself.</source>
+  <target>이전 대기 메시지의 Claude 응답이 실패했습니다. 남은 메시지는 직접 보낼 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s8923d860c40730de">
+  <source>Claude exited before confirming it received the queued message. Check the conversation, then send it again.</source>
+  <target>Claude가 종료되어 대기 메시지의 수신 여부를 확인하지 못했습니다. 대화 기록을 확인한 뒤 다시 보내세요.</target>
+</trans-unit>
+<trans-unit id="sed34ad269676374d">
+  <source>The permission request ended. Check the terminal if needed.</source>
+  <target>권한 요청이 종료됐습니다. 필요한 경우 터미널에서 확인하세요.</target>
+</trans-unit>
+<trans-unit id="s84aa3cb74a800a84">
+  <source>Could not load the permission requests. Check the terminal.</source>
+  <target>권한 요청을 불러올 수 없습니다. 터미널에서 확인하세요.</target>
+</trans-unit>
+<trans-unit id="s21cf604cce8e3e9c">
+  <source>Sent allow.</source>
+  <target>허용 응답을 보냈습니다.</target>
+</trans-unit>
+<trans-unit id="s80abb9323a5ec9b3">
+  <source>Sent deny.</source>
+  <target>거절 응답을 보냈습니다.</target>
+</trans-unit>
+<trans-unit id="s197fe85086a3bc60">
+  <source>Sent the selected answers.</source>
+  <target>선택한 답변을 보냈습니다.</target>
+</trans-unit>
+<trans-unit id="s576c1afcedd8e1ba">
+  <source>Could not send the permission decision. Check the terminal.</source>
+  <target>권한 결정을 전달하지 못했습니다. 터미널에서 확인하세요.</target>
+</trans-unit>
+<trans-unit id="s032d6a1314669f84">
+  <source>Found locally · <x id="0" equiv-text="${description}"/></source>
+  <target>로컬에서 발견 · <x id="0" equiv-text="${description}"/></target>
+</trans-unit>
+<trans-unit id="sa76c1f298892ee57">
+  <source>Found locally</source>
+  <target>로컬에서 발견</target>
+</trans-unit>
+<trans-unit id="sdecfe85a192454af">
+  <source>Could not load the Claude command list.</source>
+  <target>Claude 명령 목록을 불러올 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sbb748e2b5002d906">
+  <source>Could not load the file list.</source>
+  <target>파일 목록을 불러올 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s4fe8fc395f8387d1">
+  <source>Needs a conversation record with a finished response</source>
+  <target>응답이 완료된 대화 기록이 필요합니다</target>
+</trans-unit>
+<trans-unit id="sf804ff8c9b28901b">
+  <source>Handling the current request</source>
+  <target>현재 요청 처리 중</target>
+</trans-unit>
+<trans-unit id="sae338f6fc4d0c7d2">
+  <source>No response to stop</source>
+  <target>중단할 응답이 없습니다</target>
+</trans-unit>
+<trans-unit id="s5dea752fa1e43611">
+  <source>A canvas form is waiting</source>
+  <target>대기 중인 캔버스 폼이 있습니다</target>
+</trans-unit>
+<trans-unit id="sf02a5c5bd2817b3b">
+  <source>Reopen the session</source>
+  <target>세션을 다시 열어 주세요</target>
+</trans-unit>
+<trans-unit id="s357ddd1862254408">
+  <source>Finish the Claude response and permission requests first</source>
+  <target>Claude 응답과 확인 요청을 먼저 마쳐 주세요</target>
+</trans-unit>
+<trans-unit id="sb5ef0f1c55e366b8">
+  <source>Receipt was not confirmed. Check the conversation, then send it again.</source>
+  <target>수신 여부가 확인되지 않았습니다. 대화 기록을 확인한 뒤 다시 보내세요.</target>
+</trans-unit>
+<trans-unit id="sf3a4a6c320e3414b">
+  <source>Queued messages · <x id="0" equiv-text="${this.queuedDrafts.length}"/></source>
+  <target>보낼 메시지 대기 목록 · <x id="0" equiv-text="${this.queuedDrafts.length}"/>건</target>
+</trans-unit>
+<trans-unit id="sc57fa52bd78cdb6c">
+  <source>Checking that the response to the earlier queued message ended</source>
+  <target>이전 대기 메시지의 응답 종료 확인 중</target>
+</trans-unit>
+<trans-unit id="s7a51906269d16362">
+  <source>Could not confirm the earlier response ended. Check that Claude is waiting, then send.</source>
+  <target>이전 응답의 종료 신호를 확인하지 못했습니다. Claude가 대기 중인지 확인한 뒤 보내세요.</target>
+</trans-unit>
+<trans-unit id="sbea4f458f8faf03b">
+  <source>Stop waiting for the end</source>
+  <target>종료 확인 중단</target>
+</trans-unit>
+<trans-unit id="s02e3b7a511de8ba7">
+  <source>When Claude is waiting, you can send from the queue.</source>
+  <target>Claude가 대기 중이면 목록에서 바로 보낼 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="seee0676ab741590d">
+  <source>Queued message <x id="0" equiv-text="${index + 1}"/></source>
+  <target>대기 메시지 <x id="0" equiv-text="${index + 1}"/></target>
+</trans-unit>
+<trans-unit id="s6460374ff90302ff">
+  <source>Send now</source>
+  <target>지금 보내기</target>
+</trans-unit>
+<trans-unit id="s1a1f66d752ac925d">
+  <source>Move to input</source>
+  <target>입력창으로</target>
+</trans-unit>
+<trans-unit id="s09313a07b5c3ab60">
+  <source>Up</source>
+  <target>위로</target>
+</trans-unit>
+<trans-unit id="s032c13736048bf35">
+  <source>Down</source>
+  <target>아래로</target>
+</trans-unit>
+<trans-unit id="sae5b39f37ece4658">
+  <source>Waiting for receipt · Not sent again while unconfirmed.</source>
+  <target>수신 확인 대기 · 미확인 상태에서는 다시 보내지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s981dece92c0ee201">
+  <source>Stop waiting for receipt</source>
+  <target>수신 확인 중단</target>
+</trans-unit>
+<trans-unit id="s0a8ef3f5971eee60">
+  <source>Could not send the stop request. Check the terminal.</source>
+  <target>중단 요청을 보내지 못했습니다. 터미널에서 확인하세요.</target>
+</trans-unit>
+<trans-unit id="sef0ce050d92c35e2">
+  <source><x id="0" equiv-text="${toolLabel(latest.tool_name)}"/> running</source>
+  <target><x id="0" equiv-text="${toolLabel(latest.tool_name)}"/> 실행 중</target>
+</trans-unit>
+<trans-unit id="s27f2e2db5225fc16">
+  <source>Claude is working</source>
+  <target>Claude 작업 중</target>
+</trans-unit>
+<trans-unit id="s8819d47ec33c1038">
+  <source>Claude usage</source>
+  <target>Claude 사용량</target>
+</trans-unit>
+<trans-unit id="s3b0fd158231f4c2c">
+  <source>Context <x id="0" equiv-text="${usagePercent(this.usage.context_window.used_percentage)}"/> · limit <x id="1" equiv-text="${this.usage.context_window.context_window_size.toLocaleString()}"/> tokens</source>
+  <target>컨텍스트 <x id="0" equiv-text="${usagePercent(this.usage.context_window.used_percentage)}"/> · 한도 <x id="1" equiv-text="${this.usage.context_window.context_window_size.toLocaleString()}"/> 토큰</target>
+</trans-unit>
+<trans-unit id="sac8dcb1be0ba740f">
+  <source>5 hours</source>
+  <target>5시간</target>
+</trans-unit>
+<trans-unit id="sd636599a979f0d59">
+  <source>7 days</source>
+  <target>7일</target>
+</trans-unit>
+<trans-unit id="se5f1ceeb97873d15">
+  <source>Input tokens of the last request Claude recorded, including cached input.</source>
+  <target>Claude가 마지막으로 기록한 요청의 입력 토큰 수. 캐시 입력 포함.</target>
+</trans-unit>
+<trans-unit id="s427a788fef4b3fe7">
+  <source>Last request input · <x id="0" equiv-text="${contextTokens.toLocaleString()}"/> tokens</source>
+  <target>최근 요청 입력 · <x id="0" equiv-text="${contextTokens.toLocaleString()}"/> 토큰</target>
+</trans-unit>
+<trans-unit id="s91e5337b69152e62">
+  <source>Context details</source>
+  <target>컨텍스트 상세</target>
+</trans-unit>
+<trans-unit id="s78ab6331072916c8">
+  <source>Waiting for your answer</source>
+  <target>사용자 응답 대기</target>
+</trans-unit>
+<trans-unit id="s90e2bdeb9c05098d">
+  <source>Needs a check in the terminal</source>
+  <target>터미널에서 확인이 필요합니다</target>
+</trans-unit>
+<trans-unit id="sdd2793c1cf0b1b18">
+  <source>Go to terminal</source>
+  <target>터미널로 이동</target>
+</trans-unit>
+<trans-unit id="s3a4397f025eb2a15">
+  <source>Could not load the conversation. Earlier messages may be missing: <x id="0" equiv-text="${this.loadError}"/></source>
+  <target>대화를 불러오지 못했습니다. 앞 메시지가 빠졌을 수 있습니다: <x id="0" equiv-text="${this.loadError}"/></target>
+</trans-unit>
+<trans-unit id="sbd3dc26465f4bd33">
+  <source>Reload conversation</source>
+  <target>대화 다시 불러오기</target>
+</trans-unit>
+<trans-unit id="s319e71449d5c572e">
+  <source>Tool activity <x id="0" equiv-text="${group.length}"/></source>
+  <target>도구 활동 <x id="0" equiv-text="${group.length}"/>건</target>
+</trans-unit>
+<trans-unit id="s18adb0ae4b2305e4">
+  <source> · includes failures</source>
+  <target> · 실패 포함</target>
+</trans-unit>
+<trans-unit id="s1b17d62de1bac806">
+  <source>Subagent conversations</source>
+  <target>하위 에이전트 대화</target>
+</trans-unit>
+<trans-unit id="sb409427bcb8a5156">
+  <source>Subagent</source>
+  <target>하위 에이전트</target>
+</trans-unit>
+<trans-unit id="s718e1371000cdae7">
+  <source>Choose conversation</source>
+  <target>대화 선택</target>
+</trans-unit>
+<trans-unit id="s5025cba04de94719">
+  <source>Refresh record</source>
+  <target>기록 새로고침</target>
+</trans-unit>
+<trans-unit id="sd87adbb1f7bb10ee">
+  <source>Subagent messages</source>
+  <target>하위 에이전트 메시지</target>
+</trans-unit>
+<trans-unit id="s05ddd1eb9b9420a2">
+  <source>Claude received</source>
+  <target>Claude 수신 확인</target>
+</trans-unit>
+<trans-unit id="s6d8b12f6a54b7bc9">
+  <source>Sending</source>
+  <target>전송 중</target>
+</trans-unit>
+<trans-unit id="s73d235ef87f00135">
+  <source>Checking receipt</source>
+  <target>수신 확인 중</target>
+</trans-unit>
+<trans-unit id="s9f023719e550118f">
+  <source>Receipt unconfirmed</source>
+  <target>수신 여부 미확인</target>
+</trans-unit>
+<trans-unit id="s062d7de7d8a595f4">
+  <source>Search conversation</source>
+  <target>대화 검색</target>
+</trans-unit>
+<trans-unit id="s788963f46e0ccade">
+  <source>Latest messages</source>
+  <target>최신 메시지</target>
+</trans-unit>
+<trans-unit id="s4c95023ceaa98210">
+  <source> · <x id="0" equiv-text="${this.unseenMessages}"/> new</source>
+  <target> · 새 메시지 <x id="0" equiv-text="${this.unseenMessages}"/>개</target>
+</trans-unit>
+<trans-unit id="s6f0d5d28975f9a4d">
+  <source>Conversation search text</source>
+  <target>대화 검색어</target>
+</trans-unit>
+<trans-unit id="sc03a9d4c89f90281">
+  <source>Previous result</source>
+  <target>이전 결과</target>
+</trans-unit>
+<trans-unit id="s9b65a8ccfab1dfe1">
+  <source>Next result</source>
+  <target>다음 결과</target>
+</trans-unit>
+<trans-unit id="s991d216e6efc157c">
+  <source>No results</source>
+  <target>결과 없음</target>
+</trans-unit>
+<trans-unit id="s394443c00af17f74">
+  <source><x id="0" equiv-text="${request.tool ?? &quot;Bash&quot;}"/> permission</source>
+  <target><x id="0" equiv-text="${request.tool ?? &quot;Bash&quot;}"/> 실행 권한</target>
+</trans-unit>
+<trans-unit id="sb6fa8b5eb62ca073">
+  <source>Allow once</source>
+  <target>이번만 허용</target>
+</trans-unit>
+<trans-unit id="sd0680e7343dedb27">
+  <source>Deny</source>
+  <target>거절</target>
+</trans-unit>
+<trans-unit id="s599e155a834120d2">
+  <source>Check in terminal</source>
+  <target>터미널에서 확인</target>
+</trans-unit>
+<trans-unit id="sebf4dcb0999597b3">
+  <source>Commands</source>
+  <target>명령어</target>
+</trans-unit>
+<trans-unit id="s79e8cc71a5975b04">
+  <source>Message</source>
+  <target>메시지</target>
+</trans-unit>
+<trans-unit id="s5a05d8d373d4f185">
+  <source>Type a message</source>
+  <target>메시지를 입력하세요</target>
+</trans-unit>
+<trans-unit id="s8b103e74bfaa54f6">
+  <source>Choose file</source>
+  <target>파일 선택</target>
+</trans-unit>
+<trans-unit id="sd7172f6a7df81166">
+  <source>Add to queue</source>
+  <target>대기 목록에 추가</target>
+</trans-unit>
+<trans-unit id="s57adf424d57c8a0f">
+  <source>Send</source>
+  <target>보내기</target>
+</trans-unit>
+<trans-unit id="s9abbe9c3dfa0f4dd">
+  <source>Restore unsent message</source>
+  <target>보내지 못한 메시지 복구</target>
+</trans-unit>
+<trans-unit id="s445d383effaf2e55">
+  <source>Claude question</source>
+  <target>Claude 질문</target>
+</trans-unit>
+<trans-unit id="s81eb02ad31e98b95">
+  <source>Choose an answer for every question.</source>
+  <target>모든 질문에 답변을 선택해 주세요.</target>
+</trans-unit>
+<trans-unit id="sc66b554303f699fc">
+  <source>Send answers</source>
+  <target>답변 보내기</target>
+</trans-unit>
+<trans-unit id="s7af62aa764cadf0a">
+  <source>Answer in terminal</source>
+  <target>터미널에서 답변</target>
+</trans-unit>
+<trans-unit id="s8bb497c723451021">
+  <source>Loading subagent conversation</source>
+  <target>하위 에이전트 대화 불러오는 중</target>
+</trans-unit>
+<trans-unit id="sf2371119f66ad47a">
+  <source>No messages to show.</source>
+  <target>표시할 메시지가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s45971d877b4289be">
+  <source>No saved subagent conversations.</source>
+  <target>저장된 하위 에이전트 대화가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s1f2683e3c3d1481e">
+  <source>Could not load the subagent conversation.</source>
+  <target>하위 에이전트 대화를 불러오지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s74554230d96f122c">
+  <source>File changes <x id="0" equiv-text="${edits.length}"/></source>
+  <target>파일 변경 <x id="0" equiv-text="${edits.length}"/>건</target>
+</trans-unit>
+<trans-unit id="se12e885eec80edcd">
+  <source>Conversation summarized</source>
+  <target>대화 요약 완료</target>
+</trans-unit>
+<trans-unit id="sb35eb39b416b7e8b">
+  <source><x id="0" equiv-text="${label}"/> (failed)</source>
+  <target><x id="0" equiv-text="${label}"/> (실패)</target>
+</trans-unit>
+<trans-unit id="se02ba3591aa08253">
+  <source>Subagent failed</source>
+  <target>하위 에이전트 실행 실패</target>
+</trans-unit>
+<trans-unit id="s5af9766da3849994">
+  <source>Subagent finished</source>
+  <target>하위 에이전트 실행 완료</target>
+</trans-unit>
+<trans-unit id="sf66dcb89fe381e34">
+  <source>Tool failed</source>
+  <target>도구 실행 실패</target>
+</trans-unit>
+<trans-unit id="sedc1cea4231dd2c3">
+  <source>Tool finished</source>
+  <target>도구 실행 완료</target>
+</trans-unit>
+<trans-unit id="sec6fe6d5fc075d13">
+  <source>File changes seen while running</source>
+  <target>실행 중 관측된 파일 변경</target>
+</trans-unit>
+<trans-unit id="sa725504b70edb41b">
+  <source>Input fields · <x id="0" equiv-text="${m.input_fields.join(&quot;, &quot;)}"/></source>
+  <target>입력 항목 · <x id="0" equiv-text="${m.input_fields.join(&quot;, &quot;)}"/></target>
+</trans-unit>
+<trans-unit id="s093055ac3a86becd">
+  <source>Result size · <x id="0" equiv-text="${m.result_bytes.toLocaleString()}"/> bytes</source>
+  <target>결과 크기 · <x id="0" equiv-text="${m.result_bytes.toLocaleString()}"/>바이트</target>
+</trans-unit>
+<trans-unit id="sf4de3bfbfaca12e5">
+  <source>Copied</source>
+  <target>복사됨</target>
+</trans-unit>
+<trans-unit id="s8b488c73c54eca21">
+  <source>Copy failed</source>
+  <target>복사 실패</target>
+</trans-unit>
+<trans-unit id="s5f4150d60bf51bce">
+  <source>Copy answer</source>
+  <target>답변 복사</target>
+</trans-unit>
+<trans-unit id="s041e7108222d8322">
+  <source>Open up to this answer in a new tab</source>
+  <target>이 답변까지 새 탭에서 열기</target>
+</trans-unit>
+<trans-unit id="s4f013b4c82c08809">
+  <source>Copy code</source>
+  <target>코드 복사</target>
+</trans-unit>
+<trans-unit id="sa31c8369058044aa">
+  <source>Wrap lines</source>
+  <target>줄바꿈</target>
+</trans-unit>
+<trans-unit id="sa8a47ca241a1ae06">
+  <source>Resets · <x id="0" equiv-text="${reset.toLocaleString()}"/></source>
+  <target>초기화 · <x id="0" equiv-text="${reset.toLocaleString()}"/></target>
+</trans-unit>
+<trans-unit id="secfa490760169198">
+  <source><x id="0" equiv-text="${label}"/> usage <x id="1" equiv-text="${usagePercent(window.used_percentage)}"/></source>
+  <target><x id="0" equiv-text="${label}"/> 사용량 <x id="1" equiv-text="${usagePercent(window.used_percentage)}"/></target>
+</trans-unit>
+<trans-unit id="s91e30d054d81eea3">
+  <source>Could not load the image.</source>
+  <target>이미지를 불러올 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="s80eb8063b199d188">
+  <source>Image preview · <x id="0" equiv-text="${alt || msg(&quot;image&quot;)}"/> (<x id="1" equiv-text="${url.hostname}"/>)</source>
+  <target>이미지 미리보기 · <x id="0" equiv-text="${alt || msg(&quot;image&quot;)}"/> (<x id="1" equiv-text="${url.hostname}"/>)</target>
+</trans-unit>
+<trans-unit id="s2ab612888528489a">
+  <source>image</source>
+  <target>이미지</target>
+</trans-unit>
+<trans-unit id="s22f388b2ecdc8aca">
+  <source>Line changes</source>
+  <target>줄 단위 변경 내역</target>
+</trans-unit>
+<trans-unit id="s1788737137ec6d9e">
+  <source>Before</source>
+  <target>변경 전</target>
+</trans-unit>
+<trans-unit id="sd7b3e01ac0e72549">
+  <source>After</source>
+  <target>변경 후</target>
+</trans-unit>
+<trans-unit id="sd6602570148280ad">
+  <source>Draw screen</source>
+  <target>화면 그리기</target>
+</trans-unit>
+<trans-unit id="s6f2bd8f9f70a48b6">
+  <source>Input request</source>
+  <target>입력 요청</target>
+</trans-unit>
+<trans-unit id="s5be3c6d61cd9182f">
+  <source>Notifications</source>
+  <target>알림</target>
+</trans-unit>
+<trans-unit id="s61c91d99244cf8c8">
+  <source>Hide notification</source>
+  <target>알림 숨기기</target>
+</trans-unit>
+<trans-unit id="s5e8250fb85d64c23">
+  <source>Close</source>
+  <target>닫기</target>
+</trans-unit>
+<trans-unit id="s6ed216634983a54e">
+  <source>Notification list</source>
+  <target>알림 목록</target>
+</trans-unit>
+<trans-unit id="s7b26a5562c69a390">
+  <source>Dismiss all</source>
+  <target>모두 확인</target>
+</trans-unit>
+<trans-unit id="s88f171391e8d15c2">
+  <source>No notifications</source>
+  <target>알림이 없습니다</target>
+</trans-unit>
+<trans-unit id="s12d6dde9b30c3093">
+  <source>Dismiss</source>
+  <target>확인</target>
+</trans-unit>
+<trans-unit id="s47e699a5378f8e6d">
+  <source>New session</source>
+  <target>새 세션</target>
+</trans-unit>
+<trans-unit id="s4d2eb965dc5a9cbc">
+  <source>Go to session</source>
+  <target>세션으로 이동</target>
+</trans-unit>
+<trans-unit id="s35f1380a1f7435f2">
+  <source>Complex analysis and long tasks</source>
+  <target>복잡한 분석과 긴 작업</target>
+</trans-unit>
+<trans-unit id="s35f1f3b446818450">
+  <source>Everyday tasks and balanced answers</source>
+  <target>일상 작업과 균형 잡힌 응답</target>
+</trans-unit>
+<trans-unit id="s34f432789cd6bf20">
+  <source>Short, fast answers</source>
+  <target>짧고 빠른 응답</target>
+</trans-unit>
+<trans-unit id="s24f3a319b88552c1">
+  <source>Low</source>
+  <target>낮음</target>
+</trans-unit>
+<trans-unit id="sac6bdc71f750ac96">
+  <source>Medium</source>
+  <target>중간</target>
+</trans-unit>
+<trans-unit id="s9deeefd89ca8a81d">
+  <source>High</source>
+  <target>높음</target>
+</trans-unit>
+<trans-unit id="sace35f00865c76df">
+  <source>Very high</source>
+  <target>매우 높음</target>
+</trans-unit>
+<trans-unit id="s1e187119b5262c59">
+  <source>Max</source>
+  <target>최대</target>
+</trans-unit>
+<trans-unit id="s38e3abd893924e5b">
+  <source>Default checks</source>
+  <target>기본 확인</target>
+</trans-unit>
+<trans-unit id="s225e00c3dde4eb68">
+  <source>Manual checks</source>
+  <target>수동 확인</target>
+</trans-unit>
+<trans-unit id="scd104d19b5a0ef92">
+  <source>Plan</source>
+  <target>계획</target>
+</trans-unit>
+<trans-unit id="s01e95db8697d7d6c">
+  <source>Accept edits</source>
+  <target>편집 허용</target>
+</trans-unit>
+<trans-unit id="sdb73788b3c975f16">
+  <source>Auto</source>
+  <target>자동</target>
+</trans-unit>
+<trans-unit id="sd1deeb0eecd75192">
+  <source>Deny without asking</source>
+  <target>확인 없이 거절</target>
+</trans-unit>
+<trans-unit id="sfeae8e3bc5327a0a">
+  <source>Skip permission checks</source>
+  <target>권한 검사 건너뛰기</target>
+</trans-unit>
+<trans-unit id="s82a4e28ab5b56670">
+  <source>Connected</source>
+  <target>연결됨</target>
+</trans-unit>
+<trans-unit id="s4b208d14f1ac4376">
+  <source>Connection failed</source>
+  <target>연결 실패</target>
+</trans-unit>
+<trans-unit id="s167b8b6b425505ad">
+  <source>Needs sign-in</source>
+  <target>인증 필요</target>
+</trans-unit>
+<trans-unit id="sae4b8dfe67fd1d66">
+  <source>Waiting for approval</source>
+  <target>승인 대기</target>
+</trans-unit>
+<trans-unit id="s66722bc2ea775e05">
+  <source>Disabled</source>
+  <target>비활성</target>
+</trans-unit>
+<trans-unit id="sc592307ea80f16b9">
+  <source>Unknown</source>
+  <target>알 수 없음</target>
+</trans-unit>
+<trans-unit id="se2408ba329a6d97e">
+  <source>Claude exited, so the app could not confirm the request was received.</source>
+  <target>Claude가 종료되어 요청의 수신 여부를 확인하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="sd59b64fc2f8ccf29">
+  <source>The session view closed, so the app could not confirm the request was received.</source>
+  <target>세션 화면이 닫혀 요청의 수신 여부를 확인하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s6f03121eebce3044">
+  <source>The agent cannot take the next request yet.</source>
+  <target>Agent가 다음 요청을 받을 수 있는 상태가 아닙니다.</target>
+</trans-unit>
+<trans-unit id="s96ed793e25514ae3">
+  <source>Could not find Claude's main prompt.</source>
+  <target>Claude 일반 입력창을 확인할 수 없습니다.</target>
+</trans-unit>
+<trans-unit id="sf57890657919cc0e">
+  <source>Could not confirm Claude received the request. Check the conversation.</source>
+  <target>Claude의 요청 수신 여부를 확인하지 못했습니다. 대화 기록을 확인해 주세요.</target>
+</trans-unit>
+<trans-unit id="s6f9ed9e82d4bb18e">
+  <source>Could not send the request to the agent.</source>
+  <target>Agent 요청 전송에 실패했습니다.</target>
+</trans-unit>
+<trans-unit id="s1b255d658afb036b">
+  <source>Could not switch the session's permission view. Try again.</source>
+  <target>세션의 권한 보기를 바꾸지 못했습니다. 다시 시도하세요.</target>
+</trans-unit>
+<trans-unit id="sa56ac13d534b48e3">
+  <source>Could not switch the setup view. Try again.</source>
+  <target>초기 설정 화면을 전환하지 못했습니다. 다시 시도하세요.</target>
+</trans-unit>
+<trans-unit id="sd955ee5ff1d1f131">
+  <source> · 1M context</source>
+  <target> · 1M 컨텍스트</target>
+</trans-unit>
+<trans-unit id="sb2dc35386552c096">
+  <source>Panel size</source>
+  <target>패널 크기</target>
+</trans-unit>
+<trans-unit id="s1eaa76745ebd07d0">
+  <source>Agent panel</source>
+  <target>에이전트 패널</target>
+</trans-unit>
+<trans-unit id="s7f59f507e02a2f38">
+  <source>View</source>
+  <target>보기</target>
+</trans-unit>
+<trans-unit id="s1d318e9d0ccba86b">
+  <source>Chat</source>
+  <target>대화</target>
+</trans-unit>
+<trans-unit id="s62c75c025c5c6db1">
+  <source>Terminal</source>
+  <target>터미널</target>
+</trans-unit>
+<trans-unit id="s6a801b8c88777032">
+  <source>Show canvas too</source>
+  <target>캔버스 함께 보기</target>
+</trans-unit>
+<trans-unit id="sd2bccadffb70195f">
+  <source>Wide view</source>
+  <target>넓게 보기</target>
+</trans-unit>
+<trans-unit id="sf29026b211ddea1a">
+  <source>Close setup</source>
+  <target>초기 설정 닫기</target>
+</trans-unit>
+<trans-unit id="s10c72492fedbc474">
+  <source>Sign-in and setup</source>
+  <target>로그인·초기 설정</target>
+</trans-unit>
+<trans-unit id="sb6d2e82066dd1d34">
+  <source>Reopen session</source>
+  <target>세션 다시 열기</target>
+</trans-unit>
+<trans-unit id="sd92f50233df5a438">
+  <source>Reopen</source>
+  <target>다시 열기</target>
+</trans-unit>
+<trans-unit id="s2b64dbc372734eb1">
+  <source>In Claude's main prompt, press {keys} to choose a permission mode. The chat shows the mode after Claude records it in its next event.</source>
+  <target>Claude의 일반 입력창에서 {keys}으로 권한 모드를 고르세요. 선택한 모드는 Claude가 다음 이벤트에 기록하면 채팅에도 표시됩니다.</target>
+</trans-unit>
+<trans-unit id="s27767a4a8736414a">
+  <source>{command} is in the Claude prompt. Press Enter to run it.</source>
+  <target>Claude 입력창에 {command}를 넣었습니다. Enter로 실행하세요.</target>
+</trans-unit>
+<trans-unit id="s8acbceaf96b8b839">
+  <source>Run {command} in the Claude prompt.</source>
+  <target>Claude 입력창에서 {command}를 실행하세요.</target>
+</trans-unit>
+<trans-unit id="s108e409cdcc73ff7">
+  <source>MCP servers</source>
+  <target>MCP 서버</target>
+</trans-unit>
+<trans-unit id="s7b7163270e57e8b4">
+  <source>Refresh</source>
+  <target>새로고침</target>
+</trans-unit>
+<trans-unit id="s9c4d36339b984fba">
+  <source>Connection check results for the work folder.</source>
+  <target>작업 폴더의 연결 점검 결과입니다.</target>
+</trans-unit>
+<trans-unit id="s089e3c5151dc11e2">
+  <source>Checking server status</source>
+  <target>서버 상태 확인 중</target>
+</trans-unit>
+<trans-unit id="scbc66889e4293155">
+  <source>Could not load Claude's MCP list.</source>
+  <target>Claude MCP 목록을 불러오지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s263199ab47b8459b">
+  <source>Provided by the app</source>
+  <target>앱에서 제공</target>
+</trans-unit>
+<trans-unit id="se91240b03422318d">
+  <source>Manage MCP in Claude</source>
+  <target>Claude에서 MCP 관리</target>
+</trans-unit>
+<trans-unit id="sffde03c0bb7c3418">
+  <source>Change this session's model</source>
+  <target>현재 세션 모델 변경</target>
+</trans-unit>
+<trans-unit id="s53f038401b85065b">
+  <source>Changing model…</source>
+  <target>모델 변경 중…</target>
+</trans-unit>
+<trans-unit id="s4693fc000c94fc2a">
+  <source>Claude model</source>
+  <target>Claude 모델</target>
+</trans-unit>
+<trans-unit id="s683b4841841a6680">
+  <source>Permission mode ·</source>
+  <target>권한 모드 ·</target>
+</trans-unit>
+<trans-unit id="sb8d2dec3643d182f">
+  <source>Not confirmed</source>
+  <target>확인 전</target>
+</trans-unit>
+<trans-unit id="s49f7be584ab081fe">
+  <source><x id="0" equiv-text="${permissionModeLabel(this.requestedPermissionMode) ?? &quot;&quot;}"/> requested · Claude has not confirmed</source>
+  <target><x id="0" equiv-text="${permissionModeLabel(this.requestedPermissionMode) ?? &quot;&quot;}"/> 요청됨 · Claude 확인 전</target>
+</trans-unit>
+<trans-unit id="sf8a2f6dc6cf9d45b">
+  <source>Change permission mode</source>
+  <target>권한 모드 변경</target>
+</trans-unit>
+<trans-unit id="s82dba63ce339e3a6">
+  <source>Choose a mode</source>
+  <target>모드 선택</target>
+</trans-unit>
+<trans-unit id="s3d66f20b51a45ab9">
+  <source>Choose permission mode in Claude</source>
+  <target>Claude에서 권한 모드 선택</target>
+</trans-unit>
+<trans-unit id="s5e237ecafd57e721">
+  <source>Search models</source>
+  <target>모델 검색</target>
+</trans-unit>
+<trans-unit id="sc83b9c2c6eeefed0">
+  <source>You can change the model after Claude finishes responding.</source>
+  <target>Claude 응답이 끝난 뒤 모델을 바꿀 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s289520a696583a56">
+  <source>No results.</source>
+  <target>검색 결과가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s44c58ef3ef14b90f">
+  <source>Effort</source>
+  <target>추론 수준</target>
+</trans-unit>
+<trans-unit id="se24130f1123560a0">
+  <source>Speed</source>
+  <target>속도</target>
+</trans-unit>
+<trans-unit id="se1772fc496f2d314">
+  <source>Applies only to Opus. Your account must allow it, and it may cost extra.</source>
+  <target>Opus에서만 적용됩니다. 계정에서 사용 가능해야 하며 추가 비용이 발생할 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s6bf2cf74b5a2b171">
+  <source>Fast mode requested · not confirmed yet</source>
+  <target>빠른 모드 요청됨 · 적용 여부 미확인</target>
+</trans-unit>
+<trans-unit id="s151b9bd901443761">
+  <source>Check fast mode in Claude</source>
+  <target>Claude에서 빠른 모드 확인</target>
+</trans-unit>
+<trans-unit id="sbd10cc48bae2410c">
+  <source>Apply settings</source>
+  <target>설정 적용</target>
+</trans-unit>
+<trans-unit id="s9c38dedc08f9812e">
+  <source>Choose model in Claude</source>
+  <target>Claude에서 모델 선택</target>
+</trans-unit>
+<trans-unit id="sd1ace032539d7122">
+  <source>Submitted</source>
+  <target>제출됨</target>
+</trans-unit>
+<trans-unit id="s3bb786d3b55ba37c">
+  <source>Cancelled</source>
+  <target>취소됨</target>
+</trans-unit>
+<trans-unit id="sce141c82a8513704">
+  <source>Timed out</source>
+  <target>시간 초과</target>
+</trans-unit>
+<trans-unit id="s245b943f06a68652">
+  <source>The form was not accepted. Send it again.</source>
+  <target>폼이 받아들여지지 않았습니다. 다시 보내 주세요.</target>
+</trans-unit>
+<trans-unit id="s26e84584572adbf2">
+  <source>Claude received the request.</source>
+  <target>Claude가 요청을 받았습니다.</target>
+</trans-unit>
+<trans-unit id="s3713df2dce9df099">
+  <source>Checking that Claude received the request…</source>
+  <target>Claude 요청 수신 확인 중…</target>
+</trans-unit>
+<trans-unit id="s244c37a9586cdc4e">
+  <source>Calling the API…</source>
+  <target>API 조회 중…</target>
+</trans-unit>
+<trans-unit id="sfd4c262d520ee3ab">
+  <source>Last successful call</source>
+  <target>마지막 조회 성공</target>
+</trans-unit>
+<trans-unit id="s1c8f7d579ca9f21b">
+  <source>Retry API call</source>
+  <target>API 조회 재시도</target>
+</trans-unit>
+<trans-unit id="s05fbb75b5082d464">
+  <source>Card size</source>
+  <target>카드 크기</target>
+</trans-unit>
+<trans-unit id="s7836fb80fcf186a5">
+  <source>Checking that Claude received the request</source>
+  <target>Claude 요청 수신 확인 중</target>
+</trans-unit>
+<trans-unit id="s32fd40684793af6c">
+  <source>The agent is working</source>
+  <target>Agent가 작업 중입니다</target>
+</trans-unit>
+<trans-unit id="sdc5d09c3de0b040f">
+  <source>The agent is waiting for a permission answer</source>
+  <target>Agent가 확인을 기다리는 중입니다</target>
+</trans-unit>
+<trans-unit id="s78c6f58a87f43f9d">
+  <source>No session is running</source>
+  <target>실행 중인 세션이 아닙니다</target>
+</trans-unit>
+<trans-unit id="s8dcac10e486c5922">
+  <source>Paste the request into the terminal input and send it yourself.</source>
+  <target>터미널의 일반 입력창에서 요청을 붙여 넣고 직접 보내세요.</target>
+</trans-unit>
+<trans-unit id="sde59c2582811da80">
+  <source>Copy agent request</source>
+  <target>Agent 요청 복사</target>
+</trans-unit>
+<trans-unit id="sdfb2b82b255deef1">
+  <source>Copied.</source>
+  <target>복사했습니다.</target>
+</trans-unit>
+<trans-unit id="s0dda6cd8320699c2">
+  <source>Could not copy to the clipboard.</source>
+  <target>클립보드에 복사하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s28eca04cd607b1cc">
+  <source>The agent request is over 64KiB.</source>
+  <target>Agent 요청이 64KiB를 초과했습니다.</target>
+</trans-unit>
+<trans-unit id="sf485de04a2a851ba">
+  <source>Could not send the agent request.</source>
+  <target>Agent 요청 전송에 실패했습니다.</target>
+</trans-unit>
+<trans-unit id="s9e766a31416db0e5">
+  <source>A surface_id for the screen to open is required.</source>
+  <target>열 화면의 surface_id가 필요합니다.</target>
+</trans-unit>
+<trans-unit id="s20842b24aa55a6fb">
+  <source>An API operation name and an argument object are required.</source>
+  <target>API 작업 이름과 인자 객체가 필요합니다.</target>
+</trans-unit>
+<trans-unit id="sf4dcedaea4d20b53">
+  <source>An agent action name and an argument object are required.</source>
+  <target>Agent 동작 이름과 인자 객체가 필요합니다.</target>
+</trans-unit>
+<trans-unit id="s6690466932b84e1a">
+  <source>Could not send the form: <x id="0" equiv-text="${errorText(err)}"/></source>
+  <target>폼을 보내지 못했습니다: <x id="0" equiv-text="${errorText(err)}"/></target>
+</trans-unit>
+<trans-unit id="sdc57087ae0668b8c">
+  <source>Could not send the input: <x id="0" equiv-text="${this.writeError}"/></source>
+  <target>입력을 보내지 못했습니다: <x id="0" equiv-text="${this.writeError}"/></target>
+</trans-unit>
+<trans-unit id="sc9727b6e6e00474d">
+  <source>Could not load the earlier terminal output. Showing new output from here.</source>
+  <target>이전 터미널 출력을 불러오지 못했습니다. 새 출력부터 표시합니다.</target>
+</trans-unit>
+<trans-unit id="sad256a951f6ef3cc">
+  <source>Could not draw the chart: <x id="0" equiv-text="${errorText(err)}"/></source>
+  <target>차트를 그릴 수 없습니다: <x id="0" equiv-text="${errorText(err)}"/></target>
+</trans-unit>
+<trans-unit id="s8f4beed97097319c">
+  <source>The session ended</source>
+  <target>세션이 종료되었습니다</target>
+</trans-unit>
+<trans-unit id="sb91ddd0652cd7605">
+  <source>The work folder has settings files. They can change how the agent works.</source>
+  <target>작업 폴더에 설정 파일이 있습니다. Agent 동작에 영향을 줄 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="sc5d8c372659fd9ff">
+  <source>The Vega-Lite spec must be a JSON object</source>
+  <target>Vega-Lite spec은 JSON 객체여야 합니다</target>
+</trans-unit>
+<trans-unit id="s5b0fb5fc205f19f8">
+  <source>The `url` key is not allowed anywhere, to block external URLs. Put the data in the spec as values, and rename any `url` field in rows</source>
+  <target>외부 URL을 막으려고 `url` 키는 어디에도 쓸 수 없습니다. 데이터는 spec 안의 values로 넣고, 행에 `url` 필드가 있으면 이름을 바꿔 주세요</target>
+</trans-unit>
+<trans-unit id="sdc673e73b5c13aea">
+  <source>Delete</source>
+  <target>삭제</target>
+</trans-unit>
+<trans-unit id="s2ceb11be2290bb1b">
+  <source>Cancel</source>
+  <target>취소</target>
+</trans-unit>
+<trans-unit id="s81ecf2d4386b8e84">
+  <source>Continue</source>
+  <target>계속</target>
+</trans-unit>
+<trans-unit id="sf8e35558ccdbbf6f">
+  <source>Clear the current conversation's context?</source>
+  <target>현재 대화의 컨텍스트를 비울까요?</target>
+</trans-unit>
+<trans-unit id="s813c43fcaccfe543">
+  <source>A new conversation starts in the same tab. The current canvas stays usable.</source>
+  <target>같은 탭에서 새 대화를 시작합니다. 현재 캔버스는 계속 사용할 수 있습니다.</target>
+</trans-unit>
+<trans-unit id="s7cb09e3ab1f22155">
+  <source>The API operation name must be 1 to 80 letters, digits, dots, or underscores.</source>
+  <target>API 작업 이름은 영문자, 숫자, 점, 밑줄로 된 1~80자여야 합니다.</target>
+</trans-unit>
+<trans-unit id="sf2c2481f5f1a5782">
+  <source>The API address must be https, or http on this computer, without a user name or fragment.</source>
+  <target>API 주소는 https이거나 이 컴퓨터의 http여야 하고, 사용자 이름이나 fragment가 없어야 합니다.</target>
+</trans-unit>
+<trans-unit id="s8f414b8a5354f308">
+  <source>The query parameter names are not valid or repeat.</source>
+  <target>쿼리 파라미터 이름이 올바르지 않거나 중복됩니다.</target>
+</trans-unit>
+</body>
+</file>
+</xliff>

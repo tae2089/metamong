@@ -25,88 +25,178 @@ import {
   type SessionStatus,
   type SessionUsage,
 } from "./wails";
+import { msg, str } from "@lit/localize";
+import { errorText } from "./errors";
 
 const slashCommands = [
   {
     name: "/model",
-    label: "모델 변경",
-    description: "이 대화에서 사용할 Claude 모델 선택",
+    get label() {
+      return msg("Change model");
+    },
+    get description() {
+      return msg("Choose the Claude model for this conversation");
+    },
     event: "open-model",
   },
   {
     name: "/mcp",
-    label: "MCP 연결 상태",
-    description: "서버 목록과 연결 상태 확인",
+    get label() {
+      return msg("MCP connection status");
+    },
+    get description() {
+      return msg("Check the server list and connection status");
+    },
     event: "open-mcp",
   },
   {
     name: "/effort",
-    label: "추론 수준",
-    description: "Claude 추론 수준 선택",
+    get label() {
+      return msg("Reasoning effort");
+    },
+    get description() {
+      return msg("Choose Claude's reasoning effort");
+    },
     event: "open-model",
   },
   {
     name: "/permissions",
-    label: "권한 모드",
-    description: "Claude에서 현재 세션의 권한 모드 선택",
+    get label() {
+      return msg("Permission mode");
+    },
+    get description() {
+      return msg("Choose this session's permission mode in Claude");
+    },
     event: "open-permission-modes",
   },
-  { name: "/stop", label: "응답 중단", description: "현재 Claude 작업 중단", event: "stop" },
+  {
+    name: "/stop",
+    get label() {
+      return msg("Stop response");
+    },
+    get description() {
+      return msg("Stop the current Claude task");
+    },
+    event: "stop",
+  },
   {
     name: "/compact",
-    label: "대화 요약",
-    description: "현재 대화의 컨텍스트 압축",
+    get label() {
+      return msg("Summarize conversation");
+    },
+    get description() {
+      return msg("Compact the current conversation's context");
+    },
     event: "compact",
   },
-  { name: "/clear", label: "대화 초기화", description: "이 탭에서 새 대화 시작", event: "clear" },
+  {
+    name: "/clear",
+    get label() {
+      return msg("Clear conversation");
+    },
+    get description() {
+      return msg("Start a new conversation in this tab");
+    },
+    event: "clear",
+  },
   {
     name: "/rewind",
-    label: "대화 되감기",
-    description: "Claude에서 복원할 메시지와 범위 선택",
+    get label() {
+      return msg("Rewind conversation");
+    },
+    get description() {
+      return msg("Choose the message and scope to restore in Claude");
+    },
     event: "open-rewind",
   },
   {
     name: "/context",
-    label: "컨텍스트 사용량",
-    description: "Claude의 현재 대화 사용량 확인",
+    get label() {
+      return msg("Context usage");
+    },
+    get description() {
+      return msg("Check Claude's usage for this conversation");
+    },
     event: "open-context",
   },
   {
     name: "/usage",
-    label: "계정 사용량",
-    description: "Claude 계정의 사용량과 한도 확인",
+    get label() {
+      return msg("Account usage");
+    },
+    get description() {
+      return msg("Check the Claude account's usage and limits");
+    },
     event: "open-usage",
   },
   {
     name: "/fast",
-    label: "빠른 모드",
-    description: "Claude의 빠른 모드 메뉴 열기",
+    get label() {
+      return msg("Fast mode");
+    },
+    get description() {
+      return msg("Open Claude's fast mode menu");
+    },
     event: "open-fast",
   },
-  { name: "/plan", label: "계획 모드", description: "Claude의 계획 모드 선택", event: "plan" },
-  { name: "/resume", label: "이전 대화", description: "저장된 세션 선택", event: "resume-session" },
+  {
+    name: "/plan",
+    get label() {
+      return msg("Plan mode");
+    },
+    get description() {
+      return msg("Choose Claude's plan mode");
+    },
+    event: "plan",
+  },
+  {
+    name: "/resume",
+    get label() {
+      return msg("Earlier conversations");
+    },
+    get description() {
+      return msg("Choose a saved session");
+    },
+    event: "resume-session",
+  },
   {
     name: "/fork",
-    label: "대화 분기",
-    description: "이 대화를 새 세션에서 이어가기",
+    get label() {
+      return msg("Fork conversation");
+    },
+    get description() {
+      return msg("Continue this conversation in a new session");
+    },
     event: "fork-session",
   },
   {
     name: "/new",
-    label: "새 대화",
-    description: "현재 대화를 유지하고 새 세션 열기",
+    get label() {
+      return msg("New conversation");
+    },
+    get description() {
+      return msg("Keep this conversation and open a new session");
+    },
     event: "new-session",
   },
   {
     name: "/terminal",
-    label: "터미널 열기",
-    description: "같은 세션의 Claude 터미널 보기",
+    get label() {
+      return msg("Open terminal");
+    },
+    get description() {
+      return msg("View the Claude terminal for the same session");
+    },
     event: "show-terminal",
   },
   {
     name: "/canvas",
-    label: "캔버스 보기 전환",
-    description: "넓은 대화 보기와 캔버스 함께 보기 전환",
+    get label() {
+      return msg("Toggle canvas view");
+    },
+    get description() {
+      return msg("Switch between the wide chat view and the view with the canvas");
+    },
     event: "toggle-canvas",
   },
 ] as const;
@@ -123,14 +213,14 @@ type Completion =
     };
 
 function completionGroup(entry: Completion) {
-  if (!("kind" in entry)) return "메타몽 명령";
+  if (!("kind" in entry)) return msg("Metamong command");
   switch (entry.kind) {
     case "skill":
-      return "스킬";
+      return msg("Skill");
     case "command":
-      return "Claude 명령";
+      return msg("Claude command");
     case "file":
-      return "파일";
+      return msg("File");
   }
 }
 
@@ -257,8 +347,9 @@ export class MetamongChat extends LitElement {
       this.awaitingQueuedCompletion === this.completedPromptId &&
       this.completedPromptFailed
     ) {
-      this.sendError =
-        "이전 대기 메시지의 Claude 응답이 실패했습니다. 남은 메시지는 직접 보낼 수 있습니다.";
+      this.sendError = msg(
+        "Claude's response to the earlier queued message failed. You can send the remaining messages yourself.",
+      );
     }
     if (
       this.awaitingQueuedCompletion &&
@@ -286,8 +377,9 @@ export class MetamongChat extends LitElement {
         );
         if (pending) this.removePending(pending.id);
         unconfirmed.receiptId = undefined;
-        this.sendError =
-          "Claude가 종료되어 대기 메시지의 수신 여부를 확인하지 못했습니다. 대화 기록을 확인한 뒤 다시 보내세요.";
+        this.sendError = msg(
+          "Claude exited before confirming it received the queued message. Check the conversation, then send it again.",
+        );
         this.saveQueuedDrafts();
       }
     }
@@ -681,13 +773,17 @@ export class MetamongChat extends LitElement {
       const permissions = await listPermissions(this.sessionId);
       if (this.permissionLoad !== load || !this.isConnected) return;
       if (this.permissions.length && !permissions.length && !this.deciding) {
-        this.permissionFeedback = "권한 요청이 종료됐습니다. 필요한 경우 터미널에서 확인하세요.";
+        this.permissionFeedback = msg(
+          "The permission request ended. Check the terminal if needed.",
+        );
       }
       this.permissions = permissions;
     } catch {
       if (this.permissionLoad === load && this.isConnected) {
         this.permissions = [];
-        this.permissionFeedback = "권한 요청을 불러올 수 없습니다. 터미널에서 확인하세요.";
+        this.permissionFeedback = msg(
+          "Could not load the permission requests. Check the terminal.",
+        );
       }
     }
   }
@@ -699,14 +795,13 @@ export class MetamongChat extends LitElement {
     try {
       if (typeof decision === "string") {
         await resolvePermission(this.sessionId, requestId, decision);
-        this.permissionFeedback =
-          decision === "allow" ? "허용 응답을 보냈습니다." : "거절 응답을 보냈습니다.";
+        this.permissionFeedback = decision === "allow" ? msg("Sent allow.") : msg("Sent deny.");
       } else {
         await answerQuestion(this.sessionId, requestId, decision);
-        this.permissionFeedback = "선택한 답변을 보냈습니다.";
+        this.permissionFeedback = msg("Sent the selected answers.");
       }
     } catch {
-      this.permissionFeedback = "권한 결정을 전달하지 못했습니다. 터미널에서 확인하세요.";
+      this.permissionFeedback = msg("Could not send the permission decision. Check the terminal.");
     } finally {
       await this.refreshPermissions();
       this.deciding = false;
@@ -725,7 +820,7 @@ export class MetamongChat extends LitElement {
       list = await listMessages(this.sessionId);
     } catch (err) {
       if (seq !== this.loadSeq || !this.isConnected) return;
-      this.loadError = err instanceof Error ? err.message : String(err);
+      this.loadError = errorText(err);
       return;
     }
     if (seq !== this.loadSeq || !this.isConnected) return;
@@ -879,8 +974,10 @@ export class MetamongChat extends LitElement {
               )
               .map(({ name, description, kind }) => ({
                 name: "/" + name,
-                label: kind === "skill" ? "스킬" : "Claude 명령",
-                description: description ? `로컬에서 발견 · ${description}` : "로컬에서 발견",
+                label: kind === "skill" ? msg("Skill") : msg("Claude command"),
+                description: description
+                  ? msg(str`Found locally · ${description}`)
+                  : msg("Found locally"),
                 kind: kind === "skill" ? "skill" : "command",
               })),
           )
@@ -889,7 +986,7 @@ export class MetamongChat extends LitElement {
           : searchSessionFiles(sessionId, file).then((paths) =>
               paths.map((path) => ({
                 name: "@" + path,
-                label: "파일",
+                label: msg("File"),
                 description: "",
                 kind: "file",
               })),
@@ -907,8 +1004,8 @@ export class MetamongChat extends LitElement {
         if (request !== this.completionRequest || sessionId !== this.sessionId) return;
         this.completionError =
           file === undefined
-            ? "Claude 명령 목록을 불러올 수 없습니다."
-            : "파일 목록을 불러올 수 없습니다.";
+            ? msg("Could not load the Claude command list.")
+            : msg("Could not load the file list.");
         this.requestUpdate();
       },
     );
@@ -936,18 +1033,18 @@ export class MetamongChat extends LitElement {
           (this.status === "idle" || this.status === "done" || this.status === "exited") &&
           !this.waitingForms.length
           ? ""
-          : "응답이 완료된 대화 기록이 필요합니다";
+          : msg("Needs a conversation record with a finished response");
       case "/stop":
         return this.status === "working" || this.status === "blocked"
           ? this.interrupting || this.deciding
-            ? "현재 요청 처리 중"
+            ? msg("Handling the current request")
             : ""
-          : "중단할 응답이 없습니다";
+          : msg("No response to stop");
       case "/canvas":
-        return this.waitingForms.length ? "대기 중인 캔버스 폼이 있습니다" : "";
+        return this.waitingForms.length ? msg("A canvas form is waiting") : "";
       case "/mcp":
       case "/permissions":
-        return this.status === "exited" ? "세션을 다시 열어 주세요" : "";
+        return this.status === "exited" ? msg("Reopen the session") : "";
       case "/rewind":
       case "/compact":
       case "/clear":
@@ -959,7 +1056,7 @@ export class MetamongChat extends LitElement {
           !this.waitingForms.length &&
           !this.permissions.length
           ? ""
-          : "Claude 응답과 확인 요청을 먼저 마쳐 주세요";
+          : msg("Finish the Claude response and permission requests first");
       default:
         return "";
     }
@@ -1117,7 +1214,7 @@ export class MetamongChat extends LitElement {
     if (pending) this.removePending(pending.id);
     if (this.awaitingQueuedCompletion === queued.receiptId) this.awaitingQueuedCompletion = "";
     queued.receiptId = undefined;
-    this.sendError = "수신 여부가 확인되지 않았습니다. 대화 기록을 확인한 뒤 다시 보내세요.";
+    this.sendError = msg("Receipt was not confirmed. Check the conversation, then send it again.");
     this.saveQueuedDrafts();
   }
 
@@ -1130,8 +1227,8 @@ export class MetamongChat extends LitElement {
       this.canSubmitText &&
       !this.queuedDrafts.some(({ receiptId }) => receiptId === awaiting);
     return html`<details class="queued-drafts">
-      <summary>보낼 메시지 대기 목록 · ${this.queuedDrafts.length}건</summary>
-      ${this.awaitingQueuedCompletion ? html`<small role="status">이전 대기 메시지의 응답 종료 확인 중</small>` : null}
+      <summary>${msg(str`Queued messages · ${this.queuedDrafts.length}`)}</summary>
+      ${this.awaitingQueuedCompletion ? html`<small role="status">${msg("Checking that the response to the earlier queued message ended")}</small>` : null}
       ${
         canStopWaiting
           ? html`<button
@@ -1144,23 +1241,24 @@ export class MetamongChat extends LitElement {
                 )
                   return;
                 this.awaitingQueuedCompletion = "";
-                this.sendError =
-                  "이전 응답의 종료 신호를 확인하지 못했습니다. Claude가 대기 중인지 확인한 뒤 보내세요.";
+                this.sendError = msg(
+                  "Could not confirm the earlier response ended. Check that Claude is waiting, then send.",
+                );
                 this.saveQueuedDrafts();
               }}
             >
-              종료 확인 중단
+              ${msg("Stop waiting for the end")}
             </button>`
           : null
       }
-      <small>Claude가 대기 중이면 목록에서 바로 보낼 수 있습니다.</small>
+      <small>${msg("When Claude is waiting, you can send from the queue.")}</small>
       ${repeat(
         this.queuedDrafts,
         (draft) => draft.id,
         (draft, index) => html`
           <div>
             <textarea
-              aria-label=${`대기 메시지 ${index + 1}`}
+              aria-label=${msg(str`Queued message ${index + 1}`)}
               .value=${draft.text}
               ?readonly=${!!draft.receiptId}
               @input=${(event: Event) => {
@@ -1174,38 +1272,38 @@ export class MetamongChat extends LitElement {
                 ?disabled=${!!draft.receiptId || !this.canSendQueued(draft.text)}
                 @click=${() => this.sendQueued(draft)}
               >
-                지금 보내기
+                ${msg("Send now")}
               </button>
               <button
                 type="button"
                 ?disabled=${!!draft.receiptId || !!this.draft || !draft.text.trim()}
                 @click=${() => this.restoreQueuedDraft(index)}
               >
-                입력창으로
+                ${msg("Move to input")}
               </button>
               <button
                 type="button"
                 ?disabled=${index === 0}
                 @click=${() => this.moveQueuedDraft(index, -1)}
               >
-                위로
+                ${msg("Up")}
               </button>
               <button
                 type="button"
                 ?disabled=${index === this.queuedDrafts.length - 1}
                 @click=${() => this.moveQueuedDraft(index, 1)}
               >
-                아래로
+                ${msg("Down")}
               </button>
               <button
                 type="button"
                 ?disabled=${!!draft.receiptId}
                 @click=${() => this.removeQueuedDraft(index)}
               >
-                삭제
+                ${msg("Delete")}
               </button>
-              ${draft.receiptId ? html`<small>수신 확인 대기 · 미확인 상태에서는 다시 보내지 않습니다.</small>` : null}
-              ${this.canReleaseQueuedReceipt(draft) ? html`<button type="button" @click=${() => this.releaseQueuedReceipt(draft)}>수신 확인 중단</button>` : null}
+              ${draft.receiptId ? html`<small>${msg("Waiting for receipt \u00b7 Not sent again while unconfirmed.")}</small>` : null}
+              ${this.canReleaseQueuedReceipt(draft) ? html`<button type="button" @click=${() => this.releaseQueuedReceipt(draft)}>${msg("Stop waiting for receipt")}</button>` : null}
             </div>
           </div>
         `,
@@ -1281,7 +1379,7 @@ export class MetamongChat extends LitElement {
         if (!this.draft) this.draft = text;
         else this.failedDraft = text;
       }
-      this.sendError = err instanceof Error ? err.message : String(err);
+      this.sendError = errorText(err);
       return false;
     } finally {
       this.sending = false;
@@ -1295,7 +1393,7 @@ export class MetamongChat extends LitElement {
     try {
       await interruptSession(this.sessionId);
     } catch {
-      this.sendError = "중단 요청을 보내지 못했습니다. 터미널에서 확인하세요.";
+      this.sendError = msg("Could not send the stop request. Check the terminal.");
     } finally {
       this.interrupting = false;
     }
@@ -1314,40 +1412,39 @@ export class MetamongChat extends LitElement {
     )?.context_input_tokens;
     const workingLabel =
       latest?.kind === "tool" && !latest.completed
-        ? `${toolLabel(latest.tool_name)} 실행 중`
-        : "Claude 작업 중";
+        ? msg(str`${toolLabel(latest.tool_name)} running`)
+        : msg("Claude is working");
     return html`
       <!-- One element in the first grid row so the list stays in the 1fr row. -->
       <div>
         ${
           this.usage
-            ? html`<div class="history-controls" aria-label="Claude 사용량">
+            ? html`<div class="history-controls" aria-label=${msg("Claude usage")}>
                 ${
                   this.usage.context_window?.used_percentage !== undefined
                     ? html` <small
-                        >컨텍스트 ${usagePercent(this.usage.context_window.used_percentage)} · 한도
-                        ${this.usage.context_window.context_window_size.toLocaleString()}
-                        토큰</small
+                        >${msg(str`Context ${usagePercent(this.usage.context_window.used_percentage)} · limit ${this.usage.context_window.context_window_size.toLocaleString()} tokens`)}</small
                       >`
                     : null
                 }
-                ${renderRateWindow("5시간", this.usage.rate_limits?.five_hour)}
-                ${renderRateWindow("7일", this.usage.rate_limits?.seven_day)}
+                ${renderRateWindow(msg("5 hours"), this.usage.rate_limits?.five_hour)}
+                ${renderRateWindow(msg("7 days"), this.usage.rate_limits?.seven_day)}
               </div>`
             : null
         }
         ${
           contextTokens
             ? html`<div class="history-controls">
-                <small title="Claude가 마지막으로 기록한 요청의 입력 토큰 수. 캐시 입력 포함."
-                  >최근 요청 입력 · ${contextTokens.toLocaleString()} 토큰</small
+                <small
+                  title=${msg("Input tokens of the last request Claude recorded, including cached input.")}
+                  >${msg(str`Last request input · ${contextTokens.toLocaleString()} tokens`)}</small
                 >
                 <button
                   type="button"
                   ?disabled=${!(this.status === "idle" || this.status === "done") || !!this.waitingForms.length || !!this.permissions.length}
                   @click=${() => this.dispatchEvent(new CustomEvent("open-context"))}
                 >
-                  컨텍스트 상세
+                  ${msg("Context details")}
                 </button>
               </div>`
             : null
@@ -1356,14 +1453,14 @@ export class MetamongChat extends LitElement {
           this.status === "working" || this.status === "blocked"
             ? html`<div class="blocked">
                 <span role="status"
-                  >${this.status === "working" ? workingLabel : "사용자 응답 대기"}</span
+                  >${this.status === "working" ? workingLabel : msg("Waiting for your answer")}</span
                 >
                 <button
                   type="button"
                   ?disabled=${this.interrupting || this.deciding}
                   @click=${this.interrupt}
                 >
-                  응답 중단
+                  ${msg("Stop response")}
                 </button>
               </div>`
             : null
@@ -1371,8 +1468,8 @@ export class MetamongChat extends LitElement {
         ${
           this.status === "blocked" && !this.permissions.length && !this.waitingForms.length
             ? html`<div class="blocked" role="status">
-                <span>터미널에서 확인이 필요합니다</span>
-                <button type="button" @click=${this.showTerminal}>터미널로 이동</button>
+                <span>${msg("Needs a check in the terminal")}</span>
+                <button type="button" @click=${this.showTerminal}>${msg("Go to terminal")}</button>
               </div>`
             : null
         }
@@ -1380,9 +1477,11 @@ export class MetamongChat extends LitElement {
           this.loadError
             ? html`<div class="load">
                 <p class="error" role="alert">
-                  대화를 불러오지 못했습니다. 앞 메시지가 빠졌을 수 있습니다: ${this.loadError}
+                  ${msg(str`Could not load the conversation. Earlier messages may be missing: ${this.loadError}`)}
                 </p>
-                <button type="button" @click=${() => this.load()}>대화 다시 불러오기</button>
+                <button type="button" @click=${() => this.load()}>
+                  ${msg("Reload conversation")}
+                </button>
               </div>`
             : null
         }
@@ -1398,8 +1497,7 @@ export class MetamongChat extends LitElement {
                 : html` <li class="activity">
                     <details>
                       <summary>
-                        도구 활동
-                        ${group.length}건${group.some((message) => message.is_error) ? " · 실패 포함" : ""}
+                        ${msg(str`Tool activity ${group.length}`)}${group.some((message) => message.is_error) ? msg(" \u00b7 includes failures") : ""}
                       </summary>
                       <ul>
                         ${repeat(
@@ -1424,21 +1522,21 @@ export class MetamongChat extends LitElement {
                     else this.stopSubagentRefresh();
                   }}
                 >
-                  <summary>하위 에이전트 대화</summary>
+                  <summary>${msg("Subagent conversations")}</summary>
                   <div class="history-controls">
                     <select
-                      aria-label="하위 에이전트"
+                      aria-label=${msg("Subagent")}
                       @change=${(event: Event) => this.loadSubagent((event.target as HTMLSelectElement).value)}
                     >
-                      <option value="">대화 선택</option>
+                      <option value="">${msg("Choose conversation")}</option>
                       ${this.subagentIDs.map((id) => html`<option value=${id} ?selected=${id === this.selectedSubagent}>${id}</option>`)}
                     </select>
                     <button type="button" @click=${() => this.loadSubagent(this.selectedSubagent)}>
-                      기록 새로고침
+                      ${msg("Refresh record")}
                     </button>
                     ${this.subagentStatus ? html`<small role="status">${this.subagentStatus}</small>` : null}
                   </div>
-                  <ul aria-label="하위 에이전트 메시지">
+                  <ul aria-label=${msg("Subagent messages")}>
                     ${this.subagentMessages.map((message) => this.renderMessage(message))}
                   </ul>
                 </details>
@@ -1449,7 +1547,7 @@ export class MetamongChat extends LitElement {
           (pending) =>
             html`<li class="user">
               ${pending.text}<small role="status"
-                >${pending.state === "received" ? "Claude 수신 확인" : pending.state === "sending" ? "전송 중" : pending.state === "waiting" ? "수신 확인 중" : "수신 여부 미확인"}</small
+                >${pending.state === "received" ? msg("Claude received") : pending.state === "sending" ? msg("Sending") : pending.state === "waiting" ? msg("Checking receipt") : msg("Receipt unconfirmed")}</small
               >
             </li>`,
         )}
@@ -1468,12 +1566,12 @@ export class MetamongChat extends LitElement {
                 );
             }}
           >
-            대화 검색
+            ${msg("Search conversation")}
           </button>
           ${
             !this.following
               ? html`<button type="button" @click=${this.followLatest}>
-                  최신 메시지${this.unseenMessages ? ` · 새 메시지 ${this.unseenMessages}개` : ""}
+                  ${msg("Latest messages")}${this.unseenMessages ? msg(str` · ${this.unseenMessages} new`) : ""}
                 </button>`
               : null
           }
@@ -1482,7 +1580,7 @@ export class MetamongChat extends LitElement {
               ? html`
                   <input
                     type="search"
-                    aria-label="대화 검색어"
+                    aria-label=${msg("Conversation search text")}
                     .value=${this.search}
                     @keydown=${(event: KeyboardEvent) => {
                       if (event.key === "Enter") {
@@ -1502,17 +1600,17 @@ export class MetamongChat extends LitElement {
                     ?disabled=${!this.searchResults.length}
                     @click=${() => this.findMessage(-1)}
                   >
-                    이전 결과
+                    ${msg("Previous result")}
                   </button>
                   <button
                     type="button"
                     ?disabled=${!this.searchResults.length}
                     @click=${() => this.findMessage(1)}
                   >
-                    다음 결과
+                    ${msg("Next result")}
                   </button>
                   <small role="status"
-                    >${this.searchResults.length ? `${this.searchIndex + 1} / ${this.searchResults.length}` : "결과 없음"}</small
+                    >${this.searchResults.length ? `${this.searchIndex + 1} / ${this.searchResults.length}` : msg("No results")}</small
                   >
                 `
               : null
@@ -1523,12 +1621,12 @@ export class MetamongChat extends LitElement {
           ({ id }) => id,
           ({ id, title }) => html`
             <div class="permission">
-              <span>입력 요청 · ${title}</span>
+              <span>${msg(str`Input request · ${title}`)}</span>
               <button
                 type="button"
                 @click=${() => this.dispatchEvent(new CustomEvent("show-form", { detail: id }))}
               >
-                폼으로 이동
+                ${msg("Go to form")}
               </button>
             </div>
           `,
@@ -1540,25 +1638,28 @@ export class MetamongChat extends LitElement {
             request.questions?.length
               ? this.renderQuestion(request)
               : html`
-                  <section class="permission" aria-label=${`${request.tool ?? "Bash"} 실행 권한`}>
-                    <strong>${request.tool ?? "Bash"} 실행 권한</strong>
+                  <section
+                    class="permission"
+                    aria-label=${msg(str`${request.tool ?? "Bash"} permission`)}
+                  >
+                    <strong>${msg(str`${request.tool ?? "Bash"} permission`)}</strong>
                     <pre>${request.command}</pre>
                     <button
                       type="button"
                       ?disabled=${this.deciding}
                       @click=${() => this.decide(request.id, "allow")}
                     >
-                      이번만 허용
+                      ${msg("Allow once")}
                     </button>
                     <button
                       type="button"
                       ?disabled=${this.deciding}
                       @click=${() => this.decide(request.id, "deny")}
                     >
-                      거절
+                      ${msg("Deny")}
                     </button>
                     <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
-                      터미널에서 확인
+                      ${msg("Check in terminal")}
                     </button>
                   </section>
                 `,
@@ -1566,7 +1667,12 @@ export class MetamongChat extends LitElement {
         ${this.permissionFeedback ? html`<p class="load" role="status">${this.permissionFeedback}</p>` : null}
         ${
           matches.length
-            ? html`<div id="slash-commands" class="commands" role="listbox" aria-label="명령어">
+            ? html`<div
+                id="slash-commands"
+                class="commands"
+                role="listbox"
+                aria-label=${msg("Commands")}
+              >
                 ${matches.map(
                   (command, i) =>
                     html`${
@@ -1592,10 +1698,10 @@ export class MetamongChat extends LitElement {
         ${this.completionError && !this.commandsDismissed ? html`<small role="status">${this.completionError}</small>` : null}
         <div class="composer">
           <textarea
-            aria-label="메시지"
+            aria-label=${msg("Message")}
             aria-controls=${matches.length ? "slash-commands" : ""}
             aria-activedescendant=${matches.length ? `slash-option-${this.commandIndex}` : ""}
-            placeholder="메시지를 입력하세요"
+            placeholder=${msg("Type a message")}
             .value=${this.draft}
             @input=${this.onInput}
             @keydown=${this.onKeydown}
@@ -1606,14 +1712,14 @@ export class MetamongChat extends LitElement {
               aria-expanded=${matches.length ? "true" : "false"}
               @click=${this.toggleCommands}
             >
-              명령어
+              ${msg("Commands")}
             </button>
             <button
               type="button"
               ?disabled=${this.status === "exited"}
               @click=${this.openFileSearch}
             >
-              파일 선택
+              ${msg("Choose file")}
             </button>
             <div class="composer-send">
               ${
@@ -1623,12 +1729,12 @@ export class MetamongChat extends LitElement {
                       ?disabled=${!isQueueableText(this.draft)}
                       @click=${this.queueDraft}
                     >
-                      대기 목록에 추가
+                      ${msg("Add to queue")}
                     </button>`
                   : null
               }
               <slot name="composer-model"></slot>
-              <button type="submit" ?disabled=${!this.canSend}>보내기</button>
+              <button type="submit" ?disabled=${!this.canSend}>${msg("Send")}</button>
             </div>
           </div>
         </div>
@@ -1643,7 +1749,7 @@ export class MetamongChat extends LitElement {
                   this.failedDraft = "";
                 }}
               >
-                보내지 못한 메시지 복구
+                ${msg("Restore unsent message")}
               </button>`
             : null
         }
@@ -1652,7 +1758,7 @@ export class MetamongChat extends LitElement {
   }
 
   private renderQuestion(request: PermissionRequest) {
-    return html`<section class="permission" aria-label="Claude 질문">
+    return html`<section class="permission" aria-label=${msg("Claude question")}>
       ${request.questions?.map(
         (question, i) =>
           html` <fieldset data-question=${i} ?disabled=${this.deciding}>
@@ -1688,16 +1794,16 @@ export class MetamongChat extends LitElement {
               ] as const,
           );
           if (answers.some(([, choices]) => !choices.length)) {
-            this.permissionFeedback = "모든 질문에 답변을 선택해 주세요.";
+            this.permissionFeedback = msg("Choose an answer for every question.");
             return;
           }
           void this.decide(request.id, Object.fromEntries(answers));
         }}
       >
-        답변 보내기
+        ${msg("Send answers")}
       </button>
       <button type="button" ?disabled=${this.deciding} @click=${this.showTerminal}>
-        터미널에서 답변
+        ${msg("Answer in terminal")}
       </button>
     </section>`;
   }
@@ -1729,7 +1835,7 @@ export class MetamongChat extends LitElement {
     this.selectedSubagent = id;
     if (!refresh) {
       this.subagentMessages = [];
-      this.subagentStatus = "하위 에이전트 대화 불러오는 중";
+      this.subagentStatus = msg("Loading subagent conversation");
       this.requestUpdate();
     }
     try {
@@ -1737,16 +1843,16 @@ export class MetamongChat extends LitElement {
         const messages = await listSubagentMessages(this.sessionId, id);
         if (request !== this.subagentRequest) return;
         this.subagentMessages = messages;
-        this.subagentStatus = messages.length ? "" : "표시할 메시지가 없습니다.";
+        this.subagentStatus = messages.length ? "" : msg("No messages to show.");
       } else {
         const ids = await listSubagents(this.sessionId);
         if (request !== this.subagentRequest) return;
         this.subagentIDs = ids;
-        this.subagentStatus = ids.length ? "" : "저장된 하위 에이전트 대화가 없습니다.";
+        this.subagentStatus = ids.length ? "" : msg("No saved subagent conversations.");
       }
     } catch {
       if (request !== this.subagentRequest) return;
-      this.subagentStatus = "하위 에이전트 대화를 불러오지 못했습니다.";
+      this.subagentStatus = msg("Could not load the subagent conversation.");
     }
     this.requestUpdate();
     this.scheduleSubagentRefresh();
@@ -1756,7 +1862,7 @@ export class MetamongChat extends LitElement {
     if (!edits?.length) return null;
     return html`<li class="turn-edits">
       <details>
-        <summary>파일 변경 ${edits.length}건</summary>
+        <summary>${msg(str`File changes ${edits.length}`)}</summary>
         ${edits.map(
           (edit) =>
             html` <details>
@@ -1769,15 +1875,25 @@ export class MetamongChat extends LitElement {
   }
 
   private renderMessage(m: ChatMessage, mainConversation = false) {
-    if (m.kind === "compact") return html`<li data-message class="activity">대화 요약 완료</li>`;
+    if (m.kind === "compact")
+      return html`<li data-message class="activity">${msg("Conversation summarized")}</li>`;
     if (m.kind === "tool") {
       // One line: the list keeps white-space, so no template whitespace inside.
       const cls = m.is_error ? "tool failed" : "tool";
       const subagent = isSubagentTool(m.tool_name);
-      const line =
-        toolLabel(m.tool_name) +
-        (m.is_error ? " (실패)" : subagent && !m.completed ? " 실행 중" : "");
-      const outcome = `${subagent ? "하위 에이전트" : "도구"} 실행 ${m.is_error ? "실패" : "완료"}`;
+      const label = toolLabel(m.tool_name);
+      const line = m.is_error
+        ? msg(str`${label} (failed)`)
+        : subagent && !m.completed
+          ? msg(str`${label} running`)
+          : label;
+      const outcome = subagent
+        ? m.is_error
+          ? msg("Subagent failed")
+          : msg("Subagent finished")
+        : m.is_error
+          ? msg("Tool failed")
+          : msg("Tool finished");
       if (m.completed) {
         return html`<li data-message class=${cls}>
           <details>
@@ -1786,15 +1902,15 @@ export class MetamongChat extends LitElement {
             ${
               m.changed_paths?.length
                 ? html`<div>
-                    실행 중 관측된 파일 변경
+                    ${msg("File changes seen while running")}
                     <ul>
                       ${m.changed_paths.map((path) => html`<li>${path}</li>`)}
                     </ul>
                   </div>`
                 : null
             }
-            ${m.input_fields?.length ? html`<div>입력 항목 · ${m.input_fields.join(", ")}</div>` : null}
-            ${m.result_bytes ? html`<div>결과 크기 · ${m.result_bytes.toLocaleString()}바이트</div>` : null}
+            ${m.input_fields?.length ? html`<div>${msg(str`Input fields · ${m.input_fields.join(", ")}`)}</div>` : null}
+            ${m.result_bytes ? html`<div>${msg(str`Result size · ${m.result_bytes.toLocaleString()} bytes`)}</div>` : null}
             ${
               m.edit
                 ? html`<div class="code-block">
@@ -1822,7 +1938,11 @@ export class MetamongChat extends LitElement {
       (this.status === "idle" || this.status === "done" || this.status === "exited") &&
       !this.waitingForms.length;
     const copied = this.copiedAnswer?.id === m.id ? this.copiedAnswer : undefined;
-    const copyLabel = copied ? (copied.ok ? "복사됨" : "복사 실패") : "답변 복사";
+    const copyLabel = copied
+      ? copied.ok
+        ? msg("Copied")
+        : msg("Copy failed")
+      : msg("Copy answer");
     return html`<div class="answer-actions">
       <button
         type="button"
@@ -1838,8 +1958,8 @@ export class MetamongChat extends LitElement {
           ? html`<button
               type="button"
               class="icon"
-              aria-label="이 답변까지 새 탭에서 열기"
-              title="이 답변까지 새 탭에서 열기"
+              aria-label=${msg("Open up to this answer in a new tab")}
+              title=${msg("Open up to this answer in a new tab")}
               @click=${() => this.dispatchEvent(new CustomEvent("fork-session", { detail: m.id }))}
             >
               ${newTabIcon(16)}
@@ -1873,13 +1993,13 @@ export class MetamongChat extends LitElement {
               const button = event.currentTarget as HTMLButtonElement;
               try {
                 await navigator.clipboard.writeText(block);
-                button.textContent = "복사됨";
+                button.textContent = msg("Copied");
               } catch {
-                button.textContent = "복사 실패";
+                button.textContent = msg("Copy failed");
               }
             }}
           >
-            코드 복사
+            ${msg("Copy code")}
           </button>
           <button
             type="button"
@@ -1892,7 +2012,7 @@ export class MetamongChat extends LitElement {
               button.setAttribute("aria-pressed", String(wrapped));
             }}
           >
-            줄바꿈
+            ${msg("Wrap lines")}
           </button>
         </div>
         <pre><code>${highlightCode(blocks[index - 1], block)}</code></pre>
@@ -1908,8 +2028,8 @@ function usagePercent(value: number) {
 function renderRateWindow(label: string, window?: { used_percentage: number; resets_at?: number }) {
   if (!window) return null;
   const reset = window.resets_at ? new Date(window.resets_at * 1000) : null;
-  return html`<small title=${reset ? `초기화 · ${reset.toLocaleString()}` : ""}
-    >${label} 사용량 ${usagePercent(window.used_percentage)}</small
+  return html`<small title=${reset ? msg(str`Resets · ${reset.toLocaleString()}`) : ""}
+    >${msg(str`${label} usage ${usagePercent(window.used_percentage)}`)}</small
   >`;
 }
 
@@ -1966,7 +2086,7 @@ function renderChatImage(original: string, alt: string, source: string) {
           "error",
           () => {
             if (preview.contains(image))
-              image.replaceWith(document.createTextNode("이미지를 불러올 수 없습니다."));
+              image.replaceWith(document.createTextNode(msg("Could not load the image.")));
           },
           { once: true },
         );
@@ -1975,7 +2095,7 @@ function renderChatImage(original: string, alt: string, source: string) {
         button.setAttribute("aria-expanded", "true");
       }}
     >
-      이미지 미리보기 · ${alt || "이미지"} (${url.hostname})</button
+      ${msg(str`Image preview · ${alt || msg("image")} (${url.hostname})`)}</button
     ><span role="status"></span>
   </span>`;
 }
@@ -1985,7 +2105,7 @@ type EditPreview = NonNullable<ChatMessage["edit"]>;
 function renderEditText(edit: EditPreview) {
   const changes = diffLines(edit.before, edit.after, { maxEditLength: 512 });
   if (changes) {
-    return html`<div class="edit-diff" aria-label="줄 단위 변경 내역">
+    return html`<div class="edit-diff" aria-label=${msg("Line changes")}>
       ${changes.map((change) => {
         const kind = change.added ? "added" : change.removed ? "removed" : "context";
         const marker = change.added ? "+" : change.removed ? "-" : " ";
@@ -1996,9 +2116,9 @@ function renderEditText(edit: EditPreview) {
       })}
     </div>`;
   }
-  return html`<div>변경 전</div>
+  return html`<div>${msg("Before")}</div>
     <pre><code>${edit.before}</code></pre>
-    <div>변경 후</div>
+    <div>${msg("After")}</div>
     <pre><code>${edit.after}</code></pre>`;
 }
 
@@ -2038,15 +2158,15 @@ function groupActivity(messages: ChatMessage[]): ChatMessage[][] {
 
 /** Metamong's own tools, named by what they do (docs/frontend.md §1). */
 const ownTools = new Map([
-  ["mcp__metamong__render_ui", "화면 그리기"],
-  ["mcp__metamong__request_input", "입력 요청"],
+  ["mcp__metamong__render_ui", () => msg("Draw screen")],
+  ["mcp__metamong__request_input", () => msg("Input request")],
 ]);
 
 /** The name a tool message shows: a meaning for Metamong tools, the bare tool for other MCP tools. */
 function toolLabel(name: string): string {
-  if (isSubagentTool(name)) return "하위 에이전트";
+  if (isSubagentTool(name)) return msg("Subagent");
   const own = ownTools.get(name);
-  if (own) return own;
+  if (own) return own();
   const mcp = /^mcp__.+?__(.+)$/.exec(name);
   return mcp?.[1] ?? name;
 }

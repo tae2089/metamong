@@ -1,3 +1,4 @@
+import { msg } from "@lit/localize";
 import type { SessionInfo } from "./wails";
 
 /** One notice in the title bar list (docs/frontend.md). */
@@ -28,13 +29,13 @@ export function running(s: SessionInfo): boolean {
 export function noticeFor(before: SessionInfo | undefined, after: SessionInfo): NoticeDraft | null {
   const base = { sessionId: after.session_id, sessionTitle: after.title };
   if (before && running(before) && after.status === "exited") {
-    return { ...base, text: "세션이 종료되었습니다", lines: [] };
+    return { ...base, text: msg("The session ended"), lines: [] };
   }
   const started = before === undefined || before.status === "exited";
   if (started && running(after) && after.warnings.length > 0) {
     return {
       ...base,
-      text: "작업 폴더에 설정 파일이 있습니다. Agent 동작에 영향을 줄 수 있습니다.",
+      text: msg("The work folder has settings files. They can change how the agent works."),
       lines: [...after.warnings],
     };
   }

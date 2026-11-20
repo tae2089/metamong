@@ -89,7 +89,7 @@ func TestSave_NewSessionIsSaved(t *testing.T) {
 	id := e.newSession(t)
 
 	records := load(t, d)
-	if len(records) != 1 || records[0].SessionID != id || records[0].Title != desktop.DefaultTitle {
+	if len(records) != 1 || records[0].SessionID != id || records[0].Title != "" {
 		t.Fatalf("saved = %+v, want %s with the default title", records, id)
 	}
 	if records[0].Created.IsZero() || len(records[0].Surfaces) != 0 {
@@ -314,8 +314,8 @@ func TestRestore_KeepsTitleRulesOfANewSession(t *testing.T) {
 	if want := strings.Repeat("가", desktop.TitleRunes); list[0].Title != want {
 		t.Errorf("long title = %q, want the first %d runes", list[0].Title, desktop.TitleRunes)
 	}
-	if list[1].Title != desktop.DefaultTitle {
-		t.Errorf("invalid UTF-8 title = %q, want %q", list[1].Title, desktop.DefaultTitle)
+	if list[1].Title != "" {
+		t.Errorf("invalid UTF-8 title = %q, want %q", list[1].Title, "")
 	}
 }
 

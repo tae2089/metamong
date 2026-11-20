@@ -8,6 +8,7 @@ import (
 
 	"github.com/doodlincorp/metamong/internal/session"
 	"github.com/doodlincorp/metamong/internal/transcript"
+	"github.com/doodlincorp/metamong/internal/uierr"
 )
 
 // ForkThrough starts a new tab containing the conversation through an assistant reply.
@@ -17,12 +18,12 @@ func (s *SessionService) ForkThrough(sessionID, messageID string) (string, error
 	t := c.tabs[sessionID]
 	if t == nil || t.closed || c.closed || !t.finishedResponding() {
 		c.mu.Unlock()
-		return "", errors.New("응답이 끝난 뒤 대화 지점을 열 수 있습니다")
+		return "", uierr.New("rewind_busy", "conversation points open after the response ends")
 	}
 	source := t.lastTranscript
 	c.mu.Unlock()
 	if resumeID(source) == "" {
-		return "", errors.New("분기할 수 있는 대화 기록이 없습니다")
+		return "", uierr.New("fork_unavailable", "no conversation record to fork")
 	}
 	checkpoint, err := copyCheckpoint(source, messageID)
 	if err != nil {

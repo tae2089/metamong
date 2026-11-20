@@ -31,6 +31,7 @@ import (
 	"github.com/doodlincorp/metamong/internal/sessionstore"
 	"github.com/doodlincorp/metamong/internal/surface"
 	"github.com/doodlincorp/metamong/internal/transcript"
+	"github.com/doodlincorp/metamong/internal/uierr"
 	"github.com/doodlincorp/metamong/internal/workdir"
 )
 
@@ -75,8 +76,9 @@ const (
 	// TitleRunes is how many characters of the first user message make the
 	// tab title (spec §4.7).
 	TitleRunes = 40
-	// DefaultTitle is the tab title before the first user message.
-	DefaultTitle = "새 세션"
+	// DefaultTitle is the tab title before the first user message. It is empty;
+	// the frontend shows its own "new session" text (spec §4.14).
+	DefaultTitle = ""
 )
 
 var (
@@ -526,7 +528,7 @@ func (c *Controller) newSession(model, forkFrom, checkpoint string) (string, err
 		resume = resumeID(original.lastTranscript)
 		if resume == "" || !original.finishedResponding() {
 			c.mu.Unlock()
-			return "", errors.New("분기할 수 있는 대화 기록이 없습니다. 응답이 끝난 뒤 다시 시도해 주세요")
+			return "", uierr.New("fork_unavailable", "no conversation record to fork yet")
 		}
 	}
 	t := c.addTab(id, surface.NewStore(), warnings)
@@ -1078,7 +1080,7 @@ func (c *Controller) restore(r sessionstore.Record) error {
 		if runes := []rune(title); len(runes) > TitleRunes {
 			title = string(runes[:TitleRunes])
 		}
-		t.title, t.titled = title, title != DefaultTitle
+		t.title, t.titled = title, true
 	}
 	t.lastTranscript = path
 	c.mu.Unlock()
@@ -1346,7 +1348,7 @@ func (s *SessionService) Fork(sessionID string) (string, error) {
 // NewWithModel starts a new Claude session with the selected model.
 func (s *SessionService) NewWithModel(model string) (string, error) {
 	if !session.ValidModel(model) {
-		return "", errors.New("지원하지 않는 Claude 모델입니다")
+		return "", uierr.New("unsupported_model", "unsupported Claude model")
 	}
 	return s.c.newSession(model, "", "")
 }
@@ -1357,13 +1359,13 @@ func (s *SessionService) Reopen(sessionID string) error { return s.c.reopen(sess
 // ChangeModel resumes the conversation in the same tab with a new model.
 func (s *SessionService) ChangeModel(sessionID, model, effort string, fastMode bool) error {
 	if fastMode && model != "opus" {
-		return errors.New("빠른 모드는 Opus에서 설정할 수 있습니다")
+		return uierr.New("fast_mode_needs_opus", "fast mode needs Opus")
 	}
 	if !session.ValidModel(model) {
-		return errors.New("지원하지 않는 Claude 모델입니다")
+		return uierr.New("unsupported_model", "unsupported Claude model")
 	}
 	if !validEffort(effort) {
-		return errors.New("지원하지 않는 Claude 추론 수준입니다")
+		return uierr.New("unsupported_effort", "unsupported Claude effort")
 	}
 	return s.restartWithOptions(sessionID, func(options *launchOptions) {
 		options.model, options.effort, options.fastMode = model, effort, &fastMode
@@ -1373,7 +1375,7 @@ func (s *SessionService) ChangeModel(sessionID, model, effort string, fastMode b
 // ChangePermissionMode resumes an idle conversation under the chosen mode.
 func (s *SessionService) ChangePermissionMode(sessionID, mode string) error {
 	if !session.ValidPermissionMode(mode) {
-		return errors.New("지원하지 않는 권한 모드입니다")
+		return uierr.New("unsupported_permission_mode", "unsupported permission mode")
 	}
 	return s.restartWithOptions(sessionID, func(options *launchOptions) {
 		options.permissionMode = mode
@@ -1386,7 +1388,7 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 	t := c.tabs[sessionID]
 	if c.closed || !t.canRestart() {
 		c.mu.Unlock()
-		return errors.New("이전 대화가 기록되고 Claude 응답이 끝난 뒤 세션 설정을 바꿀 수 있습니다")
+		return uierr.New("settings_busy", "session settings change after the conversation is recorded and Claude finishes responding")
 	}
 	sess := t.sess
 	options := t.launchOptions
@@ -1399,7 +1401,7 @@ func (s *SessionService) restartWithOptions(sessionID string, update func(*launc
 		c.mu.Unlock()
 	}()
 	if sess.WaitingForConfirmation() {
-		return errors.New("현재 확인 요청을 먼저 처리해 주세요")
+		return uierr.New("permission_pending", "a permission request is open")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
 	defer cancel()
@@ -1497,25 +1499,44 @@ func (s *SessionService) UndoCanvasDelete(sessionID string) ([]surface.Surface, 
 
 func canvasDeleteError(err error) error {
 	if errors.Is(err, surface.ErrWaitingForm) {
-		return fmt.Errorf("대기 중인 폼을 먼저 제출하거나 취소해 주세요: %w", err)
+		return fmt.Errorf("%w: %w", uierr.New("form_waiting", "submit or cancel the waiting form first"), err)
 	}
-	return fmt.Errorf("화면이 변경되었습니다. 다시 확인해 주세요: %w", err)
+	return fmt.Errorf("%w: %w", uierr.New("canvas_changed", "the canvas changed"), err)
 }
 
 // List returns the open sessions in the order they were created.
 func (s *SessionService) List() []SessionInfo { return s.c.list() }
 
-// closedErrorJSON is the cause the frontend sees for ErrClosed (spec §4.7).
-var closedErrorJSON = []byte(`{"code":"closed"}`)
+// errorCodes maps sentinel errors to the code the frontend shows them by
+// (spec §4.14). The first match wins.
+var errorCodes = []struct {
+	err  error
+	code string
+}{
+	{ErrClosed, "closed"},
+	{ErrUnknownSession, "unknown_session"},
+	{ErrNotRunning, "not_running"},
+	{ErrNotExited, "not_exited"},
+	{ErrTooManySessions, "too_many_sessions"},
+	{ErrInvalidSize, "invalid_size"},
+	{ErrInvalidText, "invalid_text"},
+	{ErrRestore, "restore_failed"},
+	{session.ErrAgentNotFound, "agent_not_found"},
+	{session.ErrMCPServerNameTaken, "mcp_name_taken"},
+	{workdir.ErrUnsafe, "unsafe_workdir"},
+}
 
-// MarshalError gives binding errors the frontend must tell apart a code
-// (docs/errors.md §3). It returns nil for other errors so Wails falls back to
-// its default marshaling. Register it as the service's MarshalError.
+// MarshalError gives binding errors a code the frontend shows in the UI
+// language (docs/errors.md §3, spec §4.14). It returns nil for errors without
+// a code so Wails falls back to its default marshaling. Register it as every
+// bound service's MarshalError.
 func MarshalError(err error) []byte {
-	if errors.Is(err, ErrClosed) {
-		return closedErrorJSON
+	for _, c := range errorCodes {
+		if errors.Is(err, c.err) {
+			return uierr.CodeCause(c.code, nil)
+		}
 	}
-	return nil
+	return uierr.Cause(err)
 }
 
 // Messages returns the session's current conversation view (spec §4.6).
@@ -1532,7 +1553,7 @@ func (s *SessionService) MCPServers(sessionID string) ([]session.MCPServerStatus
 		MCPInventory(context.Context, string) ([]session.MCPServerStatus, error)
 	})
 	if !ok {
-		return nil, errors.New("현재 Claude 실행 환경에서 MCP 목록을 조회할 수 없습니다")
+		return nil, uierr.New("mcp_list_unavailable", "cannot list MCP servers in this Claude environment")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -1599,7 +1620,7 @@ func (s *SessionService) send(sessionID, text, receiptID string) error {
 
 func (s *SessionService) sendToTerminal(sessionID string, sess *session.Session, text, receiptID string) error {
 	if sess.WaitingForConfirmation() {
-		return errors.New("현재 확인 요청에 먼저 응답해 주세요")
+		return uierr.New("permission_pending", "a permission request is open")
 	}
 	switch {
 	case !utf8.ValidString(text):
@@ -1634,7 +1655,7 @@ func pasteAndSubmit(text string, writeInput func(string) error, waitingForConfir
 		return err
 	}
 	if waitingForConfirmation() {
-		return errors.New("붙여넣는 중 확인 요청이 열려 제출을 중단했습니다. 터미널의 입력 상태를 확인해 주세요")
+		return uierr.New("paste_interrupted", "a permission request opened during the paste; submission stopped")
 	}
 	return writeInput("\r")
 }
@@ -1661,7 +1682,7 @@ func (t *TerminalService) Output(sessionID string) (TerminalOutput, error) {
 func (t *TerminalService) Write(sessionID, data string) error {
 	return t.c.withTerminalInput(sessionID, func(sess *session.Session) error {
 		if sess.ChatHandlesPermissions() {
-			return errors.New("터미널 보기로 바꾼 뒤 입력해 주세요")
+			return uierr.New("terminal_view_required", "switch to the terminal view to type")
 		}
 		return write(sess, data)
 	})

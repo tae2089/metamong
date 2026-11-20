@@ -1,3 +1,4 @@
+import { msg, str } from "@lit/localize";
 import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
 import { FitAddon } from "@xterm/addon-fit";
@@ -8,6 +9,7 @@ import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import { composeHangul } from "./hangul";
 import { cssTokens } from "./styles";
 import { onTerminalOutput, resizeTerminal, terminalOutput, writeTerminal } from "./wails";
+import { errorText } from "./errors";
 
 /** A Hangul syllable drawn over the terminal's cursor cell while it is typed. */
 interface Preedit {
@@ -177,7 +179,7 @@ export class MetamongTerminal extends LitElement {
       this.readyAfterOutput = false;
       writeTerminal(this.sessionId, data).then(
         () => (this.writeError = ""),
-        (err: unknown) => (this.writeError = err instanceof Error ? err.message : String(err)),
+        (err: unknown) => (this.writeError = errorText(err)),
       );
     });
     this.stopHangul = composeHangul(screen, {
@@ -311,10 +313,12 @@ export class MetamongTerminal extends LitElement {
   override render() {
     return html`${
         this.writeError
-          ? html`<p class="error" role="alert">입력을 보내지 못했습니다: ${this.writeError}</p>`
+          ? html`<p class="error" role="alert">
+              ${msg(str`Could not send the input: ${this.writeError}`)}
+            </p>`
           : this.restoreFailed
             ? html`<p class="error" role="status">
-                이전 터미널 출력을 불러오지 못했습니다. 새 출력부터 표시합니다.
+                ${msg("Could not load the earlier terminal output. Showing new output from here.")}
               </p>`
             : null
       }
