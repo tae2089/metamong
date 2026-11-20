@@ -11,12 +11,15 @@
     "dev:e2e": "vite --mode e2e",
     "lint": "tsc --noEmit && eslint . && prettier --check .",
     "fmt": "prettier --write . && eslint --fix .",
+    "i18n:extract": "lit-localize extract",
+    "i18n:build": "lit-localize build",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@a2ui/lit": "^0.15.0",
     "@a2ui/web_core": "^0.15.0",
+    "@lit/localize": "^0.12.2",
     "@wailsio/runtime": "3.1.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
@@ -29,6 +32,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@lit/localize-tools": "^0.8.2",
     "@playwright/test": "^1.65.1",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",

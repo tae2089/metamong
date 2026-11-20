@@ -4,7 +4,16 @@ import { configs as litConfigs } from "eslint-plugin-lit";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/", "bindings/", "node_modules/", "playwright-report/", "test-results/"] },
+  {
+    ignores: [
+      "dist/",
+      "bindings/",
+      "node_modules/",
+      "playwright-report/",
+      "test-results/",
+      "src/generated/",
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.strict,
   litConfigs["flat/recommended"],
