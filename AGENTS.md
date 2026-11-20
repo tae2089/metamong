@@ -17,6 +17,7 @@
 | Wails 바인딩 서비스 · 이벤트 | [`docs/architecture.md`](docs/architecture.md) §신뢰 경계, [`docs/security.md`](docs/security.md) |
 | 프론트엔드(Lit, A2UI, xterm.js, vega-embed) | [`docs/frontend.md`](docs/frontend.md), [`docs/security.md`](docs/security.md) |
 | 테스트 작성 · 검증 범위 결정 | [`docs/verification.md`](docs/verification.md) |
+| 화면 사용 경로 · UI 동작 재현 | [`docs/feature-map.md`](docs/feature-map.md) |
 | 토큰 · 비밀값 · payload 처리 | [`docs/security.md`](docs/security.md) |
 | 리뷰 지적이 틀렸거나 놓쳤을 때 | [`docs/harness-improvement.md`](docs/harness-improvement.md) |
 | AI가 자주 하는 실수 확인 | [`docs/ai-mistakes.md`](docs/ai-mistakes.md) |

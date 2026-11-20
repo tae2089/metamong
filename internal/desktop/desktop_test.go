@@ -551,13 +551,31 @@ func TestTerminal_Resize_RejectsOutOfRange(t *testing.T) {
 	}
 }
 
+func TestSessions_SendDoesNotWriteDuringConfirmation(t *testing.T) {
+	e := newEnv(t, "stty raw -echo; echo ready; head -c 20 | od -An -tx1 -v; exec cat")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	e.postStatusPayload(t, "PermissionRequest", map[string]string{})
+	if err := e.ctrl.Sessions().SendTracked(id, "blocked", "blocked-receipt"); err == nil {
+		t.Fatal("submitted text during a Claude confirmation")
+	}
+	e.postStatusPayload(t, "Stop", map[string]string{})
+	if err := e.ctrl.Sessions().Send(id, "allowed"); err != nil {
+		t.Fatal(err)
+	}
+	want := hexOf("\x1b[200~allowed\x1b[201~\r")
+	e.emit.waitFor(t, "only allowed input reaches the PTY", func(event) bool {
+		return strings.Join(strings.Fields(e.emit.output(t, id)), "") == "ready"+want
+	})
+}
+
 func TestSessions_Send_PastesTextAndSubmits(t *testing.T) {
 	// The agent prints the first 21 bytes it reads as hex.
 	e := newEnv(t, "stty raw -echo; echo ready; head -c 21 | od -An -tx1 -v")
 	id := e.newSession(t)
 	e.emit.terminalText(t, id, "ready")
 
-	if err := e.ctrl.Sessions().Send(id, "a\x1b[31mb\nc"); err != nil {
+	if err := e.ctrl.Sessions().Send(id, "a\x1b[31m\x03b\n\u009bc"); err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
 
@@ -565,6 +583,42 @@ func TestSessions_Send_PastesTextAndSubmits(t *testing.T) {
 	e.emit.waitFor(t, "pasted bytes", func(event) bool {
 		return strings.Contains(strings.Join(strings.Fields(e.emit.output(t, id)), ""), want)
 	})
+}
+
+func TestSessions_ConcurrentSendsKeepPasteAndSubmitTogether(t *testing.T) {
+	e := newEnv(t, "stty raw -echo; echo ready; head -c 28 | od -An -tx1 -v")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, message := range []string{"a", "b"} {
+		go func() {
+			<-start
+			results <- e.ctrl.Sessions().Send(id, message)
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := "\x1b[200~a\x1b[201~\r", "\x1b[200~b\x1b[201~\r"
+	e.emit.waitFor(t, "two complete submissions", func(event) bool {
+		output := strings.Join(strings.Fields(e.emit.output(t, id)), "")
+		return strings.Contains(output, hexOf(a+b)) || strings.Contains(output, hexOf(b+a))
+	})
+}
+
+func TestSessions_InterruptWritesEscapeToClaude(t *testing.T) {
+	e := newEnv(t, "stty raw -echo; echo ready; head -c 1 | od -An -tx1")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+
+	if err := e.ctrl.Sessions().Interrupt(id); err != nil {
+		t.Fatalf("Interrupt() error = %v", err)
+	}
+	e.emit.terminalText(t, id, "1b")
 }
 
 func hexOf(s string) string {
@@ -654,7 +708,16 @@ func claudeConfigDir(t *testing.T) string {
 // like Claude Code does.
 func (e *env) postPromptHook(t *testing.T, transcriptPath string) {
 	t.Helper()
-	const hookEvent = "UserPromptSubmit"
+	e.postStatusHook(t, "UserPromptSubmit", transcriptPath)
+}
+
+func (e *env) postStatusHook(t *testing.T, hookEvent, transcriptPath string) {
+	t.Helper()
+	e.postStatusPayload(t, hookEvent, map[string]string{"transcript_path": transcriptPath})
+}
+
+func (e *env) postStatusPayload(t *testing.T, hookEvent string, payload map[string]string) {
+	t.Helper()
 	cfg := e.launcher.last(t)
 	raw, err := os.ReadFile(cfg.SettingsPath)
 	if err != nil {
@@ -671,10 +734,20 @@ func (e *env) postPromptHook(t *testing.T, transcriptPath string) {
 		t.Fatalf("hook settings %s: %v", raw, err)
 	}
 	groups := settings.Hooks[hookEvent]
+	if hookEvent == "PreBash" {
+		groups = slices.DeleteFunc(settings.Hooks["PreToolUse"], func(group struct {
+			Hooks []struct {
+				URL string `json:"url"`
+			} `json:"hooks"`
+		},
+		) bool {
+			return len(group.Hooks) != 1 || !strings.HasSuffix(group.Hooks[0].URL, "/PreBash")
+		})
+	}
 	if len(groups) != 1 || len(groups[0].Hooks) != 1 {
 		t.Fatalf("hook settings for %s = %+v, want one hook", hookEvent, groups)
 	}
-	body, err := json.Marshal(map[string]string{"transcript_path": transcriptPath})
+	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -692,6 +765,195 @@ func (e *env) postPromptHook(t *testing.T, transcriptPath string) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("hook %s status = %d, want 204", hookEvent, resp.StatusCode)
 	}
+}
+
+func TestSessions_SubagentRecordsAreScopedToTheParent(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	const parentID = "c0ffee00-0000-4000-8000-000000000012"
+	parent := filepath.Join(projects, parentID+".jsonl")
+	writeTranscript(t, parent, userLine("u1", "parent"))
+	dir := filepath.Join(projects, parentID, "subagents")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTranscript(t, filepath.Join(dir, "agent-a1.jsonl"), userLine("u2", "child"))
+	if err := os.Symlink(parent, filepath.Join(dir, "agent-link.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	e.postPromptHook(t, parent)
+	ids, err := e.ctrl.Sessions().Subagents(id)
+	if err != nil || !slices.Equal(ids, []string{"a1"}) {
+		t.Fatalf("subagents = %v, err = %v", ids, err)
+	}
+	messages, err := e.ctrl.Sessions().SubagentMessages(id, "a1")
+	if err != nil || len(messages) != 1 || messages[0].Text != "child" {
+		t.Fatalf("messages = %v, err = %v", messages, err)
+	}
+	if _, err := e.ctrl.Sessions().SubagentMessages(id, "link"); err == nil {
+		t.Fatal("opened a symlink instead of a subagent record")
+	}
+}
+
+func TestSessions_UsageIsAuthenticatedAndPublishedOnlyToItsSession(t *testing.T) {
+	e := newEnv(t, waitScript)
+	other := e.newSession(t)
+	id := e.newSession(t)
+	cfg := e.launcher.last(t)
+	raw, err := os.ReadFile(cfg.SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ URL string } `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := strings.TrimSuffix(settings.Hooks["UserPromptSubmit"][0].Hooks[0].URL, "UserPromptSubmit") + "metamongUsage"
+	post := func(authorize bool, payload string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint, strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if authorize {
+			req.Header.Set("Authorization", "Bearer "+cfg.Token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	const contextOnly = `{"context_window":{"context_window_size":200000,"used_percentage":12}}`
+	const ratesOnly = `{"rate_limits":{"five_hour":{"used_percentage":14},"seven_day":{"used_percentage":27,"resets_at":1}}}`
+	if got := post(false, contextOnly); got != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d", got)
+	}
+	if got := post(true, ratesOnly); got != http.StatusNoContent {
+		t.Fatalf("authenticated rate status = %d", got)
+	}
+	if got := post(true, contextOnly); got != http.StatusNoContent {
+		t.Fatalf("authenticated status = %d", got)
+	}
+	confirmed := e.emit.sessionChanged(t, id, "with usage", func(info desktop.SessionInfo) bool {
+		return info.Usage != nil && info.Usage.Context != nil && info.Usage.Context.Size == 200000
+	})
+	assertUsageWindows(t, confirmed.Usage.Rates)
+	for _, info := range e.ctrl.Sessions().List() {
+		if info.SessionID == other && info.Usage != nil {
+			t.Fatal("usage leaked to a different session")
+		}
+	}
+}
+
+func assertUsageWindows(t *testing.T, rates *session.RateUsage) {
+	t.Helper()
+	if rates == nil || rates.FiveHour == nil || rates.FiveHour.Used != 14 || rates.SevenDay != nil {
+		t.Fatal("context update did not preserve just the unexpired account usage")
+	}
+}
+
+func TestSessions_TrackedSendRequiresMatchingClaudePrompt(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	if err := e.ctrl.Sessions().SendTracked(id, "next order", "receipt-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ctrl.Sessions().SendTracked(id, "another message", "receipt-2"); err == nil {
+		t.Fatal("a second send replaced a request still waiting for Claude's receipt")
+	}
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{"prompt": "different prompt"})
+	if got := e.ctrl.Sessions().List()[0].ReceivedPromptID; got != "" {
+		t.Fatalf("unrelated prompt confirmed receipt %q", got)
+	}
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{"prompt": "next order", "prompt_id": "claude-prompt"})
+	e.emit.sessionChanged(t, id, "with matching prompt receipt", func(info desktop.SessionInfo) bool {
+		return info.ReceivedPromptID == "receipt-1"
+	})
+	e.postStatusPayload(t, "Stop", map[string]string{"prompt_id": "unrelated"})
+	if info := e.ctrl.Sessions().List()[0]; info.CompletedPromptID != "" || info.Status != session.StatusWorking {
+		t.Fatalf("unrelated stop changed status to %q and completed %q", info.Status, info.CompletedPromptID)
+	}
+	e.postStatusPayload(t, "Stop", map[string]string{"prompt_id": "claude-prompt"})
+	e.emit.sessionChanged(t, id, "with matching completed prompt", func(info desktop.SessionInfo) bool {
+		return info.CompletedPromptID == "receipt-1" && info.Status == session.StatusDone
+	})
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{"prompt": "new request", "prompt_id": "next-prompt"})
+	e.postStatusPayload(t, "StopFailure", map[string]string{"prompt_id": "claude-prompt"})
+	if info := e.ctrl.Sessions().List()[0]; info.Status != session.StatusWorking || info.CompletedPromptFailed {
+		t.Fatalf("late failure changed status to %q, failed=%v", info.Status, info.CompletedPromptFailed)
+	}
+}
+
+func TestSessions_TrackedSendReportsResponseFailure(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	if err := e.ctrl.Sessions().SendTracked(id, "next order", "receipt-1"); err != nil {
+		t.Fatal(err)
+	}
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{"prompt": "next order", "prompt_id": "claude-prompt"})
+	e.postStatusPayload(t, "StopFailure", map[string]string{"prompt_id": "claude-prompt"})
+	info := e.ctrl.Sessions().List()[0]
+	if info.CompletedPromptID != "receipt-1" || !info.CompletedPromptFailed {
+		t.Fatal("failed response did not report a matching terminal outcome")
+	}
+}
+
+func TestSessions_TrackedSendRecognizesClaudePasteWrapper(t *testing.T) {
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	if err := e.ctrl.Sessions().SendTracked(id, "line one\nline two", "paste-1"); err != nil {
+		t.Fatal(err)
+	}
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{
+		"prompt": "<pasted_content id=\"7\">\nline one\nline two\n</pasted_content id=\"7\">",
+	})
+	if got := e.ctrl.Sessions().List()[0].ReceivedPromptID; got != "paste-1" {
+		t.Fatalf("paste receipt = %q, want paste-1", got)
+	}
+}
+
+func TestSessions_ChangingPermissionModeKeepsSelectedModel(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	id, err := e.ctrl.Sessions().NewWithModel("sonnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const resume = "c0ffee00-0000-4000-8000-000000000022"
+	path := filepath.Join(projects, resume+".jsonl")
+	writeTranscript(t, path, userLine("u1", "hello"))
+	e.postPromptHook(t, path)
+	if err := e.ctrl.Sessions().ChangePermissionMode(id, "plan"); err == nil {
+		t.Fatal("changed permission mode during a turn")
+	}
+	e.postStatusHook(t, "Stop", path)
+	if err := e.ctrl.Sessions().ChangePermissionMode(id, "plan"); err != nil {
+		t.Fatal(err)
+	}
+	got := e.launcher.last(t)
+	if got.Model != "sonnet" || got.PermissionMode != "plan" || got.Resume != resume {
+		t.Fatalf("launch model = %q, mode = %q, resume = %q", got.Model, got.PermissionMode, got.Resume)
+	}
+}
+
+func TestSessions_ReportsClaudePermissionMode(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{"permission_mode": "plan"})
+	e.emit.sessionChanged(t, id, "with plan mode", func(info desktop.SessionInfo) bool {
+		return info.PermissionMode == "plan"
+	})
+	e.postStatusPayload(t, "UserPromptSubmit", map[string]string{"permission_mode": "default"})
+	e.emit.sessionChanged(t, id, "with default mode", func(info desktop.SessionInfo) bool {
+		return info.PermissionMode == "default"
+	})
 }
 
 func writeTranscript(t *testing.T, path string, lines ...map[string]any) {
@@ -720,13 +982,40 @@ func assistantLine(uuid, text string) map[string]any {
 	}}
 }
 
+func TestSessions_BashChangesJoinCompletedTool(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000007.jsonl")
+	call := map[string]string{"tool_name": "Bash", "tool_use_id": "bash-1", "transcript_path": path}
+	e.postStatusPayload(t, "PreBash", call)
+	if err := os.WriteFile(filepath.Join(e.dir, "created.txt"), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.postStatusPayload(t, "PostToolUse", call)
+	tool := map[string]any{"type": "tool_use", "name": "Bash", "id": "bash-1"}
+	result := map[string]any{"type": "tool_result", "tool_use_id": "bash-1"}
+	writeTranscript(t, path,
+		map[string]any{"type": "assistant", "uuid": "tool", "message": map[string]any{"content": []any{tool}}},
+		map[string]any{"type": "user", "uuid": "result", "message": map[string]any{"content": []any{result}}},
+	)
+	e.emit.waitFor(t, "completed Bash with changed path", func(ev event) bool {
+		batch, ok := ev.data.(desktop.ChatMessages)
+		return ok && batch.SessionID == id && slices.ContainsFunc(batch.Messages, func(m transcript.Message) bool {
+			return m.Completed && slices.Equal(m.ChangedPaths, []string{"created.txt"})
+		})
+	})
+}
+
 func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
 	projects := claudeConfigDir(t)
 	e := newEnv(t, "exec cat")
 	id := e.newSession(t)
 	first := "가나다라마바사아자차카타파하 is a long first question that goes on"
 	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000001.jsonl")
-	writeTranscript(t, path, userLine("u1", first), assistantLine("a1", "answer"), userLine("u2", "second"))
+	answer := assistantLine("a1", "answer")
+	answer["message"].(map[string]any)["model"] = "claude-opus-5-5"
+	writeTranscript(t, path, userLine("u1", first), answer, userLine("u2", "second"))
 
 	e.postPromptHook(t, path)
 
@@ -739,6 +1028,9 @@ func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
 	}
 	wantTitle := string([]rune(first)[:desktop.TitleRunes])
 	e.emit.sessionChanged(t, id, "with title", func(i desktop.SessionInfo) bool { return i.Title == wantTitle })
+	e.emit.sessionChanged(t, id, "with response model", func(i desktop.SessionInfo) bool {
+		return i.ModelVersion == "claude-opus-5-5"
+	})
 	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].Title != wantTitle {
 		t.Errorf("List() = %+v, want title %q", list, wantTitle)
 	}
@@ -790,12 +1082,223 @@ func TestSessions_Messages_KeepsTheCurrentConversation(t *testing.T) {
 	// A growing file sends an appending batch.
 	writeTranscript(t, first, userLine("u1", "hello"), assistantLine("a1", "hi"), userLine("u2", "more"))
 	waitMessages("u1:0", "a1:0", "u2:0")
+	e.postStatusPayload(t, "SessionEnd", map[string]string{"reason": "clear", "transcript_path": first})
+	waitMessages()
+	e.postStatusPayload(t, "Stop", map[string]string{"transcript_path": first})
+	if e.ctrl.Sessions().List()[0].CanFork {
+		t.Fatal("a late hook restored the cleared transcript")
+	}
 
 	// A new transcript replaces the conversation.
 	second := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000002.jsonl")
 	writeTranscript(t, second, userLine("u9", "other"))
-	e.postPromptHook(t, second)
+	e.postStatusPayload(t, "SessionStart", map[string]string{"source": "resume", "transcript_path": second, "permission_mode": "plan"})
+	if got := e.ctrl.Sessions().List()[0].PermissionMode; got != "" {
+		t.Fatalf("unmatched SessionStart changed the permission mode to %q", got)
+	}
+	e.postStatusPayload(t, "SessionStart", map[string]string{"source": "clear", "transcript_path": second})
 	waitMessages("u9:0")
+
+	// Claude may omit SessionStart after /clear. The next prompt's hook
+	// still switches the chat to the new transcript.
+	third := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000003.jsonl")
+	writeTranscript(t, third, userLine("u10", "first prompt after clear"))
+	e.postPromptHook(t, third)
+	waitMessages("u10:0")
+
+	// The clear hook can arrive before Claude creates the new log file.
+	fourth := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000004.jsonl")
+	e.postStatusPayload(t, "SessionStart", map[string]string{"source": "clear", "transcript_path": fourth})
+	waitMessages()
+	writeTranscript(t, fourth, userLine("u11", "first prompt in the new file"))
+	waitMessages("u11:0")
+}
+
+func TestSessions_ChangeModelBeforeFirstTurn(t *testing.T) {
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	if err := e.ctrl.Sessions().ChangeModel(id, "haiku", "high", false); err != nil {
+		t.Fatal(err)
+	}
+	launch := e.launcher.last(t)
+	if launch.Model != "haiku" || launch.Effort != "high" || launch.Resume != "" {
+		t.Fatalf("unexpected model or resume ID: %q %q", launch.Model, launch.Resume)
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].SessionID != id {
+		t.Fatal("model change did not keep the same tab")
+	}
+}
+
+func TestSessions_ComposerDiscoveryUsesClaudeRootsAndSafeFileNames(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	for file, content := range map[string]string{
+		filepath.Join(config, "skills", "order-check", "SKILL.md"):  "---\ndescription: Check an order\n---\n",
+		filepath.Join(config, "skills", "hidden-skill", "SKILL.md"): "---\nuser-invocable: false\n---\n",
+		filepath.Join(e.dir, ".claude", "commands", "lookup.md"):    "---\ndescription: Look up a file\n---\n",
+		filepath.Join(e.dir, "orders.txt"):                          "fixture",
+		filepath.Join(e.dir, ".env"):                                "fixture",
+		filepath.Join(e.dir, "orders.key"):                          "fixture",
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(config, "skills"), filepath.Join(e.dir, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := e.ctrl.Sessions().CommandCatalog(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []desktop.ComposerCommand{
+		{Name: "lookup", Kind: "command", Description: "Look up a file"},
+		{Name: "order-check", Kind: "skill", Description: "Check an order"},
+	}
+	if !slices.Equal(catalog, want) {
+		t.Fatalf("catalog = %v, want %v", catalog, want)
+	}
+	files, err := e.ctrl.Sessions().SearchFiles(id, "")
+	if err != nil || !slices.Equal(files, []string{"orders.txt"}) {
+		t.Fatalf("files = %v, err = %v", files, err)
+	}
+}
+
+func TestSessions_ChangeModelResumesCompletedTurnInSameTab(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	const resume = "c0ffee00-0000-4000-8000-000000000002"
+	path := filepath.Join(projects, resume+".jsonl")
+	writeTranscript(t, path, userLine("u1", "hello"))
+	e.postPromptHook(t, path)
+	if err := e.ctrl.Sessions().ChangeModel(id, "haiku", "medium", false); err == nil {
+		t.Fatal("changed the model while Claude was working")
+	}
+	e.postStatusHook(t, "Stop", path)
+	if err := e.ctrl.Sessions().ChangeModel(id, "opus", "medium", true); err != nil {
+		t.Fatal(err)
+	}
+	launch := e.launcher.last(t)
+	if launch.Model != "opus" || launch.Resume != resume {
+		t.Fatalf("unexpected model or resume ID: %q %q", launch.Model, launch.Resume)
+	}
+	raw, err := os.ReadFile(launch.SettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if string(settings["fastMode"]) != "true" {
+		t.Fatal("fast mode was not passed to Claude")
+	}
+	if list := e.ctrl.Sessions().List(); len(list) != 1 || list[0].SessionID != id {
+		t.Fatal("the conversation moved to another tab")
+	}
+	encoded, err := json.Marshal(e.ctrl.Sessions().List()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &info); err != nil {
+		t.Fatal(err)
+	}
+	if string(info["fast_mode_requested"]) != "true" {
+		t.Fatal("a newly mounted chat cannot see the fast mode request")
+	}
+}
+
+func TestSessions_ForkStartsAnotherTabWithTheOriginalConversation(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	source := e.newSession(t)
+	const resume = "c0ffee00-0000-4000-8000-000000000002"
+	path := filepath.Join(projects, resume+".jsonl")
+	writeTranscript(t, path, userLine("u1", "hello"))
+	e.postPromptHook(t, path)
+	if _, err := e.ctrl.Sessions().Fork(source); err == nil {
+		t.Fatal("forked a working conversation")
+	}
+	e.postStatusHook(t, "Stop", path)
+	fork, err := e.ctrl.Sessions().Fork(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launch := e.launcher.last(t); !launch.Fork || launch.Resume != resume {
+		t.Fatalf("launch = fork %t, resume %q", launch.Fork, launch.Resume)
+	}
+	if fork == source || len(e.ctrl.Sessions().List()) != 2 {
+		t.Fatal("fork did not preserve the original tab")
+	}
+}
+
+func forkThroughFixture(t *testing.T, e *env, projects string) (string, string) {
+	t.Helper()
+	source := e.newSession(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000002.jsonl")
+	answer, later := assistantLine("a1", "selected"), userLine("u2", "after boundary")
+	answer["parentUuid"], later["parentUuid"] = "u1", "a1"
+	writeTranscript(t, path, userLine("u1", "root"), answer, later)
+	e.postPromptHook(t, path)
+	e.postStatusHook(t, "Stop", path)
+	return source, path
+}
+
+func TestSessions_ForkThroughRejectsUnknownAnswerWithoutLeavingFiles(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	source, path := forkThroughFixture(t, e, projects)
+	if _, err := e.ctrl.Sessions().ForkThrough(source, "missing:0"); err == nil {
+		t.Fatal("opened a checkpoint for an unknown answer")
+	}
+	if tabs := e.ctrl.Sessions().List(); len(tabs) != 1 || tabs[0].SessionID != source {
+		t.Fatal("an invalid checkpoint altered the original tab")
+	}
+	if files, err := os.ReadDir(projects); err != nil || len(files) != 1 || files[0].Name() != filepath.Base(path) {
+		t.Fatalf("invalid checkpoint left files behind: %v, %v", files, err)
+	}
+}
+
+func TestSessions_ForkThroughResumesASeparateCheckpoint(t *testing.T) {
+	projects := claudeConfigDir(t)
+	stored := openSessions(t)
+	e := newSavedEnv(t, waitScript, stored)
+	source, path := forkThroughFixture(t, e, projects)
+	checkpoint, err := e.ctrl.Sessions().ForkThrough(source, "a1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := e.launcher.last(t)
+	data, err := os.ReadFile(filepath.Join(projects, launch.Resume+".jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checkpoint == source || launch.Fork || !strings.Contains(string(data), "selected") || strings.Contains(string(data), "after boundary") {
+		t.Fatal("Claude did not resume a separate selected checkpoint")
+	}
+	if original, err := os.ReadFile(path); err != nil || !strings.Contains(string(original), "after boundary") {
+		t.Fatal("the source conversation changed")
+	}
+	if err := e.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	restarted := newSavedEnv(t, waitScript, stored)
+	if err := restarted.ctrl.Restore(load(t, stored)); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.ctrl.Sessions().Reopen(checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if reopened := restarted.launcher.last(t); reopened.Resume != launch.Resume || reopened.Fork {
+		t.Fatal("reopen did not resume the saved checkpoint")
+	}
 }
 
 func TestSessions_Reopen_ResumesLastTranscript(t *testing.T) {

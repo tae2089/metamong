@@ -47,9 +47,69 @@ for (const [name, warnings] of [
     await page.getByRole("button", { name: "대화" }).click();
 
     const box = page.getByRole("textbox", { name: "메시지" });
-    await expect.poll(() => bottom(box)).toBeGreaterThan(height - slack - 20);
+    const send = page.getByRole("button", { name: "보내기", exact: true });
+    const model = page.getByRole("button", { name: "현재 세션 모델 변경" });
+    await expect(box).toBeVisible();
+    await expect.poll(() => bottom(send)).toBeGreaterThan(height - slack - 28);
+    const modelBounds = await model.boundingBox();
+    const sendBounds = await send.boundingBox();
+    expect(modelBounds).not.toBeNull();
+    expect(sendBounds).not.toBeNull();
+    if (!modelBounds || !sendBounds) throw new Error("Composer controls are missing");
+    expect(modelBounds.x + modelBounds.width).toBeLessThanOrEqual(sendBounds.x);
+    expect(Math.abs(modelBounds.y - sendBounds.y)).toBeLessThan(12);
+    await model.click();
+    const picker = page.getByRole("group", { name: "Claude 모델" });
+    await picker.getByRole("searchbox", { name: "모델 검색" }).fill("hai");
+    await expect(picker.getByRole("button", { name: /Haiku/u })).toBeEnabled();
+    await expect(picker.getByRole("button", { name: /Sonnet/u })).toHaveCount(0);
+    await picker.getByRole("button", { name: "높음", exact: true }).click();
+    await picker.getByRole("button", { name: /Haiku/u }).click();
+    await expect(model).toHaveText(/Claude Haiku\s+높음/u);
+    const changes = await page.evaluate(() => window.__metamong.calls.modelChanges);
+    expect(changes).toEqual([{ sessionId: "s1", model: "haiku", effort: "high", fastMode: false }]);
   });
 }
+
+test("shows the Claude response version and applies fast mode to Opus", async ({ page }) => {
+  await open(page, []);
+  await page.getByRole("button", { name: "대화" }).click();
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "세션",
+      status: "done",
+      warnings: [],
+      model_version: "claude-opus-5-5[1m]",
+      usage: { model: { id: "claude-opus-5-5[1m]" } },
+    }),
+  );
+  const model = page.getByRole("button", { name: "현재 세션 모델 변경" });
+  await expect(model).toHaveText("Claude Opus 5.5 · 1M 컨텍스트");
+  await model.click();
+  await page.getByRole("checkbox", { name: "빠른 모드" }).check();
+  await page.getByRole("button", { name: "설정 적용" }).click();
+  await model.click();
+  await expect(page.getByRole("checkbox", { name: "빠른 모드" })).toBeChecked();
+  await page.getByRole("button", { name: /Haiku/u }).click();
+  const changes = await page.evaluate(() => window.__metamong.calls.modelChanges);
+  expect(changes).toEqual([
+    { sessionId: "s1", model: "opus", effort: "", fastMode: true },
+    { sessionId: "s1", model: "haiku", effort: "", fastMode: false },
+  ]);
+});
+
+test("inserts a discovered skill and a file reference without submitting", async ({ page }) => {
+  await open(page, []);
+  await page.getByRole("button", { name: "대화" }).click();
+  const editor = page.getByRole("textbox", { name: "메시지" });
+  await editor.fill("/order");
+  await page.getByRole("option", { name: /order-check/u }).click();
+  await expect(editor).toHaveValue("/order-check ");
+  await page.getByRole("button", { name: "파일 선택" }).click();
+  await page.getByRole("option", { name: /orders.txt/u }).click();
+  await expect(editor).toHaveValue("/order-check @orders.txt ");
+});
 
 async function box(target: Locator) {
   const b = await target.boundingBox();
@@ -158,7 +218,7 @@ test("the session sidebar sits left of the canvas, below the window drag area", 
   await open(page, []);
   const sidebar = await box(page.getByRole("navigation", { name: "세션 목록" }));
   const canvas = await box(page.locator("metamong-canvas"));
-  const add = await box(page.getByRole("button", { name: "새 세션" }));
+  const add = await box(page.getByRole("button", { name: "새 세션" }).first());
 
   expect(canvas.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
   expect(add.y).toBeGreaterThanOrEqual(50);

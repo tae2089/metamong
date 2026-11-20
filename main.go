@@ -6,6 +6,8 @@ import (
 	"embed"
 	"log"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -26,6 +28,18 @@ var assets embed.FS
 const shutdownTimeout = 15 * time.Second
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--metamong-statusline" {
+		if err := session.ForwardStatusline(context.Background(), os.Args[2], os.Stdin); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if err := runApp(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runApp() error {
 	// Registering the payload types lets the binding generator emit a typed
 	// event API and makes Wails decode frontend events into these types.
 	application.RegisterEvent[canvas.SurfaceChanged](canvas.EventSurfaceChanged)
@@ -33,14 +47,20 @@ func main() {
 	application.RegisterEvent[desktop.AgentStatus](desktop.EventAgentStatus)
 	application.RegisterEvent[desktop.InputClosed](desktop.EventInputClosed)
 	application.RegisterEvent[desktop.ChatMessages](desktop.EventChatMessages)
+	application.RegisterEvent[string](desktop.EventPermissionsChanged)
 	application.RegisterEvent[desktop.SessionInfo](desktop.EventSessionChanged)
 	application.RegisterEvent[desktop.FormSubmit](desktop.EventFormSubmit)
 	application.RegisterEvent[desktop.FormCancel](desktop.EventFormCancel)
 	application.RegisterEvent[desktop.FormRejected](desktop.EventFormRejected)
 
-	dir, err := workdir.Default()
-	if err != nil {
-		log.Fatal(err)
+	liveDir, liveCanvasSend := liveCheckEnv()
+	dir := liveDir
+	if dir == "" {
+		var err error
+		dir, err = workdir.Default()
+		if err != nil {
+			return err
+		}
 	}
 	var ctrl *desktop.Controller
 
@@ -64,7 +84,11 @@ func main() {
 		},
 	})
 
-	saved, records := openSaved()
+	var saved desktop.Saver
+	var records []sessionstore.Record
+	if liveDir == "" {
+		saved, records = openSaved()
+	}
 	ctrl = desktop.NewController(desktop.Config{Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)
@@ -73,6 +97,21 @@ func main() {
 	// the WebView. The Renderer and form results stay in Go
 	// (docs/architecture.md §3).
 	app.RegisterService(application.NewService(canvas.NewService(ctrl)))
+	configDir, err := os.UserConfigDir()
+	apiPath := ""
+	switch {
+	case liveDir != "":
+		apiPath = filepath.Join(liveDir, "canvas-api.json")
+	case err == nil:
+		apiPath = filepath.Join(configDir, "metamong", "canvas-api.json")
+	default:
+		slog.Warn("canvas API user config directory unavailable")
+	}
+	api, err := canvas.LoadAPI(ctrl, apiPath)
+	if err != nil {
+		slog.Warn("canvas API disabled", "err", err)
+	}
+	app.RegisterService(application.NewService(api))
 	app.RegisterService(application.NewService(ctrl.Terminal()))
 	app.RegisterService(application.NewServiceWithOptions(ctrl.Sessions(), application.ServiceOptions{
 		MarshalError: desktop.MarshalError,
@@ -108,12 +147,17 @@ func main() {
 			TitleBar: application.MacTitleBarHiddenInset,
 		},
 		BackgroundColour: application.NewRGB(11, 12, 15),
-		URL:              "/",
+		URL:              windowURL(liveCanvasSend),
 	})
 
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
+	return app.Run()
+}
+
+func windowURL(liveCanvasSend bool) string {
+	if liveCanvasSend {
+		return "/?canvas-live-send=1"
 	}
+	return "/"
 }
 
 // openSaved opens the saved session directory and reads its sessions (spec

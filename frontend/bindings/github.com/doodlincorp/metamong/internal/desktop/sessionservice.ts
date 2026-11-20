@@ -14,11 +14,38 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as session$0 from "../session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as surface$0 from "../surface/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as transcript$0 from "../transcript/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * AnswerQuestion sends a response to one pending Claude question.
+ */
+export function AnswerQuestion(sessionID: string, requestID: string, answers: { [_ in string]?: string[] | null } | null): $CancellablePromise<void> {
+    return $Call.ByID(3691475154, sessionID, requestID, answers);
+}
+
+/**
+ * ChangeModel resumes the conversation in the same tab with a new model.
+ */
+export function ChangeModel(sessionID: string, model: string, effort: string, fastMode: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3043757733, sessionID, model, effort, fastMode);
+}
+
+/**
+ * ChangePermissionMode resumes an idle conversation under the chosen mode.
+ */
+export function ChangePermissionMode(sessionID: string, mode: string): $CancellablePromise<void> {
+    return $Call.ByID(2573871432, sessionID, mode);
+}
 
 /**
  * Close ends a session (spec §4.3) and removes its tab.
@@ -28,10 +55,66 @@ export function Close(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CommandCatalog returns composer candidates from the session's configured Claude folders.
+ */
+export function CommandCatalog(sessionID: string): $CancellablePromise<$models.ComposerCommand[] | null> {
+    return $Call.ByID(460195428, sessionID);
+}
+
+/**
+ * DeleteCanvasCard removes one card without closing the session.
+ */
+export function DeleteCanvasCard(sessionID: string, card: surface$0.Reference): $CancellablePromise<void> {
+    return $Call.ByID(4077265297, sessionID, card);
+}
+
+/**
+ * DeleteCanvasPage deletes the confirmed page and its cards without closing the session.
+ */
+export function DeleteCanvasPage(sessionID: string, page: string, cards: surface$0.Reference[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1961516732, sessionID, page, cards);
+}
+
+/**
+ * DeleteCanvasPanel removes a dedicated panel surface without closing the session.
+ */
+export function DeleteCanvasPanel(sessionID: string, panel: surface$0.Reference): $CancellablePromise<void> {
+    return $Call.ByID(191256431, sessionID, panel);
+}
+
+/**
+ * Fork starts a new tab with a copy of the Claude conversation.
+ */
+export function Fork(sessionID: string): $CancellablePromise<string> {
+    return $Call.ByID(3891482700, sessionID);
+}
+
+/**
+ * ForkThrough starts a new tab containing the conversation through an assistant reply.
+ */
+export function ForkThrough(sessionID: string, messageID: string): $CancellablePromise<string> {
+    return $Call.ByID(2411573549, sessionID, messageID);
+}
+
+/**
+ * Interrupt asks Claude to cancel its current interaction without ending the session.
+ */
+export function Interrupt(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(3068273331, sessionID);
+}
+
+/**
  * List returns the open sessions in the order they were created.
  */
 export function List(): $CancellablePromise<$models.SessionInfo[] | null> {
     return $Call.ByID(2098918728);
+}
+
+/**
+ * MCPServers reads health information for the current Claude workspace.
+ */
+export function MCPServers(sessionID: string): $CancellablePromise<session$0.MCPServerStatus[] | null> {
+    return $Call.ByID(2241757596, sessionID);
 }
 
 /**
@@ -50,6 +133,20 @@ export function New(): $CancellablePromise<string> {
 }
 
 /**
+ * NewWithModel starts a new Claude session with the selected model.
+ */
+export function NewWithModel(model: string): $CancellablePromise<string> {
+    return $Call.ByID(3232068119, model);
+}
+
+/**
+ * Permissions returns the outstanding tool permission requests for one session.
+ */
+export function Permissions(sessionID: string): $CancellablePromise<session$0.PermissionRequest[] | null> {
+    return $Call.ByID(2009793724, sessionID);
+}
+
+/**
  * Reopen starts a new agent for an exited session (spec §4.7).
  */
 export function Reopen(sessionID: string): $CancellablePromise<void> {
@@ -57,9 +154,58 @@ export function Reopen(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
+ * ResolvePermission responds to one outstanding tool permission request.
+ */
+export function ResolvePermission(sessionID: string, requestID: string, decision: string): $CancellablePromise<void> {
+    return $Call.ByID(568527443, sessionID, requestID, decision);
+}
+
+/**
+ * SearchFiles returns relative names suitable for a Claude file mention.
+ */
+export function SearchFiles(sessionID: string, query: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2802504635, sessionID, query);
+}
+
+/**
  * Send pastes text into the session's terminal and submits it (spec §4.6).
- * It strips ESC so the text cannot end the paste early.
+ * It strips terminal control characters from the pasted text.
  */
 export function Send(sessionID: string, text: string): $CancellablePromise<void> {
     return $Call.ByID(455523022, sessionID, text);
+}
+
+/**
+ * SendTracked submits a chat message and associates a client ID with a matching Claude hook.
+ */
+export function SendTracked(sessionID: string, text: string, receiptID: string): $CancellablePromise<void> {
+    return $Call.ByID(74111524, sessionID, text, receiptID);
+}
+
+/**
+ * SetChatPermissions selects the view that handles new permission prompts.
+ */
+export function SetChatPermissions(sessionID: string, chat: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3376993422, sessionID, chat);
+}
+
+/**
+ * SubagentMessages returns a bounded, read-only view of a subagent transcript.
+ */
+export function SubagentMessages(sessionID: string, id: string): $CancellablePromise<transcript$0.Message[] | null> {
+    return $Call.ByID(3503063007, sessionID, id);
+}
+
+/**
+ * Subagents lists saved subagent conversations belonging to the session.
+ */
+export function Subagents(sessionID: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2394207084, sessionID);
+}
+
+/**
+ * UndoCanvasDelete restores the most recent canvas deletion in the session.
+ */
+export function UndoCanvasDelete(sessionID: string): $CancellablePromise<surface$0.Surface[] | null> {
+    return $Call.ByID(4132712333, sessionID);
 }

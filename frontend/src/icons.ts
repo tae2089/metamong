@@ -13,3 +13,46 @@ export function reopenIcon(size: number) {
     <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
   </svg>`;
 }
+
+/** A box with an outgoing arrow for "open in a new tab". */
+export function newTabIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
+    <path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
+  </svg>`;
+}
+
+/** Two stacked sheets for "copy". */
+export function copyIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+    <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+  </svg>`;
+}
+
+/** A check mark for a finished action. */
+export function checkIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+  >
+    <path d="M3 8.5 6.5 12 13 4.5" />
+  </svg>`;
+}

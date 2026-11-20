@@ -21,6 +21,34 @@ func vegaLite(t *testing.T, title string) surface.Surface {
 	}
 }
 
+func TestStore_DeletePageRequiresCurrentRevisionsAndNoWaitingForm(t *testing.T) {
+	store := surface.NewStore()
+	chart := vegaLite(t, "Orders")
+	chart.Page = "Orders"
+	chart = mustUpsert(t, store, chart)
+	references := []surface.Reference{{ID: chart.ID, Revision: chart.Revision}}
+	chart = mustUpsert(t, store, chart)
+	if err := store.DeletePage("Orders", references); !errors.Is(err, surface.ErrCanvasChanged) {
+		t.Fatalf("stale delete error = %v", err)
+	}
+	waiting := form()
+	waiting.Page = "Orders"
+	waiting = mustUpsert(t, store, waiting)
+	references = []surface.Reference{{ID: chart.ID, Revision: chart.Revision}, {ID: waiting.ID, Revision: waiting.Revision}}
+	if err := store.DeletePage("Orders", references); !errors.Is(err, surface.ErrWaitingForm) {
+		t.Fatalf("waiting form delete error = %v", err)
+	}
+	if !store.CloseInput(waiting.ID, waiting.Revision, surface.InputCancelled) {
+		t.Fatal("could not close waiting form")
+	}
+	if err := store.DeletePage("Orders", references); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.List()) != 0 {
+		t.Fatal("removed page still has cards")
+	}
+}
+
 func TestStore_Upsert_NewIDIsCreated(t *testing.T) {
 	store := surface.NewStore()
 
@@ -33,11 +61,74 @@ func TestStore_Upsert_NewIDIsCreated(t *testing.T) {
 	}
 }
 
+func TestStore_UndoDeleteDoesNotOverwriteRedrawnCard(t *testing.T) {
+	store := surface.NewStore()
+	card := mustUpsert(t, store, vegaLite(t, "old order"))
+	if err := store.DeleteCard(surface.Reference{ID: card.ID, Revision: card.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	redrawn := mustUpsert(t, store, vegaLite(t, "new order"))
+	if _, err := store.UndoDelete(); !errors.Is(err, surface.ErrCanvasChanged) {
+		t.Fatalf("undo error = %v, want ErrCanvasChanged", err)
+	}
+	list := store.List()
+	if len(list) != 1 || list[0].Title != redrawn.Title || list[0].Revision != redrawn.Revision {
+		t.Fatal("undo changed the redrawn card")
+	}
+}
+
+func TestStore_Upsert_InheritsCardPlacementAndClearsItForPanel(t *testing.T) {
+	store := surface.NewStore()
+	card := vegaLite(t, "Orders")
+	card.Page = "Orders"
+	card.Layout = &surface.Layout{W: 6, H: 8}
+	first, _, err := store.Upsert(card)
+	if err != nil || first.Display != surface.DisplayCard {
+		t.Fatalf("create card = %+v, %v", first, err)
+	}
+	update := vegaLite(t, "Updated")
+	stored, _, err := store.Upsert(update)
+	if err != nil || stored.Page != card.Page || stored.Layout == nil || *stored.Layout != *card.Layout {
+		t.Fatalf("update card = %+v, %v", stored, err)
+	}
+	panel := update
+	panel.Display = surface.DisplayPanel
+	stored, _, err = store.Upsert(panel)
+	if err != nil || stored.Display != surface.DisplayPanel || stored.Page != "" || stored.Layout != nil {
+		t.Fatalf("turn card into panel = %+v, %v", stored, err)
+	}
+}
+
+func TestStore_RestoredPanelRejectsPlacementAndCanBecomeForm(t *testing.T) {
+	panel := vegaLite(t, "Details")
+	panel.Display = surface.DisplayPanel
+	panel.Revision = 1
+	restored, err := surface.RestoreStore([]surface.Surface{panel})
+	if err != nil {
+		t.Fatalf("RestoreStore() error = %v", err)
+	}
+	update := vegaLite(t, "Updated")
+	update.Page = "Reports"
+	if _, _, err := restored.Upsert(update); !errors.Is(err, surface.ErrInvalidSurface) {
+		t.Fatalf("add page to panel without changing display: %v", err)
+	}
+	if got := restored.List()[0]; got.Revision != panel.Revision || got.Display != surface.DisplayPanel {
+		t.Fatalf("rejected update changed panel: %+v", got)
+	}
+	update.Kind = surface.KindA2UI
+	update.Payload = json.RawMessage(`[]`)
+	update.Input = surface.InputWaiting
+	form, _, err := restored.Upsert(update)
+	if err != nil || form.Display != surface.DisplayCard || form.Page != "Reports" {
+		t.Fatalf("turn panel into form = %+v, %v", form, err)
+	}
+}
+
 func TestStore_Upsert_SameIDUpdatesInPlace(t *testing.T) {
 	store := surface.NewStore()
-	mustUpsert(t, store, surface.Surface{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)})
+	mustUpsert(t, store, surface.Surface{ID: "a", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)})
 	mustUpsert(t, store, vegaLite(t, "before"))
-	mustUpsert(t, store, surface.Surface{ID: "b", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)})
+	mustUpsert(t, store, surface.Surface{ID: "b", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)})
 
 	_, status, err := store.Upsert(vegaLite(t, "after"))
 	if err != nil {
@@ -61,7 +152,7 @@ func TestStore_Upsert_RejectsInvalidSurface(t *testing.T) {
 		name string
 		in   surface.Surface
 	}{
-		{"empty id", surface.Surface{Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)}},
+		{"empty id", surface.Surface{Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)}},
 		{"unknown kind", surface.Surface{ID: "x", Kind: "html", Payload: json.RawMessage(`{}`)}},
 		{"empty payload", surface.Surface{ID: "x", Kind: surface.KindA2UI}},
 		{"payload is not JSON", surface.Surface{ID: "x", Kind: surface.KindA2UI, Payload: json.RawMessage(`{`)}},
@@ -103,7 +194,7 @@ func TestStore_Upsert_RevisionIncreasesOnEveryWrite(t *testing.T) {
 	store := surface.NewStore()
 
 	first := mustUpsert(t, store, vegaLite(t, "v1"))
-	other := mustUpsert(t, store, surface.Surface{ID: "b", Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)})
+	other := mustUpsert(t, store, surface.Surface{ID: "b", Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)})
 	second := mustUpsert(t, store, vegaLite(t, "v2"))
 
 	if first.Revision >= other.Revision || other.Revision >= second.Revision {
@@ -158,7 +249,7 @@ func TestStore_ConcurrentUpsert(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 50 {
 		wg.Go(func() {
-			s := surface.Surface{ID: fmt.Sprintf("s%d", i%10), Kind: surface.KindA2UI, Payload: json.RawMessage(`{}`)}
+			s := surface.Surface{ID: fmt.Sprintf("s%d", i%10), Kind: surface.KindA2UI, Payload: json.RawMessage(`[]`)}
 			if _, _, err := store.Upsert(s); err != nil {
 				t.Errorf("Upsert() error = %v", err)
 			}

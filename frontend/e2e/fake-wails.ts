@@ -2,12 +2,15 @@
 // payload shapes, session:changed before New returns, closed removes the tab.
 // Tests drive it through window.__metamong and read what the UI called.
 import type {
+  APICall,
   ChatBatch,
   ChatMessage,
   InputClose,
   InputEnd,
+  PermissionRequest,
   SessionInfo,
   Surface,
+  SurfaceReference,
 } from "../src/wails";
 
 export type {
@@ -23,11 +26,18 @@ export type {
 } from "../src/wails";
 
 type Calls = {
+  modelChanges: { sessionId: string; model: string; effort: string; fastMode: boolean }[];
+  answers: { sessionId: string; requestId: string; answers: Record<string, string[]> }[];
+  decisions: { sessionId: string; requestId: string; decision: "allow" | "deny" }[];
+  api: APICall[];
+  copied: string[];
   writes: { sessionId: string; data: string }[];
   resizes: { sessionId: string; cols: number; rows: number }[];
   sent: { sessionId: string; text: string }[];
+  lastReceiptId?: string;
   closed: string[];
   reopened: string[];
+  forks: { sessionId: string; through?: string }[];
   errors: { title: string; message: string }[];
   submits: { sessionId: string; surfaceId: string; revision: number; values: unknown }[];
   cancels: { sessionId: string; surfaceId: string; revision: number }[];
@@ -37,11 +47,17 @@ type Calls = {
 let writeFailure = "";
 /** When set, every form submit and cancel is rejected. */
 let rejectAll = false;
+let allowCanvasDelete = true;
+let allowConversationClear = true;
+let failCanvasAPI = false;
 
 const sessionListeners = new Set<(s: SessionInfo) => void>();
 const surfaceListeners = new Set<(sessionId: string, s: Surface) => void>();
 const chatListeners = new Set<(sessionId: string, b: ChatBatch) => void>();
-const outputListeners = new Set<(sessionId: string, data: string) => void>();
+const permissionListeners = new Set<(sessionId: string) => void>();
+const permissions = new Map<string, PermissionRequest[]>();
+const outputListeners = new Set<(sessionId: string, data: string, end: number) => void>();
+const terminalStreams = new Map<string, string>();
 const closeListeners = new Set<(sessionId: string, c: InputClose) => void>();
 const rejectListeners = new Set<(sessionId: string, surfaceId: string, revision: number) => void>();
 const sessions: SessionInfo[] = [];
@@ -51,11 +67,17 @@ const conversations = new Map<string, ChatMessage[]>();
 let nextId = 1;
 
 const calls: Calls = {
+  modelChanges: [],
+  answers: [],
+  decisions: [],
+  api: [],
+  copied: [],
   writes: [],
   resizes: [],
   sent: [],
   closed: [],
   reopened: [],
+  forks: [],
   errors: [],
   submits: [],
   cancels: [],
@@ -110,6 +132,7 @@ declare global {
       surface(sessionId: string, s: Surface): void;
       /** Publishes chat:messages for a session. */
       chat(sessionId: string, b: ChatBatch): void;
+      permissions(sessionId: string, requests: PermissionRequest[]): void;
       /** Publishes terminal:output; text is base64-encoded here. */
       output(sessionId: string, text: string): void;
       /** Makes writeTerminal reject with message; empty restores success. */
@@ -118,6 +141,9 @@ declare global {
       inputClosed(sessionId: string, surfaceId: string, revision: number, status: InputEnd): void;
       /** While on, every form submit and cancel gets form:rejected. */
       rejectForms(on: boolean): void;
+      allowCanvasDelete(on: boolean): void;
+      allowConversationClear(on: boolean): void;
+      failCanvasAPI(on: boolean): void;
     };
   }
 }
@@ -125,6 +151,10 @@ declare global {
 window.__metamong = {
   calls,
   session: changed,
+  permissions: (sessionId, requests) => {
+    permissions.set(sessionId, requests);
+    permissionListeners.forEach((cb) => cb(sessionId));
+  },
   surface: (sessionId, s) => {
     const list = surfaces.get(sessionId) ?? [];
     const i = list.findIndex((x) => x.id === s.id);
@@ -146,7 +176,9 @@ window.__metamong = {
   output: (sessionId, text) => {
     const bytes = new TextEncoder().encode(text);
     const data = btoa(String.fromCharCode(...bytes));
-    outputListeners.forEach((cb) => cb(sessionId, data));
+    const stream = (terminalStreams.get(sessionId) ?? "") + atob(data);
+    terminalStreams.set(sessionId, stream);
+    outputListeners.forEach((cb) => cb(sessionId, data, stream.length));
   },
   failWrites: (message) => {
     writeFailure = message;
@@ -156,6 +188,15 @@ window.__metamong = {
   },
   rejectForms: (on) => {
     rejectAll = on;
+  },
+  allowCanvasDelete: (on) => {
+    allowCanvasDelete = on;
+  },
+  allowConversationClear: (on) => {
+    allowConversationClear = on;
+  },
+  failCanvasAPI: (on) => {
+    failCanvasAPI = on;
   },
 };
 
@@ -178,22 +219,186 @@ export async function reopenSession(sessionId: string): Promise<void> {
   calls.reopened.push(sessionId);
 }
 
+export async function changeModel(
+  sessionId: string,
+  model: string,
+  effort: string,
+  fastMode: boolean,
+): Promise<void> {
+  calls.modelChanges.push({ sessionId, model, effort, fastMode });
+  const session = sessions.find((item) => item.session_id === sessionId);
+  if (session)
+    changed({
+      ...session,
+      requested_model: model,
+      requested_effort: effort,
+      fast_mode_requested: fastMode,
+    });
+}
+
 export async function closeSession(sessionId: string): Promise<void> {
   calls.closed.push(sessionId);
   const s = sessions.find((x) => x.session_id === sessionId);
   if (s) changed({ ...s, status: "closed" });
 }
 
-export async function sendMessage(sessionId: string, text: string): Promise<void> {
+export async function sendMessage(
+  sessionId: string,
+  text: string,
+  receiptId?: string,
+): Promise<void> {
   calls.sent.push({ sessionId, text });
+  calls.lastReceiptId = receiptId;
+}
+
+export async function interruptSession(sessionId: string): Promise<void> {
+  calls.writes.push({ sessionId, data: "\x1b" });
 }
 
 export async function listMessages(sessionId: string): Promise<ChatMessage[]> {
   return [...(conversations.get(sessionId) ?? [])];
 }
 
+export async function listSubagents() {
+  return [];
+}
+
+export async function listSubagentMessages(): Promise<ChatMessage[]> {
+  return [];
+}
+
+export async function listPermissions(sessionId: string): Promise<PermissionRequest[]> {
+  return [...(permissions.get(sessionId) ?? [])];
+}
+
+export async function listCommandCatalog() {
+  return [{ name: "order-check", kind: "skill", description: "Check an order" }];
+}
+
+export async function changePermissionMode() {
+  return undefined;
+}
+
+export async function forkSession(sessionId: string, through?: string) {
+  calls.forks.push({ sessionId, through });
+  return newSession();
+}
+
+export async function searchSessionFiles() {
+  return ["orders.txt"];
+}
+
+export async function listMCPServers() {
+  return [{ name: "example", state: "connected" }];
+}
+
+export async function answerQuestion(
+  sessionId: string,
+  requestId: string,
+  answers: Record<string, string[]>,
+) {
+  calls.answers.push({ sessionId, requestId, answers });
+  window.__metamong.permissions(
+    sessionId,
+    (permissions.get(sessionId) ?? []).filter(({ id }) => id !== requestId),
+  );
+}
+
+export async function resolvePermission(
+  sessionId: string,
+  requestId: string,
+  decision: "allow" | "deny",
+) {
+  const requests = permissions.get(sessionId) ?? [];
+  if (!requests.some(({ id }) => id === requestId)) throw new Error("Permission expired");
+  calls.decisions.push({ sessionId, requestId, decision });
+  window.__metamong.permissions(
+    sessionId,
+    requests.filter(({ id }) => id !== requestId),
+  );
+}
+
+export async function setChatPermissions(sessionId: string, chat: boolean) {
+  if (!chat) window.__metamong.permissions(sessionId, []);
+}
+
+export function onPermissionsChanged(cb: (sessionId: string) => void): () => void {
+  permissionListeners.add(cb);
+  return () => permissionListeners.delete(cb);
+}
+
 export async function listSurfaces(sessionId: string): Promise<Surface[]> {
   return [...(surfaces.get(sessionId) ?? [])];
+}
+
+export function deleteCanvasPage(
+  sessionId: string,
+  page: string,
+  cards: SurfaceReference[],
+): Promise<void> {
+  const ids = new Set(cards.map((card) => card.id));
+  const list = surfaces.get(sessionId) ?? [];
+  deleteSurfaces(sessionId, list, (s) => (s.page ?? "") === page && ids.has(s.id));
+  return Promise.resolve();
+}
+
+export function deleteCanvasCard(sessionId: string, card: SurfaceReference): Promise<void> {
+  const list = surfaces.get(sessionId) ?? [];
+  deleteSurfaces(sessionId, list, (s) => s.id === card.id && s.display !== "panel");
+  return Promise.resolve();
+}
+
+export function deleteCanvasPanel(sessionId: string, panel: SurfaceReference): Promise<void> {
+  const list = surfaces.get(sessionId) ?? [];
+  deleteSurfaces(sessionId, list, (s) => s.id === panel.id && s.display === "panel");
+  return Promise.resolve();
+}
+
+const deletedSurfaces = new Map<string, Surface[]>();
+
+function deleteSurfaces(sessionId: string, list: Surface[], matches: (s: Surface) => boolean) {
+  deletedSurfaces.set(sessionId, list.filter(matches));
+  surfaces.set(
+    sessionId,
+    list.filter((s) => !matches(s)),
+  );
+}
+
+export function undoCanvasDelete(sessionId: string): Promise<Surface[]> {
+  const deleted = deletedSurfaces.get(sessionId) ?? [];
+  const current = surfaces.get(sessionId) ?? [];
+  let revision = Math.max(0, ...[...deleted, ...current].map((s) => s.revision));
+  const restored = deleted.map((s) => ({ ...s, revision: ++revision }));
+  deletedSurfaces.delete(sessionId);
+  surfaces.set(sessionId, [...current, ...restored]);
+  return Promise.resolve(restored);
+}
+
+export function confirmCanvasDelete(): Promise<boolean> {
+  return Promise.resolve(allowCanvasDelete);
+}
+
+export async function confirmConversationClear(): Promise<boolean> {
+  return allowConversationClear;
+}
+
+export function runCanvasAPI(call: APICall): Promise<unknown> {
+  calls.api.push(call);
+  if (failCanvasAPI) return Promise.reject(new Error("배송 상태를 조회하지 못했습니다."));
+  return Promise.resolve({ status: "shipped" });
+}
+
+export function registerCanvasAPI(): Promise<void> {
+  return Promise.resolve();
+}
+
+export function checkCanvasAPI(): Promise<void> {
+  return Promise.resolve();
+}
+
+export function copyCanvasRequest(text: string): Promise<void> {
+  calls.copied.push(text);
+  return Promise.resolve();
 }
 
 export function onSurfaceChanged(cb: (sessionId: string, s: Surface) => void): () => void {
@@ -237,9 +442,16 @@ export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): (
   return () => chatListeners.delete(cb);
 }
 
-export function onTerminalOutput(cb: (sessionId: string, data: string) => void): () => void {
+export function onTerminalOutput(
+  cb: (sessionId: string, data: string, end: number) => void,
+): () => void {
   outputListeners.add(cb);
   return () => outputListeners.delete(cb);
+}
+
+export async function terminalOutput(sessionId: string): Promise<{ data: string; end: number }> {
+  const stream = terminalStreams.get(sessionId) ?? "";
+  return { data: btoa(stream), end: stream.length };
 }
 
 export async function writeTerminal(sessionId: string, data: string): Promise<void> {

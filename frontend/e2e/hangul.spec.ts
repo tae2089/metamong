@@ -71,7 +71,7 @@ test("the terminal sends whole Hangul syllables typed with the Korean 2-Set inpu
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.locator("metamong-terminal .xterm").click();
 
   await replay(page.locator("metamong-terminal .xterm-helper-textarea"), annyeonghaseyo);
@@ -84,7 +84,7 @@ test("the terminal sends whole Hangul syllables typed with the Korean 2-Set inpu
 
 test("the terminal shows the Hangul syllable being typed at the cursor", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.evaluate(() => window.__metamong.output("s1", "line one\r\n$ "));
   await page.locator("metamong-terminal .xterm").click();
   const field = page.locator("metamong-terminal .xterm-helper-textarea");
@@ -107,7 +107,7 @@ test("the Hangul syllable being typed follows the cursor when output moves it", 
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.locator("metamong-terminal .xterm").click();
   const preedit = page.locator("metamong-terminal .preedit");
 

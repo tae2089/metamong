@@ -43,6 +43,9 @@ type Record struct {
 	// it must check it again (spec §4.6).
 	Transcript string            `json:"transcript,omitempty"`
 	Surfaces   []surface.Surface `json:"surfaces"`
+	Model      string            `json:"model,omitempty"`
+	Effort     string            `json:"effort,omitempty"`
+	FastMode   *bool             `json:"fast_mode,omitempty"`
 }
 
 // DefaultPath returns <user config dir>/metamong/sessions.

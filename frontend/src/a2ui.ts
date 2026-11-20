@@ -27,6 +27,22 @@ export type Built =
   | { surface: SurfaceModel<LitComponentApi>; model: SurfaceGroupModel<LitComponentApi> }
   | { error: string };
 
+/** The native button's A2UI host carries the resolved node and its source component. */
+export function buttonEventName(element: Element): string | undefined {
+  if (!(element instanceof HTMLButtonElement)) return;
+  const host = element.closest("a2ui-basic-button");
+  if (!host || !("node" in host)) return;
+  const node = host.node;
+  if (!isObject(node) || !isObject(node.context)) return;
+  const component = node.context.componentModel;
+  if (!isObject(component) || component.type !== "Button" || !isObject(component.properties)) {
+    return;
+  }
+  const action = component.properties.action;
+  if (!isObject(action) || !isObject(action.event)) return;
+  return typeof action.event.name === "string" ? action.event.name : undefined;
+}
+
 /**
  * Runs the whole message list through a fresh processor. The processor keeps
  * messages that came before a failing one, so any error discards everything.

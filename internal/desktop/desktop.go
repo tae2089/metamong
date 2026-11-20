@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/doodlincorp/metamong/internal/canvas"
@@ -43,6 +44,8 @@ const (
 	EventInputClosed = "input:closed"
 	// EventChatMessages carries ChatMessages to the frontend.
 	EventChatMessages = "chat:messages"
+	// EventPermissionsChanged carries the session ID whose pending list changed.
+	EventPermissionsChanged = "permission:changed"
 	// EventSessionChanged carries SessionInfo to the frontend.
 	EventSessionChanged = "session:changed"
 	// EventFormSubmit carries FormSubmit from the frontend.
@@ -126,7 +129,10 @@ type TerminalOutput struct {
 	SessionID string `json:"session_id"`
 	// Data is the PTY output in standard base64.
 	Data string `json:"data"`
+	End  uint64 `json:"end"`
 }
+
+const terminalReplayLimit = 1 << 20
 
 // AgentStatus is the agent:status payload.
 type AgentStatus struct {
@@ -153,9 +159,20 @@ type ChatMessages struct {
 // SessionInfo is the session:changed payload and one SessionService.List
 // entry.
 type SessionInfo struct {
-	SessionID string         `json:"session_id"`
-	Title     string         `json:"title"`
-	Status    session.Status `json:"status"`
+	SessionID             string         `json:"session_id"`
+	Title                 string         `json:"title"`
+	Status                session.Status `json:"status"`
+	ChatPermissions       bool           `json:"chat_permissions,omitempty"`
+	ModelVersion          string         `json:"model_version,omitempty"`
+	FastModeRequested     bool           `json:"fast_mode_requested,omitempty"`
+	RequestedModel        string         `json:"requested_model,omitempty"`
+	RequestedEffort       string         `json:"requested_effort,omitempty"`
+	CanFork               bool           `json:"can_fork,omitempty"`
+	PermissionMode        string         `json:"permission_mode,omitempty"`
+	ReceivedPromptID      string         `json:"received_prompt_id,omitempty"`
+	CompletedPromptID     string         `json:"completed_prompt_id,omitempty"`
+	CompletedPromptFailed bool           `json:"completed_prompt_failed,omitempty"`
+	Usage                 *session.Usage `json:"usage,omitempty"`
 	// Warnings are the settings files found in the working directory when
 	// the session last started (spec §4.2). They are never nil.
 	Warnings []string `json:"warnings"`
@@ -247,28 +264,43 @@ type tab struct {
 	// closing its session.
 	done <-chan struct{}
 
+	// inputMu keeps terminal input ordered across paste and submit writes.
+	inputMu sync.Mutex
+
 	// resizeMu orders terminal size changes so the last stored size is the
 	// last one applied. Lock it before Controller.mu.
 	resizeMu sync.Mutex
 
-	created        time.Time
-	title          string
-	titled         bool
-	status         session.Status
-	warnings       []string
-	lastTranscript string
+	created               time.Time
+	title                 string
+	titled                bool
+	status                session.Status
+	permissionMode        string
+	launchOptions         launchOptions
+	promptReceipt         *promptReceipt
+	receivedPromptID      string
+	completedPromptID     string
+	completedPromptFailed bool
+	claudePromptID        string
+	usage                 *session.Usage
+	warnings              []string
+	lastTranscript        string
 	// saveQueued is true while a background save of t waits to read its
 	// state, so a burst of changes writes the file once.
 	saveQueued bool
 	// messages is the conversation view built from the batches sent so far
 	// (spec §4.6), so a view that mounts late can load it.
-	messages []transcript.Message
+	messages       []transcript.Message
+	bashChanges    bashChangeHistory
+	terminalOutput []byte
+	terminalEnd    uint64
 	// gen counts agent starts. Sinks of an older start are ignored.
 	gen    int
 	sess   *session.Session
 	inputs *mcpserver.Inputs
 	// starting means an agent start runs. Reopen waits until it ends.
-	starting bool
+	starting      bool
+	changingModel bool
 	// abandoned means the tab closed while starting and counts in
 	// Controller.abandoned.
 	abandoned bool
@@ -305,6 +337,20 @@ func (c *Controller) Store(sessionID string) (*surface.Store, error) {
 		return nil, err
 	}
 	return t.store, nil
+}
+
+// RunningStore returns the store of a running session and its exit signal.
+func (c *Controller) RunningStore(sessionID string) (*surface.Store, <-chan struct{}, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.tabs[sessionID]
+	switch {
+	case !ok:
+		return nil, nil, c.missing(sessionID)
+	case !t.live || t.sess == nil:
+		return nil, nil, ErrNotRunning
+	}
+	return t.store, t.sess.Exited(), nil
 }
 
 // Submit ends the pending request_input call for the form as submitted.
@@ -447,7 +493,7 @@ func waitGroup(ctx context.Context, wg *sync.WaitGroup) error {
 
 // newSession prepares the working directory, adds a tab, and starts its
 // agent.
-func (c *Controller) newSession() (string, error) {
+func (c *Controller) newSession(model, forkFrom, checkpoint string) (string, error) {
 	warnings, err := workdir.Prepare(c.dir)
 	if err != nil {
 		return "", fmt.Errorf("prepare agent working directory: %w", err)
@@ -466,11 +512,32 @@ func (c *Controller) newSession() (string, error) {
 		c.mu.Unlock()
 		return "", fmt.Errorf("%w: %d running", ErrTooManySessions, MaxSessions)
 	}
+	resume := resumeID(checkpoint)
+	if forkFrom != "" {
+		original := c.tabs[forkFrom]
+		if original == nil {
+			c.mu.Unlock()
+			return "", ErrUnknownSession
+		}
+		resume = resumeID(original.lastTranscript)
+		if resume == "" || original.starting || (original.status != StatusIdle &&
+			original.status != session.StatusDone && original.status != session.StatusExited) {
+			c.mu.Unlock()
+			return "", errors.New("분기할 수 있는 대화 기록이 없습니다. 응답이 끝난 뒤 다시 시도해 주세요")
+		}
+	}
 	t := c.addTab(id, surface.NewStore(), warnings)
 	t.created = time.Now()
+	t.lastTranscript = checkpoint
 	start := c.beginStart(t)
+	start.model = model
+	t.launchOptions = start.launchOptions
+	start.resume, start.fork = resume, forkFrom != ""
 	c.mu.Unlock()
 
+	if checkpoint != "" {
+		t.follower.SetPath(checkpoint)
+	}
 	c.save(t)
 	c.publish(t)
 	if err := c.start(t, start); err != nil {
@@ -504,19 +571,46 @@ func (c *Controller) addTab(id string, store *surface.Store, warnings []string) 
 
 // startPlan is what one agent start needs, taken under c.mu.
 type startPlan struct {
+	launchOptions
 	gen        int
 	resume     string
+	transcript string
+	fork       bool
 	cols, rows uint16
+}
+
+type launchOptions struct {
+	model, effort, permissionMode string
+	fastMode                      *bool
+}
+
+func savedLaunchOptions(r sessionstore.Record) launchOptions {
+	if !validModel(r.Model) || !validEffort(r.Effort) {
+		return launchOptions{}
+	}
+	options := launchOptions{model: r.Model, effort: r.Effort}
+	if r.FastMode != nil && (r.Model == "opus" || !*r.FastMode) {
+		requested := *r.FastMode
+		options.fastMode = &requested
+	}
+	return options
 }
 
 // beginStart marks t as starting and adds the start to c.wg. Call it with
 // c.mu held and c.closed false. The caller must run c.start next.
 func (c *Controller) beginStart(t *tab) startPlan {
 	t.gen++
+	t.terminalOutput = nil
 	t.status = StatusIdle
+	t.permissionMode = ""
+	t.promptReceipt = nil
+	t.receivedPromptID = ""
+	t.completedPromptID, t.claudePromptID = "", ""
+	t.completedPromptFailed = false
+	t.usage = nil
 	t.starting = true
 	c.wg.Add(1)
-	return startPlan{gen: t.gen, resume: resumeID(t.lastTranscript), cols: t.cols, rows: t.rows}
+	return startPlan{gen: t.gen, resume: resumeID(t.lastTranscript), transcript: t.lastTranscript, cols: t.cols, rows: t.rows}
 }
 
 // liveCount returns how many tabs are starting or running. Call it with
@@ -547,16 +641,23 @@ func (c *Controller) start(t *tab, p startPlan) error {
 	s := sinks{c: c, t: t, gen: p.gen}
 	inputs := mcpserver.NewInputs(s)
 	sess, err := session.Start(session.Config{
-		Launcher:   c.launcher,
-		Renderer:   s,
-		Inputs:     inputs,
-		Output:     s,
-		Status:     s,
-		Transcript: s,
-		Dir:        c.dir,
-		Resume:     p.resume,
-		Cols:       p.cols,
-		Rows:       p.rows,
+		Launcher:           c.launcher,
+		Renderer:           s,
+		Inputs:             inputs,
+		Output:             s,
+		Status:             s,
+		Transcript:         s,
+		InitialTranscript:  p.transcript,
+		PermissionsChanged: s.permissionsChanged,
+		Dir:                c.dir,
+		Resume:             p.resume,
+		Fork:               p.fork,
+		Model:              p.model,
+		Effort:             p.effort,
+		FastMode:           p.fastMode,
+		PermissionMode:     p.permissionMode,
+		Cols:               p.cols,
+		Rows:               p.rows,
 	})
 	if err != nil {
 		return fmt.Errorf("start agent session: %w", err)
@@ -633,7 +734,7 @@ func (c *Controller) remove(t *tab) {
 }
 
 // reopen starts a new agent for an exited tab (spec §4.7).
-func (c *Controller) reopen(sessionID string) error {
+func (c *Controller) reopen(sessionID string, options *launchOptions) error {
 	if _, err := c.lookup(sessionID); err != nil {
 		return err
 	}
@@ -662,6 +763,10 @@ func (c *Controller) reopen(sessionID string) error {
 	t.warnings = warnings
 	t.sess, t.inputs = nil, nil
 	start := c.beginStart(t)
+	if options != nil {
+		t.launchOptions = *options
+	}
+	start.launchOptions = t.launchOptions
 	c.mu.Unlock()
 
 	c.publish(t)
@@ -674,6 +779,9 @@ func (c *Controller) reopen(sessionID string) error {
 		c.mu.Unlock()
 		c.publish(t)
 		return err
+	}
+	if options != nil {
+		c.saveLater(t)
 	}
 	return nil
 }
@@ -723,7 +831,7 @@ func (c *Controller) running(sessionID string) (*session.Session, error) {
 	switch {
 	case !ok:
 		return nil, c.missing(sessionID)
-	case !t.live || t.sess == nil:
+	case !t.live || t.sess == nil || t.changingModel:
 		return nil, fmt.Errorf("%w: %q", ErrNotRunning, sessionID)
 	}
 	return t.sess, nil
@@ -737,6 +845,20 @@ func write(sess *session.Session, p string) error {
 		return err
 	}
 	return nil
+}
+
+func (c *Controller) withTerminalInput(id string, send func(*session.Session) error) error {
+	t, err := c.lookup(id)
+	if err != nil {
+		return err
+	}
+	t.inputMu.Lock()
+	defer t.inputMu.Unlock()
+	sess, err := c.running(id)
+	if err != nil {
+		return err
+	}
+	return send(sess)
 }
 
 // list returns the open sessions in the order they were created.
@@ -761,7 +883,27 @@ func (t *tab) info() SessionInfo {
 	if t.closed {
 		st = StatusClosed
 	}
-	return SessionInfo{SessionID: t.id, Title: t.title, Status: st, Warnings: slices.Clone(t.warnings)}
+	return SessionInfo{
+		SessionID: t.id, Title: t.title, Status: st, Warnings: slices.Clone(t.warnings),
+		ChatPermissions:       t.live && t.sess != nil && t.sess.ChatHandlesPermissions(),
+		ModelVersion:          t.observedModel(),
+		FastModeRequested:     t.launchOptions.fastMode != nil && *t.launchOptions.fastMode,
+		RequestedModel:        t.launchOptions.model,
+		RequestedEffort:       t.launchOptions.effort,
+		CanFork:               !t.starting && resumeID(t.lastTranscript) != "",
+		PermissionMode:        t.permissionMode,
+		ReceivedPromptID:      t.receivedPromptID,
+		CompletedPromptID:     t.completedPromptID,
+		CompletedPromptFailed: t.completedPromptFailed,
+		Usage:                 t.usage,
+	}
+}
+
+func (t *tab) observedModel() string {
+	if t.usage != nil && t.usage.Model != nil {
+		return t.usage.Model.ID
+	}
+	return transcript.LastModel(t.messages)
 }
 
 // publish sends the current state of t as session:changed. After the closed
@@ -793,7 +935,14 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 		c.mu.Unlock()
 		return
 	}
+	modelBefore := transcript.LastModel(t.messages)
+	for i := range msgs {
+		if msgs[i].Completed {
+			msgs[i].ChangedPaths = t.bashChanges.paths[msgs[i].ToolUseID]
+		}
+	}
 	t.messages = applyBatch(t.messages, b.Replace, msgs)
+	modelChanged := modelBefore != transcript.LastModel(t.messages)
 	before := t.title
 	if b.Replace {
 		t.title, t.titled = DefaultTitle, false
@@ -808,6 +957,8 @@ func (c *Controller) chat(t *tab, b transcript.Batch) {
 	c.emit.Emit(EventChatMessages, ChatMessages{SessionID: t.id, Replace: b.Replace, Messages: msgs})
 	if changed {
 		c.saveLater(t)
+	}
+	if changed || modelChanged {
 		c.publish(t)
 	}
 }
@@ -827,7 +978,10 @@ func (c *Controller) save(t *tab) {
 		return
 	}
 	t.saveQueued = false
-	r := sessionstore.Record{SessionID: t.id, Title: t.title, Created: t.created, Transcript: t.lastTranscript}
+	r := sessionstore.Record{
+		SessionID: t.id, Title: t.title, Created: t.created, Transcript: t.lastTranscript,
+		Model: t.launchOptions.model, Effort: t.launchOptions.effort, FastMode: t.launchOptions.fastMode,
+	}
 	c.mu.Unlock()
 	r.Surfaces = t.store.List()
 	if err := c.saver.Save(r); err != nil {
@@ -912,6 +1066,7 @@ func (c *Controller) restore(r sessionstore.Record) error {
 	t.live = false
 	t.status = session.StatusExited
 	t.created = r.Created
+	t.launchOptions = savedLaunchOptions(r)
 	switch {
 	case !utf8.ValidString(r.Title):
 		slog.Warn("saved session title is not valid UTF-8; using the default title", "session", r.SessionID)
@@ -1011,9 +1166,27 @@ type sinks struct {
 }
 
 func (s sinks) TerminalOutput(_ string, data []byte) {
+	s.c.mu.Lock()
+	if s.t.closed || s.t.gen != s.gen {
+		s.c.mu.Unlock()
+		return
+	}
+	s.t.terminalEnd += uint64(len(data))
+	end := s.t.terminalEnd
+	if len(data) >= terminalReplayLimit {
+		s.t.terminalOutput = append(s.t.terminalOutput[:0], data[len(data)-terminalReplayLimit:]...)
+	} else {
+		excess := len(s.t.terminalOutput) + len(data) - terminalReplayLimit
+		if excess > 0 {
+			s.t.terminalOutput = slices.Delete(s.t.terminalOutput, 0, excess)
+		}
+		s.t.terminalOutput = append(s.t.terminalOutput, data...)
+	}
+	s.c.mu.Unlock()
 	s.c.emit.Emit(EventTerminalOutput, TerminalOutput{
 		SessionID: s.t.id,
 		Data:      base64.StdEncoding.EncodeToString(data),
+		End:       end,
 	})
 }
 
@@ -1035,6 +1208,65 @@ func (s sinks) AgentStatus(_ string, st session.Status) {
 	c.publish(t)
 }
 
+func (s sinks) AgentUsage(_ string, usage *session.Usage) {
+	c, t := s.c, s.t
+	c.mu.Lock()
+	if t.closed || !t.live || t.gen != s.gen {
+		c.mu.Unlock()
+		return
+	}
+	t.usage = mergeUsage(t.usage, usage, time.Now().Unix())
+	c.mu.Unlock()
+	c.publish(t)
+}
+
+func mergeUsage(previous, current *session.Usage, now int64) *session.Usage {
+	merged := *current
+	if previous == nil {
+		return &merged
+	}
+	if merged.Context == nil {
+		merged.Context = previous.Context
+	}
+	if merged.Model == nil {
+		merged.Model = previous.Model
+	}
+	var rates session.RateUsage
+	if merged.Rates != nil {
+		rates = *merged.Rates
+	}
+	if previous.Rates != nil {
+		rates.FiveHour = keepUsageWindow(rates.FiveHour, previous.Rates.FiveHour, now)
+		rates.SevenDay = keepUsageWindow(rates.SevenDay, previous.Rates.SevenDay, now)
+	}
+	if rates.FiveHour != nil || rates.SevenDay != nil {
+		merged.Rates = &rates
+	}
+	return &merged
+}
+
+func keepUsageWindow(current, previous *session.UsageWindow, now int64) *session.UsageWindow {
+	if current != nil {
+		return current
+	}
+	if previous != nil && (previous.Reset == 0 || previous.Reset > now) {
+		return previous
+	}
+	return nil
+}
+
+func (s sinks) AgentPermissionMode(_, mode string) {
+	c, t := s.c, s.t
+	c.mu.Lock()
+	if t.closed || !t.live || t.gen != s.gen || mode == t.permissionMode {
+		c.mu.Unlock()
+		return
+	}
+	t.permissionMode = mode
+	c.mu.Unlock()
+	c.publish(t)
+}
+
 func (s sinks) TranscriptPath(_, path string) {
 	c, t := s.c, s.t
 	c.mu.Lock()
@@ -1042,10 +1274,27 @@ func (s sinks) TranscriptPath(_, path string) {
 		c.mu.Unlock()
 		return
 	}
+	wasForkable := resumeID(t.lastTranscript) != ""
+	if t.lastTranscript != "" && t.lastTranscript != path {
+		t.bashChanges = bashChangeHistory{}
+	}
 	t.lastTranscript = path
+	forkable := resumeID(path) != ""
 	c.mu.Unlock()
 	t.follower.SetPath(path)
 	c.saveLater(t)
+	if wasForkable != forkable {
+		c.publish(t)
+	}
+}
+
+func (s sinks) permissionsChanged() {
+	s.c.mu.Lock()
+	current := !s.t.closed && s.t.gen == s.gen
+	s.c.mu.Unlock()
+	if current {
+		s.c.emit.Emit(EventPermissionsChanged, s.t.id)
+	}
 }
 
 // Render draws a surface on the tab's canvas and saves the session.
@@ -1081,13 +1330,179 @@ type SessionService struct {
 
 // New starts a session in the agent working directory and returns its
 // session_id.
-func (s *SessionService) New() (string, error) { return s.c.newSession() }
+func (s *SessionService) New() (string, error) { return s.c.newSession("", "", "") }
+
+// Fork starts a new tab with a copy of the Claude conversation.
+func (s *SessionService) Fork(sessionID string) (string, error) {
+	if _, err := s.c.lookup(sessionID); err != nil {
+		return "", err
+	}
+	return s.c.newSession("", sessionID, "")
+}
+
+// NewWithModel starts a new Claude session with the selected model.
+func (s *SessionService) NewWithModel(model string) (string, error) {
+	if !validModel(model) {
+		return "", errors.New("지원하지 않는 Claude 모델입니다")
+	}
+	return s.c.newSession(model, "", "")
+}
+
+func validModel(model string) bool {
+	return model == "sonnet" || model == "opus" || model == "haiku"
+}
+
+func validEffort(effort string) bool {
+	switch effort {
+	case "", "low", "medium", "high", "xhigh", "max":
+		return true
+	default:
+		return false
+	}
+}
 
 // Reopen starts a new agent for an exited session (spec §4.7).
-func (s *SessionService) Reopen(sessionID string) error { return s.c.reopen(sessionID) }
+func (s *SessionService) Reopen(sessionID string) error { return s.c.reopen(sessionID, nil) }
+
+// ChangeModel resumes the conversation in the same tab with a new model.
+func (s *SessionService) ChangeModel(sessionID, model, effort string, fastMode bool) error {
+	if fastMode && model != "opus" {
+		return errors.New("빠른 모드는 Opus에서 설정할 수 있습니다")
+	}
+	if !validModel(model) {
+		return errors.New("지원하지 않는 Claude 모델입니다")
+	}
+	if !validEffort(effort) {
+		return errors.New("지원하지 않는 Claude 추론 수준입니다")
+	}
+	return s.restartWithOptions(sessionID, func(options *launchOptions) {
+		options.model, options.effort, options.fastMode = model, effort, &fastMode
+	})
+}
+
+// ChangePermissionMode resumes an idle conversation under the chosen mode.
+func (s *SessionService) ChangePermissionMode(sessionID, mode string) error {
+	switch mode {
+	case "manual", "plan", "acceptEdits":
+	default:
+		return errors.New("지원하지 않는 권한 모드입니다")
+	}
+	return s.restartWithOptions(sessionID, func(options *launchOptions) {
+		options.permissionMode = mode
+	})
+}
+
+func (s *SessionService) restartWithOptions(sessionID string, update func(*launchOptions)) error {
+	c := s.c
+	c.mu.Lock()
+	t := c.tabs[sessionID]
+	if c.closed || !t.canChangeModel() {
+		c.mu.Unlock()
+		return errors.New("이전 대화가 기록되고 Claude 응답이 끝난 뒤 세션 설정을 바꿀 수 있습니다")
+	}
+	sess := t.sess
+	options := t.launchOptions
+	update(&options)
+	t.changingModel = true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		t.changingModel = false
+		c.mu.Unlock()
+	}()
+	if sess.WaitingForConfirmation() {
+		return errors.New("현재 확인 요청을 먼저 처리해 주세요")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sessionCloseTimeout)
+	defer cancel()
+	if err := sess.Close(ctx); err != nil {
+		return fmt.Errorf("stop agent for model change: %w", err)
+	}
+	chat := sess.ChatHandlesPermissions()
+	if err := c.reopen(sessionID, &options); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t.closed || t.sess == nil {
+		return ErrClosed
+	}
+	return t.sess.SetChatPermissions(chat)
+}
+
+// canChangeModel is called with the controller lock held.
+func (t *tab) canChangeModel() bool {
+	if t == nil || !t.live || t.sess == nil || t.changingModel {
+		return false
+	}
+	if t.status == StatusIdle && t.lastTranscript == "" {
+		return true
+	}
+	return (t.status == StatusIdle || t.status == session.StatusDone) && resumeID(t.lastTranscript) != ""
+}
 
 // Close ends a session (spec §4.3) and removes its tab.
 func (s *SessionService) Close(sessionID string) error { return s.c.closeSession(sessionID) }
+
+// DeleteCanvasPage deletes the confirmed page and its cards without closing the session.
+func (s *SessionService) DeleteCanvasPage(sessionID, page string, cards []surface.Reference) error {
+	t, err := s.c.lookup(sessionID)
+	if err != nil {
+		return err
+	}
+	if err := t.store.DeletePage(page, cards); err != nil {
+		return canvasDeleteError(err)
+	}
+	s.c.save(t)
+	return nil
+}
+
+// DeleteCanvasCard removes one card without closing the session.
+func (s *SessionService) DeleteCanvasCard(sessionID string, card surface.Reference) error {
+	t, err := s.c.lookup(sessionID)
+	if err != nil {
+		return err
+	}
+	if err := t.store.DeleteCard(card); err != nil {
+		return canvasDeleteError(err)
+	}
+	s.c.save(t)
+	return nil
+}
+
+// DeleteCanvasPanel removes a dedicated panel surface without closing the session.
+func (s *SessionService) DeleteCanvasPanel(sessionID string, panel surface.Reference) error {
+	t, err := s.c.lookup(sessionID)
+	if err != nil {
+		return err
+	}
+	if err := t.store.DeletePanel(panel); err != nil {
+		return canvasDeleteError(err)
+	}
+	s.c.save(t)
+	return nil
+}
+
+// UndoCanvasDelete restores the most recent canvas deletion in the session.
+func (s *SessionService) UndoCanvasDelete(sessionID string) ([]surface.Surface, error) {
+	t, err := s.c.lookup(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	restored, err := t.store.UndoDelete()
+	if err != nil {
+		return nil, canvasDeleteError(err)
+	}
+	s.c.save(t)
+	return restored, nil
+}
+
+func canvasDeleteError(err error) error {
+	if errors.Is(err, surface.ErrWaitingForm) {
+		return fmt.Errorf("대기 중인 폼을 먼저 제출하거나 취소해 주세요: %w", err)
+	}
+	return fmt.Errorf("화면이 변경되었습니다. 다시 확인해 주세요: %w", err)
+}
 
 // List returns the open sessions in the order they were created.
 func (s *SessionService) List() []SessionInfo { return s.c.list() }
@@ -1110,12 +1525,83 @@ func (s *SessionService) Messages(sessionID string) ([]transcript.Message, error
 	return s.c.messages(sessionID)
 }
 
-// Send pastes text into the session's terminal and submits it (spec §4.6).
-// It strips ESC so the text cannot end the paste early.
-func (s *SessionService) Send(sessionID, text string) error {
+// MCPServers reads health information for the current Claude workspace.
+func (s *SessionService) MCPServers(sessionID string) ([]session.MCPServerStatus, error) {
+	if _, err := s.c.running(sessionID); err != nil {
+		return nil, err
+	}
+	launcher, ok := s.c.launcher.(interface {
+		MCPInventory(context.Context, string) ([]session.MCPServerStatus, error)
+	})
+	if !ok {
+		return nil, errors.New("현재 Claude 실행 환경에서 MCP 목록을 조회할 수 없습니다")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return launcher.MCPInventory(ctx, s.c.dir)
+}
+
+// Permissions returns the outstanding tool permission requests for one session.
+func (s *SessionService) Permissions(sessionID string) ([]session.PermissionRequest, error) {
+	sess, err := s.c.running(sessionID)
+	if errors.Is(err, ErrNotRunning) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return sess.Permissions(), nil
+}
+
+// ResolvePermission responds to one outstanding tool permission request.
+func (s *SessionService) ResolvePermission(sessionID, requestID, decision string) error {
 	sess, err := s.c.running(sessionID)
 	if err != nil {
 		return err
+	}
+	return sess.ResolvePermission(requestID, decision)
+}
+
+// AnswerQuestion sends a response to one pending Claude question.
+func (s *SessionService) AnswerQuestion(sessionID, requestID string, answers map[string][]string) error {
+	sess, err := s.c.running(sessionID)
+	if err != nil {
+		return err
+	}
+	return sess.AnswerQuestion(requestID, answers)
+}
+
+// SetChatPermissions selects the view that handles new permission prompts.
+func (s *SessionService) SetChatPermissions(sessionID string, chat bool) error {
+	sess, err := s.c.running(sessionID)
+	if err != nil {
+		return err
+	}
+	return sess.SetChatPermissions(chat)
+}
+
+// Interrupt asks Claude to cancel its current interaction without ending the session.
+func (s *SessionService) Interrupt(sessionID string) error {
+	return s.c.withTerminalInput(sessionID, func(sess *session.Session) error {
+		return write(sess, "\x1b")
+	})
+}
+
+// Send pastes text into the session's terminal and submits it (spec §4.6).
+// It strips terminal control characters from the pasted text.
+func (s *SessionService) Send(sessionID, text string) error {
+	return s.send(sessionID, text, "")
+}
+
+func (s *SessionService) send(sessionID, text, receiptID string) error {
+	return s.c.withTerminalInput(sessionID, func(sess *session.Session) error {
+		return s.sendToTerminal(sessionID, sess, text, receiptID)
+	})
+}
+
+func (s *SessionService) sendToTerminal(sessionID string, sess *session.Session, text, receiptID string) error {
+	if sess.WaitingForConfirmation() {
+		return errors.New("현재 확인 요청에 먼저 응답해 주세요")
 	}
 	switch {
 	case !utf8.ValidString(text):
@@ -1123,16 +1609,36 @@ func (s *SessionService) Send(sessionID, text string) error {
 	case len(text) > MaxSendBytes:
 		return fmt.Errorf("%w: longer than %d bytes", ErrInvalidText, MaxSendBytes)
 	}
-	text = strings.ReplaceAll(text, "\x1b", "")
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' {
+			return -1
+		}
+		return r
+	}, text)
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty", ErrInvalidText)
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\r")
 	text = strings.ReplaceAll(text, "\n", "\r")
-	if err := write(sess, pasteStart+text+pasteEnd); err != nil {
+	receipt, err := s.c.expectPrompt(sessionID, sess, text, receiptID)
+	if err != nil {
 		return err
 	}
-	return write(sess, "\r")
+	err = pasteAndSubmit(text, func(data string) error { return write(sess, data) }, sess.WaitingForConfirmation)
+	if err != nil {
+		s.c.clearPrompt(sessionID, receipt)
+	}
+	return err
+}
+
+func pasteAndSubmit(text string, writeInput func(string) error, waitingForConfirmation func() bool) error {
+	if err := writeInput(pasteStart + text + pasteEnd); err != nil {
+		return err
+	}
+	if waitingForConfirmation() {
+		return errors.New("붙여넣는 중 확인 요청이 열려 제출을 중단했습니다. 터미널의 입력 상태를 확인해 주세요")
+	}
+	return writeInput("\r")
 }
 
 // TerminalService is bound to the frontend. Every exported method is callable
@@ -1141,13 +1647,26 @@ type TerminalService struct {
 	c *Controller
 }
 
+// Output returns recent in-memory PTY output and its stream offset.
+func (t *TerminalService) Output(sessionID string) (TerminalOutput, error) {
+	tb, err := t.c.lookup(sessionID)
+	if err != nil {
+		return TerminalOutput{}, err
+	}
+	t.c.mu.Lock()
+	data, end := slices.Clone(tb.terminalOutput), tb.terminalEnd
+	t.c.mu.Unlock()
+	return TerminalOutput{SessionID: sessionID, Data: base64.StdEncoding.EncodeToString(data), End: end}, nil
+}
+
 // Write sends user input to the session's terminal.
 func (t *TerminalService) Write(sessionID, data string) error {
-	sess, err := t.c.running(sessionID)
-	if err != nil {
-		return err
-	}
-	return write(sess, data)
+	return t.c.withTerminalInput(sessionID, func(sess *session.Session) error {
+		if sess.ChatHandlesPermissions() {
+			return errors.New("터미널 보기로 바꾼 뒤 입력해 주세요")
+		}
+		return write(sess, data)
+	})
 }
 
 // Resize changes the session's terminal size. While the session starts or

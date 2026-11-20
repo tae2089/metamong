@@ -142,7 +142,9 @@ func TestHandler_ListTools_IncludesRequestInput(t *testing.T) {
 func TestHandler_RequestInput_RendersA2UIForm(t *testing.T) {
 	env := newInputEnv(t)
 
-	done, rev := env.startRequest(t, context.Background(), formArgs("deploy"))
+	args := formArgs("deploy")
+	args["page"] = "Orders"
+	done, rev := env.startRequest(t, context.Background(), args)
 
 	s := env.renderer.rendered()[0]
 	if s.ID != "deploy" || s.Kind != surface.KindA2UI || s.Title != "Deploy" || s.Input != surface.InputWaiting {
@@ -150,6 +152,9 @@ func TestHandler_RequestInput_RendersA2UIForm(t *testing.T) {
 	}
 	if !jsonEqual(t, s.Payload, `[{"version":"1.0"}]`) {
 		t.Errorf("rendered payload = %s", s.Payload)
+	}
+	if s.Page != "Orders" || s.Display != surface.DisplayCard {
+		t.Errorf("rendered form page = %q, display = %q", s.Page, s.Display)
 	}
 	if err := env.inputs.Cancel("deploy", rev); err != nil {
 		t.Fatalf("Cancel() error = %v", err)
@@ -292,6 +297,11 @@ func TestHandler_RequestInput_InvalidInputIsToolErrorWithCause(t *testing.T) {
 			name:  "zero timeout",
 			args:  map[string]any{"surface_id": "f", "payload": []any{}, "timeout_seconds": 0},
 			cause: "timeout_seconds",
+		},
+		{
+			name:  "null page",
+			args:  map[string]any{"surface_id": "f", "payload": []any{}, "page": nil, "timeout_seconds": 1},
+			cause: "page",
 		},
 		{
 			name:  "negative timeout",

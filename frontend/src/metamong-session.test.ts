@@ -3,6 +3,9 @@ import type { SessionInfo } from "./wails";
 
 vi.mock("./wails", () => ({
   onChatMessages: () => () => undefined,
+  onPermissionsChanged: () => () => undefined,
+  listPermissions: () => Promise.resolve([]),
+  setChatPermissions: () => Promise.resolve(),
   sendMessage: () => Promise.resolve(),
 }));
 // The terminal and canvas have their own tests; here they are empty elements.
@@ -63,11 +66,17 @@ describe("metamong-session", () => {
     expect(view(el)).toBe("터미널");
   });
 
+  it("restores the chat view when Go still owns pending chat permissions", async () => {
+    const el = await mount(info({ status: "blocked", chat_permissions: true }));
+
+    expect(view(el)).toBe("대화");
+  });
+
   it("switches to the conversation view", async () => {
     const el = await mount();
 
     button(el, "대화").click();
-    await el.updateComplete;
+    await vi.waitFor(() => expect(view(el)).toBe("대화"));
 
     expect(view(el)).toBe("대화");
   });
@@ -75,7 +84,7 @@ describe("metamong-session", () => {
   it("switches back to the terminal when the chat asks to confirm there", async () => {
     const el = await mount(info({ status: "blocked" }));
     button(el, "대화").click();
-    await el.updateComplete;
+    await vi.waitFor(() => expect(view(el)).toBe("대화"));
 
     const chat = el.shadowRoot?.querySelector("metamong-chat");
     await chat?.updateComplete;
@@ -83,9 +92,7 @@ describe("metamong-session", () => {
       b.textContent?.includes("터미널"),
     );
     confirm?.click();
-    await el.updateComplete;
-
-    expect(view(el)).toBe("터미널");
+    await vi.waitFor(() => expect(view(el)).toBe("터미널"));
   });
 
   it("hides the agent panel but keeps its views mounted when the panel is closed", async () => {

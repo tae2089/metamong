@@ -10,9 +10,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 // PollInterval is how often a file is checked for new lines (spec §4.6).
@@ -77,23 +80,51 @@ func (f *Follower) Run(ctx context.Context) {
 	defer ticker.Stop()
 	r := &reader{}
 	defer func() { r.close() }()
+	watcher, _ := fsnotify.NewWatcher()
+	var events <-chan fsnotify.Event
+	var watchErrors <-chan error
+	if watcher != nil {
+		defer watcher.Close()
+		events, watchErrors = watcher.Events, watcher.Errors
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-f.changed:
-			if p := f.currentPath(); p != r.path {
-				r.close()
-				r = &reader{path: p, replace: true}
-			}
 		case <-ticker.C:
+		case event, ok := <-events:
+			if !ok {
+				events = nil
+			}
+			if event.Name != r.path {
+				continue
+			}
+		case _, ok := <-watchErrors:
+			if !ok {
+				watchErrors = nil
+			}
 		}
-		if r.path == "" {
-			continue
+		if p := f.currentPath(); p != r.path {
+			switchWatch(watcher, r.path, p)
+			r.close()
+			r = &reader{path: p, replace: true}
 		}
 		if b, ok := r.poll(); ok {
 			f.emit(b)
 		}
+	}
+}
+
+func switchWatch(watcher *fsnotify.Watcher, previous, next string) {
+	if watcher == nil {
+		return
+	}
+	if previous != "" {
+		_ = watcher.Remove(filepath.Dir(previous))
+	}
+	if next != "" {
+		_ = watcher.Add(filepath.Dir(next))
 	}
 }
 
@@ -114,6 +145,9 @@ type reader struct {
 // poll reads what is new and returns a batch when there is something to
 // show.
 func (r *reader) poll() (Batch, bool) {
+	if r.path == "" {
+		return r.unavailable(fs.ErrNotExist)
+	}
 	if r.file != nil {
 		changed, err := r.changed()
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

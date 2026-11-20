@@ -11,6 +11,7 @@ export {
 export type {
     AgentStatus,
     ChatMessages,
+    ComposerCommand,
     FormCancel,
     FormRejected,
     FormSubmit,

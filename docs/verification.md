@@ -2,6 +2,8 @@
 
 제품이 spec대로 동작하는지 증명하는 방법이다. 원칙은 **목적을 보장하는 가장 작은 층에서 테스트한다**는 것이다. 경계(HTTP, 프로세스, WebView)는 실제로 띄워서 확인한다.
 
+기능별 화면 진입 경로와 성공 판정은 [피처맵](feature-map.md)에서 찾는다.
+
 ## 1. 층
 
 | 층 | 무엇을 증명하나 | 도구 | 명령 | 언제 도나 |
@@ -52,6 +54,12 @@
 
 ## 5. 하지 않는 것
 
+`wails3 task verify:live`는 임시 작업 폴더와 로컬 주문 API를 띄우고 실제 앱에서 대화형 Claude Code를 실행하는 수동 검증이다. 터미널에 표시되는 프롬프트와 확인 순서를 따른다. 앱을 닫은 뒤 테스트 API가 호출됐고 사용자가 전체 흐름을 확인했을 때 성공한다. 검증 스크립트는 `-tags production,livecheck`로 빌드한다. 이 태그가 있어야 앱이 `METAMONG_LIVE_CHECK_DIR`와 `METAMONG_LIVE_CANVAS_SEND`를 읽는다(security.md §6).
+
+- `METAMONG_LIVE_CANVAS_SEND=1 wails3 task verify:live`는 임시 작업 폴더에 권한 확인 규칙을 추가한다. 자동 제출과 응답을 확인한 뒤 테스트 명령의 Bash 권한 확인 창에서 주문 버튼을 누른다. 확인 창과 선택이 유지되고 새 `[canvas]` 메시지가 없어야 한다. 권한 확인 창이 뜨지 않으면 이 항목은 미검증이다.
+- `METAMONG_LIVE_CHAT_PERMISSIONS=1 METAMONG_LIVE_CANVAS_SEND=1 wails3 task verify:live`에서는 대화 보기를 연 채 주문 요청을 확인한다. 스크립트가 안내하는 Bash 명령을 각각 거절, 한 번 허용, 만료시킨다. 앱을 닫으면 임시 검증 파일에 허용한 실행 한 번만 기록됐는지 검사한다.
+- 훅 지연과 누락은 각각 `METAMONG_LIVE_HOOK_FAULT=delay`와 `METAMONG_LIVE_HOOK_FAULT=omit`을 위 명령에 추가해 재현한다. 주문 요청에 대한 응답을 확인한 다음 Bash 검증 프롬프트를 입력한다. 검증용 로컬 중계는 그 프롬프트부터 훅 전달을 25초 늦추거나 생략한다. 권한 창이 떠 있고 세션이 **완료**일 때 주문 버튼을 누른다. 창과 선택이 유지되고 초안이 표시되면 차단 성공이다. 지연 모드에서는 **확인 필요**로 바뀔 때까지 기다린다.
+- WebKit E2E는 세션 상태가 `done`인 채 터미널에 확인 창이 표시될 때 입력을 차단하는지 확인한다. 실제 macOS 앱에서 관찰한 결과는 spec §10에 기록한다.
 - WebView(WKWebView) 자체를 자동화하지 않는다. Wails 런타임은 대역으로 바꾸고, 실제 앱은 `verify:live`와 사람이 확인한다.
 - `verify:live`에서 Claude Code가 띄운 하위 프로세스가 새 세션(`setsid`)으로 빠져나가는지 확인한다(`ps -o pid,ppid,pgid,sess`). 빠져나가면 세션 종료의 그룹 신호가 닿지 않는다([`concurrency.md`](concurrency.md) §5 1단계). 그때 프로세스 트리 스냅샷으로 하위 프로세스를 따로 종료하는 방식을 검토한다.
 - `verify:live`에서 `--settings`로 넘긴 `http` hook이 로컬 서버에 닿고 `$METAMONG_MCP_TOKEN` 헤더 확장이 되는지 확인한다(spec §10 spike). 관리 설정(`allowManagedHooksOnly`, `allowedHttpHookUrls`)이 있으면 상태가 오지 않을 수 있다.

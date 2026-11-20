@@ -60,10 +60,22 @@ type Config struct {
 	// Transcript receives admitted transcript paths from hook requests
 	// (spec §4.6). Nil means the paths are ignored.
 	Transcript TranscriptSink
+	// InitialTranscript is the previously admitted path of a resumed conversation.
+	InitialTranscript string
+	// PermissionsChanged signals that the pending Bash decisions changed.
+	PermissionsChanged func()
 	// Dir is the agent's working directory. Empty means the app's directory.
 	Dir string
 	// Resume is passed to the launcher as LaunchConfig.Resume.
 	Resume string
+	Fork   bool
+	// Model is an optional Claude model alias for this launch.
+	Model string
+	// Effort is the optional reasoning level for this launch.
+	Effort         string
+	PermissionMode string
+	// FastMode overrides fast mode in this launch's temporary Claude settings.
+	FastMode *bool
 	// Cols and Rows are the initial terminal size. If either is zero, the
 	// size is 80x24.
 	Cols, Rows uint16
@@ -149,9 +161,11 @@ func Start(cfg Config) (*Session, error) {
 		inputs:      cfg.Inputs,
 		killTimeout: cfg.KillTimeout,
 		status: &statusReporter{
-			sessionID:  id,
-			sink:       cfg.Status,
-			transcript: newTranscriptReporter(id, cfg.Transcript),
+			sessionID:   id,
+			sink:        cfg.Status,
+			transcript:  newTranscriptReporter(id, cfg.Transcript, cfg.InitialTranscript),
+			permissions: newPermissions(cfg.PermissionsChanged),
+			bash:        bashChanges{dir: cfg.Dir},
 		},
 		exited: make(chan struct{}),
 	}
@@ -198,7 +212,11 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 	if s.configPath, err = writeTempConfig("metamong-mcp-*.json", mcpCfg); err != nil {
 		return err
 	}
-	settings, err := hookSettings(base)
+	statusline, err := statuslineCommand(base)
+	if err != nil {
+		return err
+	}
+	settings, err := hookSettings(base, cfg.FastMode, statusline)
 	if err != nil {
 		return err
 	}
@@ -207,11 +225,15 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 	}
 
 	cmd, err := cfg.Launcher.Command(LaunchConfig{
-		MCPConfigPath: s.configPath,
-		SettingsPath:  s.settingsPath,
-		Token:         token,
-		Dir:           cfg.Dir,
-		Resume:        cfg.Resume,
+		MCPConfigPath:  s.configPath,
+		SettingsPath:   s.settingsPath,
+		Token:          token,
+		Dir:            cfg.Dir,
+		Resume:         cfg.Resume,
+		Fork:           cfg.Fork,
+		Model:          cfg.Model,
+		Effort:         cfg.Effort,
+		PermissionMode: cfg.PermissionMode,
 	})
 	if err != nil {
 		return fmt.Errorf("build agent command: %w", err)
@@ -228,7 +250,8 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 
 	s.procWG.Go(func() {
 		s.exitErr = cmd.Wait()
-		s.status.report(StatusExited)
+		s.status.permissions.close()
+		s.status.report(StatusExited, "", "")
 		close(s.exited)
 	})
 
@@ -332,6 +355,7 @@ func (s *Session) Close(ctx context.Context) error {
 
 func (s *Session) shutdown(ctx context.Context) error {
 	s.closed.Store(true)
+	s.status.permissions.close()
 	var errs []error
 
 	if err := s.stopAgent(ctx); err != nil {

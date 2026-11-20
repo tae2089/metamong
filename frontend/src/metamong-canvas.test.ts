@@ -98,12 +98,84 @@ describe("metamong-canvas", () => {
     document.body.replaceChildren();
   });
 
+  it("shows a separate shortcut for a waiting form on another page", async () => {
+    seed([surface("main", "Main", 1), { ...formSurface("form", 2, "waiting"), page: "Orders" }]);
+    const el = await mount();
+    const root = el.shadowRoot;
+    if (root === null) throw new Error("Missing canvas shadow root");
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("기본");
+    const jump = [...root.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("폼으로 이동"),
+    );
+    if (jump === undefined) throw new Error("Missing form shortcut");
+    jump.click();
+    await el.updateComplete;
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
+      "Orders",
+    );
+    expect(root.textContent).not.toContain("폼으로 이동");
+  });
+
   it("shows surfaces that existed before load", async () => {
     seed([surface("a", "first", 1), surface("b", "second", 2)]);
 
     const el = await mount();
 
     expect(await cardTitles(el)).toEqual(["first", "second"]);
+  });
+
+  it("selects the first tab after merging the initial list with earlier events", async () => {
+    let resolve: (list: Surface[]) => void = () => undefined;
+    fake.load = () => new Promise((r) => (resolve = r));
+    const el = attach();
+    emit({ ...surface("orders", "Orders", 2), page: "Orders" });
+    await el.updateComplete;
+    resolve([surface("overview", "Overview", 1)]);
+    await vi.waitFor(() =>
+      expect(
+        el.shadowRoot?.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+      ).toContain("기본"),
+    );
+  });
+
+  it("marks a background tab until the user opens it", async () => {
+    seed([surface("main", "Main", 1), { ...surface("orders", "Orders", 2), page: "Orders" }]);
+    const el = await mount();
+    emit({ ...surface("orders", "Updated Orders", 3), page: "Orders" });
+    await el.updateComplete;
+    const root = el.shadowRoot;
+    expect(root?.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
+      "기본",
+    );
+    const tabs = root?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const orders = tabs?.[1];
+    expect(orders?.querySelector('[aria-label="새 변경"]')).toBeTruthy();
+    orders?.click();
+    await el.updateComplete;
+    expect(orders?.getAttribute("aria-selected")).toBe("true");
+    expect(orders?.querySelector('[aria-label="새 변경"]')).toBeNull();
+  });
+
+  it("keeps the grid form locked after sending from the detail panel", async () => {
+    seed([formSurface("form", 1, "waiting")]);
+    const el = await mount();
+    const root = el.shadowRoot;
+    const grid = root?.querySelector("metamong-surface-card");
+    grid?.dispatchEvent(new CustomEvent("panel-open", { detail: "form" }));
+    await el.updateComplete;
+    const panel = root?.querySelector<HTMLElementTagNameMap["metamong-surface-card"]>(
+      '[role="dialog"] metamong-surface-card',
+    );
+    await panel?.updateComplete;
+    expect(panel?.shadowRoot?.querySelector('[aria-label="카드 크기"]')).toBeNull();
+    panel?.shadowRoot?.querySelector<HTMLButtonElement>(".cancel")?.click();
+    root?.querySelector<HTMLButtonElement>(".panel-close")?.click();
+    await el.updateComplete;
+    await grid?.updateComplete;
+    const cancel = grid?.shadowRoot?.querySelector<HTMLButtonElement>(".cancel");
+    expect(cancel?.disabled).toBe(true);
+    cancel?.click();
+    expect(fake.cancels).toEqual([[session, "form", 1]]);
   });
 
   it("appends a new surface and updates a known one in place", async () => {
@@ -366,6 +438,19 @@ describe("metamong-canvas layout", () => {
     const el = await mount();
 
     expect(await placements(el)).toEqual(["4 / span 4 ; 1 / span 5"]);
+  });
+
+  it("discards the previous page's saved box when a card moves", async () => {
+    localStorage.setItem(key, JSON.stringify({ a: { x: 3, y: 0, w: 4, h: 5, page: "Orders" } }));
+    seed([{ ...surface("a", "Orders", 1), page: "Orders" }]);
+    const el = await mount();
+    expect(await placements(el)).toEqual(["4 / span 4 ; 1 / span 5"]);
+    emit({ ...surface("a", "Reports", 2), page: "Reports" });
+    expect(await placements(el)).toEqual(["1 / span 12 ; 1 / span 8"]);
+    expect(JSON.parse(localStorage.getItem(key) ?? "{}")).toEqual({});
+    expect(el.shadowRoot?.querySelector('[role="tabpanel"]')?.getAttribute("aria-label")).toBe(
+      "Reports",
+    );
   });
 
   it("keeps a redrawn card without layout where the user put it", async () => {

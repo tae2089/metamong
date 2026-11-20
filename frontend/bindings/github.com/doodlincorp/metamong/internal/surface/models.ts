@@ -6,6 +6,26 @@
 import * as json$0 from "../../../../../encoding/json/models.js";
 
 /**
+ * Display determines where a surface can appear on the canvas.
+ */
+export enum Display {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * DisplayCard places the surface in a page's grid.
+     */
+    DisplayCard = "card",
+
+    /**
+     * DisplayPanel makes the surface available only in the detail panel.
+     */
+    DisplayPanel = "panel",
+};
+
+/**
  * InputState is the form state of a surface drawn by request_input
  * (docs/spec.md §5.2). The zero value means the surface is not a form.
  */
@@ -68,7 +88,15 @@ export interface Layout {
 }
 
 /**
- * Surface is one card on the canvas.
+ * Reference identifies a surface as seen by the user.
+ */
+export interface Reference {
+    "id": string;
+    "revision": number;
+}
+
+/**
+ * Surface is one card or detail panel on the canvas.
  */
 export interface Surface {
     "id": string;
@@ -78,9 +106,19 @@ export interface Surface {
 
     /**
      * Layout is the placement the agent asked for. Nil means no request;
-     * Store keeps the previous Layout of the same ID then.
+     * Store keeps the previous Layout of the same ID unless it becomes a panel.
      */
     "layout"?: Layout | null;
+
+    /**
+     * Empty Page keeps the previous page on an update. Panels have no page.
+     */
+    "page"?: string;
+
+    /**
+     * Empty Display keeps the previous display on an update. Waiting forms are cards.
+     */
+    "display"?: Display;
 
     /**
      * Revision is assigned by Store and grows on every write to any surface.

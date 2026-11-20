@@ -25,7 +25,7 @@ async function draw(page: Page, id: string, payload: unknown, revision: number) 
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
 });
 
 test("a Vega-Lite surface draws a chart and redraws on update", async ({ page }) => {

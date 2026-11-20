@@ -41,10 +41,53 @@ func TestMCPConfig_PointsAtServerWithTokenReference(t *testing.T) {
 func fakeClaude(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	// Like a real claude with no MCP server named metamong.
+	script := "#!/bin/sh\nif [ \"$1\" = mcp ]; then echo 'No MCP server named \"metamong\".' >&2; exit 1; fi\nexit 0\n"
+	if err := os.WriteFile(p, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// claudeWithMCPServer is a fake claude whose MCP configuration, seen from
+// dir, has a server named metamong.
+func claudeWithMCPServer(t *testing.T, dir string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\nif [ \"$1 $2 $3\" = 'mcp get metamong' ] && [ \"$(pwd -P)\" = '" + dir + "' ]; then\n" +
+		"echo 'metamong:'; echo '  Scope: User config'; exit 0\nfi\n" +
+		"if [ \"$1\" = mcp ]; then echo 'No MCP server named \"metamong\".' >&2; exit 1; fi\nexit 0\n"
+	if err := os.WriteFile(p, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestClaudeCode_Command_RefusesTakenMCPServerName(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = session.ClaudeCode{Path: claudeWithMCPServer(t, dir)}.Command(session.LaunchConfig{
+		MCPConfigPath: "/tmp/c.json",
+		SettingsPath:  "/tmp/h.json",
+		Dir:           dir,
+	})
+	if !errors.Is(err, session.ErrMCPServerNameTaken) {
+		t.Fatalf("Command() error = %v, want ErrMCPServerNameTaken", err)
+	}
+}
+
+func TestClaudeCode_Command_StartsWhenNameCheckFails(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\nif [ \"$1\" = mcp ]; then echo 'unknown command' >&2; exit 2; fi\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := (session.ClaudeCode{Path: p}).Command(session.LaunchConfig{MCPConfigPath: "/tmp/c.json", SettingsPath: "/tmp/h.json"}); err != nil {
+		t.Fatalf("Command() error = %v, want start despite a failed name check", err)
+	}
 }
 
 func TestClaudeCode_Command_RunsInteractiveWithMetamongTools(t *testing.T) {
@@ -83,6 +126,21 @@ func TestClaudeCode_Command_RunsInteractiveWithMetamongTools(t *testing.T) {
 	}
 	if cmd.Dir != dir {
 		t.Errorf("Command() dir = %q, want %q", cmd.Dir, dir)
+	}
+}
+
+func TestClaudeCode_Command_UsesModelAlias(t *testing.T) {
+	launcher := session.ClaudeCode{Path: fakeClaude(t)}
+	cmd, err := launcher.Command(session.LaunchConfig{Model: "haiku"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(cmd.Args, "--model")
+	if i < 0 || i+1 >= len(cmd.Args) || cmd.Args[i+1] != "haiku" {
+		t.Fatal("selected model was not passed to Claude")
+	}
+	if _, err := launcher.Command(session.LaunchConfig{Model: "--print"}); err == nil {
+		t.Fatal("non-model argument was accepted")
 	}
 }
 

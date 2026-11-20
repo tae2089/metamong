@@ -30,8 +30,13 @@ type follower struct {
 
 func startFollower(t *testing.T) *follower {
 	t.Helper()
+	return startFollowerWithInterval(t, testInterval)
+}
+
+func startFollowerWithInterval(t *testing.T, interval time.Duration) *follower {
+	t.Helper()
 	batches := make(chan transcript.Batch, 64)
-	f := transcript.NewFollower(testInterval, func(b transcript.Batch) { batches <- b })
+	f := transcript.NewFollower(interval, func(b transcript.Batch) { batches <- b })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -43,6 +48,29 @@ func startFollower(t *testing.T) *follower {
 		<-done
 	})
 	return &follower{f: f, batches: batches}
+}
+
+func TestFollowerReceivesAppendedRecordBetweenPolls(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(file, []byte(userText(t, "1", "first")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fl := startFollowerWithInterval(t, time.Hour)
+	fl.f.SetPath(file)
+	fl.next(t)
+	handle, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := handle.WriteString(userText(t, "2", "second"))
+	closeErr := handle.Close()
+	if writeErr != nil || closeErr != nil {
+		t.Fatalf("append record: %v, %v", writeErr, closeErr)
+	}
+	batch := fl.next(t)
+	if len(batch.Messages) != 1 || batch.Messages[0].Text != "second" {
+		t.Fatalf("unexpected append batch: %+v", batch)
+	}
 }
 
 func (fl *follower) next(t *testing.T) transcript.Batch {
@@ -398,7 +426,7 @@ func TestFollower_Run_MarksFailedTool(t *testing.T) {
 	}
 }
 
-func TestFollower_Run_IgnoresSuccessfulToolResult(t *testing.T) {
+func TestFollower_Run_MarksSuccessfulToolWithoutShowingOutput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.jsonl")
 	writeFile(t, path, assistant(t, "a1", toolUse("t1", "Bash")))
 	fl := startFollower(t)
@@ -407,7 +435,11 @@ func TestFollower_Run_IgnoresSuccessfulToolResult(t *testing.T) {
 
 	appendFile(t, path, toolResult(t, "r1", "t1", false))
 
-	fl.quiet(t)
+	batch := fl.next(t)
+	wantBatch(t, batch, false, view{Role: "assistant", Kind: "tool", ToolName: "Bash"})
+	if len(batch.Messages) == 1 && !batch.Messages[0].Completed {
+		t.Error("tool result did not mark the tool complete")
+	}
 }
 
 func TestFollower_Run_SameIDsAfterReread(t *testing.T) {

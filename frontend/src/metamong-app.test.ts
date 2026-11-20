@@ -5,7 +5,7 @@ type Listener = (s: SessionInfo) => void;
 const fake = vi.hoisted(() => ({
   list: (() => Promise.resolve([])) as () => Promise<SessionInfo[]>,
   listeners: new Set<(s: SessionInfo) => void>(),
-  create: (() => Promise.resolve("")) as () => Promise<string>,
+  create: (() => Promise.resolve("")) as (model?: string) => Promise<string>,
   close: (() => Promise.resolve()) as (id: string) => Promise<void>,
   closed: [] as string[],
   reopen: (() => Promise.resolve()) as (id: string) => Promise<void>,
@@ -21,7 +21,7 @@ vi.mock("./wails", () => ({
     fake.listeners.add(cb);
     return () => fake.listeners.delete(cb);
   },
-  newSession: () => fake.create(),
+  newSession: (model?: string) => fake.create(model),
   closeSession: (id: string) => {
     fake.closed.push(id);
     return fake.close(id);
@@ -121,6 +121,20 @@ describe("metamong-app", () => {
     expect(() => button(el.shadowRoot, "새 세션")).not.toThrow();
   });
 
+  it("starts a session from the empty screen's labelled button", async () => {
+    const create = vi.fn(() => Promise.resolve("a"));
+    fake.create = create;
+    const el = await mount();
+
+    const start = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent?.trim() === "새 세션",
+    );
+    if (!start) throw new Error("no labelled 새 세션 button on the empty screen");
+    start.click();
+
+    expect(create).toHaveBeenCalled();
+  });
+
   it("lists the sessions that were open before load", async () => {
     fake.list = () => Promise.resolve([info("a", "first"), info("b", "second")]);
 
@@ -144,6 +158,17 @@ describe("metamong-app", () => {
 
     await vi.waitFor(async () => expect(await selected(el)).toBe("b"));
     expect(tabs(el)).toHaveLength(2);
+  });
+
+  it("starts a session with the chosen model", async () => {
+    const create = vi.fn(() => Promise.resolve("haiku-session"));
+    fake.create = create;
+    const el = await mount();
+    const model = el.shadowRoot?.querySelector<HTMLSelectElement>("#new-session-model");
+    if (!model) throw new Error("Missing model picker");
+    model.value = "haiku";
+    button(el.shadowRoot, "새 세션").click();
+    expect(create).toHaveBeenCalledWith("haiku");
   });
 
   it("shows an error dialog when a new session fails to start", async () => {

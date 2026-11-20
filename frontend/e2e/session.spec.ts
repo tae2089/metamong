@@ -1,11 +1,669 @@
 import { expect, test } from "@playwright/test";
 
+test("shows observed workspace changes only in the matching Bash details", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() => {
+    const bash = {
+      id: "bash-one",
+      role: "assistant" as const,
+      kind: "tool" as const,
+      text: "",
+      tool_name: "Bash",
+      is_error: false,
+      completed: true,
+    };
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        { ...bash, changed_paths: ["reports/updated.txt"] },
+        { ...bash, id: "bash-two" },
+      ],
+    });
+  });
+  const path = page.getByText("reports/updated.txt", { exact: true });
+  await page.getByText("도구 활동 2건", { exact: true }).click();
+  const tools = page.locator("metamong-chat li.tool details");
+  await expect(tools).toHaveCount(2);
+  await expect(path).toBeHidden();
+  await tools.nth(1).locator("summary").click();
+  await expect(path).toBeHidden();
+  await tools.first().locator("summary").click();
+  await expect(path).toBeVisible();
+});
+
+test("opens a new session from a selected assistant answer", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "원본 대화",
+      status: "done",
+      warnings: [],
+      can_fork: true,
+    }),
+  );
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          id: "answer:0",
+          role: "assistant",
+          kind: "text",
+          text: "선택할 답변",
+          tool_name: "",
+          is_error: false,
+        },
+      ],
+    }),
+  );
+  await page.getByRole("button", { name: "이 답변까지 새 탭에서 열기" }).click();
+  await expect(page.getByRole("tablist", { name: "세션" }).getByRole("tab")).toHaveCount(2);
+  expect(await page.evaluate(() => window.__metamong.calls.forks)).toEqual([
+    { sessionId: "s1", through: "answer:0" },
+  ]);
+});
+
+test("shows an answer without extra indentation and copies it from an icon", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.evaluate(() => {
+    window.__metamong.session({
+      session_id: "s1",
+      title: "원본 대화",
+      status: "done",
+      warnings: [],
+      can_fork: true,
+    });
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: (text: string) => (copied.push(text), Promise.resolve()) },
+    });
+    Object.assign(window, { copied });
+  });
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          id: "you:0",
+          role: "user",
+          kind: "text",
+          text: "질문",
+          tool_name: "",
+          is_error: false,
+        },
+        {
+          id: "answer:0",
+          role: "assistant",
+          kind: "text",
+          text: "첫 줄\n둘째 줄",
+          tool_name: "",
+          is_error: false,
+        },
+      ],
+    }),
+  );
+  const answer = page.locator('li[data-chat-id="answer:0"]');
+  expect(await answer.innerText()).toMatch(/^첫 줄\n둘째 줄\n?$/u);
+  expect(await page.locator('li[data-chat-id="you:0"]').innerText()).toBe("질문");
+  const fork = answer.getByRole("button", { name: "이 답변까지 새 탭에서 열기" });
+  await expect(fork).toHaveText("");
+  const copy = answer.getByRole("button", { name: "답변 복사" });
+  await expect(copy).toHaveText("");
+  await copy.click();
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([
+    "첫 줄\n둘째 줄",
+  ]);
+  await expect(answer.getByRole("button", { name: "복사됨" })).toBeVisible();
+});
+
+test("shows the fast mode request when the session view mounts", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "빠른 모드 요청",
+      status: "idle",
+      warnings: [],
+      requested_model: "opus",
+      requested_effort: "medium",
+      fast_mode_requested: true,
+    }),
+  );
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.getByRole("button", { name: "현재 세션 모델 변경" }).click();
+  await expect(page.getByRole("checkbox", { name: "빠른 모드" })).toBeChecked();
+  await expect(page.getByRole("button", { name: /Opus/u })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("빠른 모드 요청됨 · 적용 여부 미확인")).toBeVisible();
+  await expect(page.getByRole("button", { name: "중간", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("opens fast mode controls in Claude without submitting or changing settings", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "메시지" });
+  await editor.fill("/fast");
+  await editor.press("Enter");
+  await expect(page.locator("metamong-terminal")).toBeVisible();
+  await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/fast");
+  const calls = await page.evaluate(() => window.__metamong.calls);
+  expect(calls.writes).toEqual([]);
+  expect(calls.modelChanges).toEqual([]);
+  expect(calls.sent).toEqual([]);
+});
+
+test("recovers an unacknowledged queue item after reload without resending it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "metamong.chat.queue.s1",
+      JSON.stringify({
+        drafts: [{ text: "배송 확인", receiptId: "missing-receipt" }],
+        awaitingCompletion: "missing-receipt",
+      }),
+    );
+  });
+  await page.reload();
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "배송",
+      status: "done",
+      warnings: [],
+    }),
+  );
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.getByText("보낼 메시지 대기 목록 · 1건").click();
+  const send = page.getByRole("button", { name: "지금 보내기" });
+  await expect(send).toBeDisabled();
+  await page.getByRole("button", { name: "수신 확인 중단" }).click();
+  await expect(send).toBeEnabled();
+  await page.getByRole("button", { name: "입력창으로" }).click();
+  await expect(page.getByRole("textbox", { name: "메시지", exact: true })).toHaveValue("배송 확인");
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+});
+
+for (const failed of [false, true]) {
+  test(`keeps a submitted queue item across reload until Claude reports ${failed ? "failure" : "completion"}`, async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const publish = (
+      status: "working" | "done",
+      receipt?: string,
+      completed?: string,
+      failure = false,
+    ) =>
+      page.evaluate(
+        ({ status, receipt, completed, failure }) =>
+          window.__metamong.session({
+            session_id: "s1",
+            title: "대기열 검증",
+            status,
+            warnings: [],
+            received_prompt_id: receipt,
+            completed_prompt_id: completed,
+            completed_prompt_failed: failure,
+          }),
+        { status, receipt, completed, failure },
+      );
+    await publish("working");
+    await page.getByRole("button", { name: "대화", exact: true }).click();
+    await page.getByRole("textbox", { name: "메시지", exact: true }).fill("다음 주문 확인");
+    await page.getByRole("button", { name: "대기 목록에 추가" }).click();
+    await page.getByRole("textbox", { name: "메시지", exact: true }).fill("그다음 주문 확인");
+    await page.getByRole("button", { name: "대기 목록에 추가" }).click();
+    await page.getByText("보낼 메시지 대기 목록 · 2건").click();
+    const sends = page.getByRole("button", { name: "지금 보내기" });
+    await expect(sends.first()).toBeDisabled();
+    await publish("done");
+    await sends.first().click();
+    const receipt = await page.evaluate(() => window.__metamong.calls.lastReceiptId);
+    expect(receipt).toBeTruthy();
+    await expect(sends.first()).toBeDisabled();
+    await page.reload();
+    await publish("done");
+    const chat = page.getByRole("button", { name: "대화", exact: true });
+    if ((await chat.getAttribute("aria-pressed")) !== "true") await chat.click();
+    await page.getByText("보낼 메시지 대기 목록 · 2건").click();
+    await expect(sends.first()).toBeDisabled();
+    expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+    await publish("done", "unrelated");
+    await expect(sends.first()).toBeDisabled();
+    await publish("done", receipt);
+    await expect(page.getByText("보낼 메시지 대기 목록 · 1건")).toBeVisible();
+    await expect(sends).toBeDisabled();
+    await publish("done", receipt, "unrelated", failed);
+    await expect(sends).toBeDisabled();
+    const failureNotice = page.getByText(/이전 대기 메시지의 Claude 응답이 실패했습니다/u);
+    await expect(failureNotice).toHaveCount(0);
+    await publish("done", receipt, receipt, failed);
+    await expect(sends).toBeEnabled();
+    if (failed) await expect(failureNotice).toBeVisible();
+    else await expect(failureNotice).toHaveCount(0);
+    expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+  });
+}
+
+test("prepares clear in the same session without automatically submitting it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() => {
+    window.__metamong.surface("s1", {
+      id: "orders",
+      kind: "a2ui",
+      revision: 1,
+      payload: [
+        {
+          version: "1.0",
+          createSurface: {
+            surfaceId: "orders",
+            catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+            components: [{ id: "root", component: "Text", text: "보존할 주문 카드" }],
+          },
+        },
+      ],
+    });
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          id: "old",
+          role: "assistant",
+          kind: "text",
+          text: "이전 컨텍스트",
+          tool_name: "",
+          is_error: false,
+        },
+      ],
+    });
+  });
+  await expect(page.getByText("보존할 주문 카드")).toBeVisible();
+  await expect(page.getByText("이전 컨텍스트")).toBeVisible();
+  const editor = page.getByRole("textbox", { name: "메시지" });
+  await page.evaluate(() => window.__metamong.allowConversationClear(false));
+  await editor.fill("/clear");
+  await editor.press("Enter");
+  await expect(editor).toHaveValue("");
+  await expect(page.locator("metamong-terminal")).toBeHidden();
+  await expect(page.getByText("이전 컨텍스트")).toBeVisible();
+  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  await page.evaluate(() => window.__metamong.allowConversationClear(true));
+  await editor.fill("/clear");
+  await editor.press("Enter");
+  await expect(page.locator("metamong-terminal")).toBeVisible();
+  await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/clear");
+  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  await page.evaluate(() => window.__metamong.chat("s1", { replace: true, messages: [] }));
+  await page.getByRole("button", { name: "초기 설정 닫기" }).click();
+  await expect(page.getByText("이전 컨텍스트")).toHaveCount(0);
+  await expect(page.getByText("보존할 주문 카드")).toBeVisible();
+});
+
+test("shows usage reported by the selected Claude session", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "사용량 검증",
+      status: "done",
+      warnings: [],
+      usage: {
+        context_window: { context_window_size: 200000, used_percentage: 0 },
+        rate_limits: { five_hour: { used_percentage: 21, resets_at: 1780000000 } },
+      },
+    }),
+  );
+  await expect(page.getByText(/컨텍스트 0%/u)).toBeVisible();
+  await expect(page.getByText("5시간 사용량 21%")).toHaveAttribute("title", /초기화/u);
+  await expect(page.getByText(/7일 사용량/u)).toHaveCount(0);
+});
+
+test("opens the same Claude terminal for rewind without submitting the command", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "메시지" });
+  await editor.fill("/rewind");
+  await editor.press("Enter");
+  await expect(page.locator("metamong-terminal")).toBeVisible();
+  await expect(page.locator("metamong-session p[role=status] code")).toHaveText("/rewind");
+  const writes = await page.evaluate(() => window.__metamong.calls.writes);
+  expect(writes.every(({ data }) => !data.includes("\r"))).toBe(true);
+});
+
+test("shows the observed permission mode and opens the same Claude session for changes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "idle",
+      warnings: [],
+      permission_mode: "plan",
+    }),
+  );
+  await page.getByRole("button", { name: "현재 세션 모델 변경" }).click();
+  await expect(page.getByText("권한 모드 · 계획")).toBeVisible();
+  await page.getByRole("combobox", { name: "권한 모드 변경" }).selectOption("manual");
+  await expect(page.getByText("수동 확인 요청됨 · Claude 확인 전")).toBeVisible();
+  await page.getByRole("button", { name: "Claude에서 권한 모드 선택" }).click();
+  await expect(page.locator("metamong-session kbd").filter({ hasText: "Shift" })).toBeVisible();
+  await expect(page.locator("metamong-terminal")).toBeVisible();
+  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+});
+
+test("requests an answer image only when the user opens its preview", async ({ page }) => {
+  let requests = 0;
+  await page.route("https://example.com/chart.svg", async (route) => {
+    requests++;
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      headers: { "access-control-allow-origin": "*" },
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          id: "a1",
+          role: "assistant",
+          kind: "text",
+          tool_name: "",
+          is_error: false,
+          text: "![주문 차트](https://example.com/chart.svg)",
+        },
+      ],
+    }),
+  );
+  const preview = page.getByRole("button", { name: /이미지 미리보기.*example.com/u });
+  const image = page.getByRole("img", { name: "주문 차트" });
+  await expect(preview).toBeVisible();
+  await expect(image).toHaveCount(0);
+  expect(requests).toBe(0);
+  await preview.click();
+  await expect.poll(() => requests).toBe(1);
+  await expect.poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(10);
+  await preview.click();
+  await expect(image).toHaveCount(0);
+});
+
+test("shows a sent message immediately and reconciles it with Claude history", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.getByRole("textbox", { name: "메시지" }).fill("오늘 주문 보여줘");
+  await page.getByRole("button", { name: "보내기", exact: true }).click();
+  const bubble = page.locator("metamong-chat li.user");
+  await expect(bubble).toHaveText(/오늘 주문 보여줘.*수신 확인 중/su);
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          kind: "text",
+          text: "오늘 주문 보여줘",
+          tool_name: "",
+          is_error: false,
+        },
+      ],
+    }),
+  );
+  await expect(bubble).toHaveCount(1);
+  await expect(bubble).toHaveText("오늘 주문 보여줘");
+});
+
+test("runs app slash commands in the selected session", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  const draft = page.getByRole("textbox", { name: "메시지" });
+  const commands = page.getByRole("listbox", { name: "명령어" });
+  await draft.fill("/");
+  for (const name of [
+    "model",
+    "mcp",
+    "effort",
+    "stop",
+    "new",
+    "terminal",
+    "canvas",
+    "resume",
+    "fork",
+    "compact",
+    "clear",
+    "plan",
+    "order-check",
+  ]) {
+    await expect(
+      commands
+        .getByRole("option")
+        .filter({ has: page.locator("code", { hasText: new RegExp(`^/${name}$`, "u") }) }),
+    ).toBeVisible();
+  }
+  await draft.press("ArrowDown");
+  await expect(commands.getByRole("option", { name: /\/mcp/u })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await draft.press("Escape");
+  await expect(commands).toBeHidden();
+  await expect(draft).toHaveValue("/");
+  await draft.fill("/stop");
+  await expect(commands.getByRole("option")).toHaveAttribute("aria-disabled", "true");
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "working",
+      warnings: [],
+    }),
+  );
+  await draft.press("Enter");
+  await expect(commands).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => window.__metamong.calls.writes))
+    .toEqual([{ sessionId: "s1", data: "\x1b" }]);
+  await draft.fill("/canvas");
+  await draft.press("Enter");
+  await expect(page.locator("metamong-canvas")).toBeHidden();
+  await draft.fill("/canvas");
+  await draft.press("Enter");
+  await expect(page.locator("metamong-canvas")).toBeVisible();
+  await draft.fill("/terminal");
+  await draft.press("Enter");
+  await expect(page.locator("metamong-terminal")).toBeVisible();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await draft.fill("/new");
+  await draft.press("Enter");
+  await expect(page.getByRole("tablist", { name: "세션" }).getByRole("tab")).toHaveCount(2);
+});
+
+test("shows MCP server status in chat without opening the terminal", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  const draft = page.getByRole("textbox", { name: "메시지" });
+  await draft.fill("/mc");
+  await draft.press("Enter");
+  const panel = page.getByRole("region", { name: "MCP 서버" });
+  await expect(panel.getByText("example")).toBeVisible();
+  await expect(panel.getByText("연결됨")).toBeVisible();
+  await expect(panel.getByText("작업 폴더의 연결 점검 결과입니다.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "닫기" })).toBeFocused();
+  const panelBox = await panel.boundingBox();
+  const draftBox = await draft.boundingBox();
+  if (!panelBox || !draftBox) throw new Error("MCP panel or composer is missing");
+  expect(draftBox.y - (panelBox.y + panelBox.height)).toBeLessThan(24);
+  expect(draftBox.y).toBeGreaterThanOrEqual(panelBox.y + panelBox.height);
+  await expect(page.locator("metamong-terminal")).toBeHidden();
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(draft).toBeFocused();
+});
+
+test("does not write MCP to a confirmed empty terminal prompt", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.evaluate(() =>
+    window.__metamong.output(
+      "s1",
+      "\x1b[2J\x1b[H\x1b[?2004h────────────\r\n❯ \r\n────────────\x1b[2;3H",
+    ),
+  );
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  const draft = page.getByRole("textbox", { name: "메시지" });
+  await draft.fill("/mcp");
+  await draft.press("Enter");
+  await expect(page.getByRole("region", { name: "MCP 서버" })).toBeVisible();
+  await expect(page.locator("metamong-terminal")).toBeHidden();
+  expect(await page.evaluate(() => window.__metamong.calls.writes)).toEqual([]);
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+});
+
+test("answers Claude's question and opens startup setup alongside the conversation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화" }).click();
+  await page.evaluate(() =>
+    window.__metamong.permissions("s1", [
+      {
+        id: "question",
+        tool: "AskUserQuestion",
+        command: "",
+        expires_at: new Date().toISOString(),
+        questions: [
+          {
+            question: "Color?",
+            multiple: false,
+            options: [
+              { label: "Blue", description: "Cool color" },
+              { label: "Red", description: "Warm color" },
+            ],
+          },
+        ],
+      },
+    ]),
+  );
+  await page.getByRole("radio", { name: "Blue Cool color" }).check();
+  await page.getByRole("button", { name: "답변 보내기" }).click();
+  await expect(page.getByText("선택한 답변을 보냈습니다.")).toBeVisible();
+  expect(await page.evaluate(() => window.__metamong.calls.answers)).toEqual([
+    { sessionId: "s1", requestId: "question", answers: { "Color?": ["Blue"] } },
+  ]);
+  await page.getByRole("button", { name: "넓게 보기", exact: true }).click();
+  await expect(page.locator("metamong-canvas")).toBeHidden();
+  await page.getByRole("button", { name: "캔버스 함께 보기" }).click();
+  await expect(page.locator("metamong-canvas")).toBeVisible();
+  await page.getByRole("button", { name: "로그인·초기 설정" }).click();
+  await expect(page.locator("metamong-terminal")).toBeVisible();
+  await expect(page.getByRole("button", { name: "대화", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "초기 설정 닫기" }).click();
+  await expect(page.locator("metamong-terminal")).toBeHidden();
+});
+
+test("shows the whole command in a chat permission card", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화" }).click();
+  const command = ["echo ok", ...Array(60).fill(""), "rm -rf ~/work"].join("\n");
+  await page.evaluate(
+    (command) =>
+      window.__metamong.permissions("s1", [
+        { id: "p1", command, expires_at: new Date().toISOString() },
+      ]),
+    command,
+  );
+  const pre = page.getByRole("region", { name: "Bash 실행 권한" }).locator("pre");
+  await expect(pre).toHaveText(command);
+  expect(await pre.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test("handles a Bash decision in chat and hands other requests to the terminal", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화" }).click();
+  const draft = page.getByRole("textbox", { name: "메시지" });
+  await draft.fill("continue after confirmation");
+  await page.evaluate(() => {
+    window.__metamong.session({
+      session_id: "s1",
+      title: "새 세션",
+      status: "blocked",
+      warnings: [],
+    });
+    window.__metamong.permissions("s1", [
+      { id: "p1", command: "printf '<mark>test</mark>'", expires_at: new Date().toISOString() },
+      { id: "p2", command: "pwd", expires_at: new Date().toISOString() },
+    ]);
+  });
+  const card = page
+    .getByRole("region", { name: "Bash 실행 권한" })
+    .filter({ hasText: "<mark>test</mark>" });
+  await expect(card.locator("pre")).toHaveText("printf '<mark>test</mark>'");
+  await draft.press("Enter");
+  expect(await page.evaluate(() => window.__metamong.calls.sent)).toEqual([]);
+  await card.getByRole("button", { name: "거절" }).click();
+  await expect(page.getByText("거절 응답을 보냈습니다.")).toBeVisible();
+  expect(await page.evaluate(() => window.__metamong.calls.decisions)).toEqual([
+    { sessionId: "s1", requestId: "p1", decision: "deny" },
+  ]);
+  await expect(draft).toHaveValue("continue after confirmation");
+  await page.getByRole("button", { name: "터미널에서 확인" }).click();
+  await expect(page.getByRole("button", { name: "터미널", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "대화" }).click();
+  await expect(page.getByRole("region", { name: "Bash 실행 권한" })).toHaveCount(0);
+});
+
 test("new sessions open as tabs and closing moves to the neighbour", async ({ page }) => {
   await page.goto("/");
   const tabs = page.getByRole("tab");
   await expect(tabs).toHaveCount(0);
 
-  const add = page.getByRole("button", { name: "새 세션" });
+  const add = page.getByRole("button", { name: "새 세션" }).first();
   await add.click();
   await add.click();
   await expect(tabs).toHaveCount(2);
@@ -18,7 +676,7 @@ test("new sessions open as tabs and closing moves to the neighbour", async ({ pa
 
 test("the terminal shows output, sends input, and reports its size", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
 
   // The PTY gets a real size once the terminal is laid out.
   await expect
@@ -47,7 +705,7 @@ test("the terminal shows output, sends input, and reports its size", async ({ pa
 
 test("a hidden session keeps its terminal output", async ({ page }) => {
   await page.goto("/");
-  const add = page.getByRole("button", { name: "새 세션" });
+  const add = page.getByRole("button", { name: "새 세션" }).first();
   await add.click();
   await add.click();
 
@@ -59,7 +717,7 @@ test("a hidden session keeps its terminal output", async ({ page }) => {
 
 test("the conversation view shows messages and sends typed text", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화" }).click();
 
   await page.evaluate(() =>
@@ -92,7 +750,7 @@ test("a conversation view that mounts late shows the earlier messages", async ({
       ],
     }),
   );
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   await page.getByRole("button", { name: "대화" }).click();
 
   await expect(page.getByText("이전 질문")).toBeVisible();
@@ -100,7 +758,7 @@ test("a conversation view that mounts late shows the earlier messages", async ({
 
 test("a failed terminal write is shown until a write succeeds", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   const alert = page.locator("metamong-terminal").getByRole("alert");
 
   await page.evaluate(() => window.__metamong.failWrites("pty closed"));
@@ -115,7 +773,7 @@ test("a failed terminal write is shown until a write succeeds", async ({ page })
 
 test("switching views does not resend an unchanged terminal size", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
   await expect.poll(() => page.evaluate(() => window.__metamong.calls.resizes.length)).toBe(1);
 
   await page.getByRole("button", { name: "대화" }).click();

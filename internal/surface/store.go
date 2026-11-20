@@ -5,12 +5,16 @@
 package surface
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Kind is the payload format of a surface.
@@ -51,6 +55,18 @@ const (
 // ErrInvalidSurface is returned when a surface fails validation.
 var ErrInvalidSurface = errors.New("invalid surface")
 
+// ErrCanvasChanged means the delete selection no longer matches the canvas.
+var ErrCanvasChanged = errors.New("canvas content changed")
+
+// ErrWaitingForm means deleting the selection would leave an active form waiting.
+var ErrWaitingForm = errors.New("canvas has a waiting form")
+
+// Reference identifies a surface as seen by the user.
+type Reference struct {
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"`
+}
+
 // Grid bounds of a Layout (docs/spec.md §5.1). The canvas has gridColumns columns.
 const (
 	gridColumns = 12
@@ -86,15 +102,29 @@ func (l Layout) validate() error {
 	return nil
 }
 
-// Surface is one card on the canvas.
+// Display determines where a surface can appear on the canvas.
+type Display string
+
+const (
+	// DisplayCard places the surface in a page's grid.
+	DisplayCard Display = "card"
+	// DisplayPanel makes the surface available only in the detail panel.
+	DisplayPanel Display = "panel"
+)
+
+// Surface is one card or detail panel on the canvas.
 type Surface struct {
 	ID      string          `json:"id"`
 	Kind    Kind            `json:"kind"`
 	Title   string          `json:"title,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 	// Layout is the placement the agent asked for. Nil means no request;
-	// Store keeps the previous Layout of the same ID then.
+	// Store keeps the previous Layout of the same ID unless it becomes a panel.
 	Layout *Layout `json:"layout,omitempty"`
+	// Empty Page keeps the previous page on an update. Panels have no page.
+	Page string `json:"page,omitempty"`
+	// Empty Display keeps the previous display on an update. Waiting forms are cards.
+	Display Display `json:"display,omitempty"`
 	// Revision is assigned by Store and grows on every write to any surface.
 	// Readers keep the surface with the highest Revision, so events that
 	// arrive out of order or after a snapshot never roll a card back.
@@ -117,13 +147,44 @@ func (s Surface) Validate() error {
 		return fmt.Errorf("%w: payload is required", ErrInvalidSurface)
 	case !json.Valid(s.Payload):
 		return fmt.Errorf("%w: payload is not valid JSON", ErrInvalidSurface)
-	case s.Layout != nil:
-		if err := s.Layout.validate(); err != nil {
-			return err
-		}
+	}
+	if err := s.validatePlacement(); err != nil {
+		return err
 	}
 	if s.Kind == KindVegaLite {
 		return validateVegaLite(s.Payload)
+	}
+	return nil
+}
+
+// validateNew adds the checks that apply only to a new surface from the
+// agent, not to a saved one: a session saved before a check was added still
+// restores (spec §4.8).
+func (s Surface) validateNew() error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	// The backend does not check A2UI content (spec §5.1), only that the
+	// payload is a message list.
+	if p := bytes.TrimLeft(s.Payload, " \t\r\n"); s.Kind == KindA2UI && p[0] != '[' {
+		return fmt.Errorf("%w: a2ui payload must be a JSON array of A2UI messages", ErrInvalidSurface)
+	}
+	return nil
+}
+
+func (s Surface) validatePlacement() error {
+	switch {
+	case s.Page != "" && (!utf8.ValidString(s.Page) || utf8.RuneCountInString(s.Page) > 40 ||
+		strings.TrimSpace(s.Page) != s.Page || strings.ContainsFunc(s.Page, unicode.IsControl)):
+		return fmt.Errorf("%w: page must be 1–40 characters without surrounding whitespace or control characters", ErrInvalidSurface)
+	case s.Display != "" && s.Display != DisplayCard && s.Display != DisplayPanel:
+		return fmt.Errorf("%w: display must be card or panel", ErrInvalidSurface)
+	case s.Display == DisplayPanel && s.Input != "":
+		return fmt.Errorf("%w: a form must be displayed as a card", ErrInvalidSurface)
+	case s.Display == DisplayPanel && (s.Page != "" || s.Layout != nil):
+		return fmt.Errorf("%w: page and layout are only allowed for card display", ErrInvalidSurface)
+	case s.Layout != nil:
+		return s.Layout.validate()
 	}
 	return nil
 }
@@ -178,6 +239,8 @@ type Store struct {
 	revision uint64
 	order    []string
 	byID     map[string]Surface
+	changes  map[string]chan struct{}
+	deleted  []Surface
 }
 
 // NewStore returns an empty Store.
@@ -193,13 +256,12 @@ func NewStore() *Store {
 func RestoreStore(saved []Surface) (*Store, error) {
 	st := NewStore()
 	for i, s := range saved {
-		// Validate rejects an ended input on a new render, but a saved form
-		// may have ended, so check a copy without it.
+		// Validate saved ended forms using the same rules as waiting forms.
 		check := s
 		switch s.Input {
 		case "", InputWaiting:
 		case InputSubmitted, InputCancelled, InputTimeout:
-			check.Input = ""
+			check.Input = InputWaiting
 		default:
 			return nil, fmt.Errorf("%w: surface %d: unknown input %q", ErrInvalidSurface, i, s.Input)
 		}
@@ -215,6 +277,9 @@ func RestoreStore(saved []Surface) (*Store, error) {
 		if s.Input == InputWaiting {
 			s.Input = InputCancelled
 		}
+		if s.Display == "" {
+			s.Display = DisplayCard
+		}
 		s.Payload = slices.Clone(s.Payload)
 		s.Layout = cloneLayout(s.Layout)
 		st.byID[s.ID] = s
@@ -227,7 +292,7 @@ func RestoreStore(saved []Surface) (*Store, error) {
 // Upsert stores s and returns a copy of the stored surface with its new
 // Revision. A known ID keeps its position and gets the new content.
 func (st *Store) Upsert(s Surface) (Surface, Status, error) {
-	if err := s.Validate(); err != nil {
+	if err := s.validateNew(); err != nil {
 		return Surface{}, "", err
 	}
 	s.Payload = slices.Clone(s.Payload)
@@ -236,12 +301,30 @@ func (st *Store) Upsert(s Surface) (Surface, Status, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 
+	prev, exists := st.byID[s.ID]
+	if s.Input == InputWaiting {
+		s.Display = DisplayCard
+	} else if s.Display == "" {
+		s.Display = prev.Display
+		if s.Display == "" {
+			s.Display = DisplayCard
+		}
+	}
+	if s.Display == DisplayPanel {
+		if s.Layout != nil || s.Page != "" {
+			return Surface{}, "", fmt.Errorf("%w: page and layout are only allowed for card display", ErrInvalidSurface)
+		}
+	} else {
+		if s.Layout == nil {
+			s.Layout = prev.Layout
+		}
+		if s.Page == "" {
+			s.Page = prev.Page
+		}
+	}
 	st.revision++
 	s.Revision = st.revision
-	prev, exists := st.byID[s.ID]
-	if s.Layout == nil {
-		s.Layout = prev.Layout
-	}
+	st.notifyChange(s.ID)
 	st.byID[s.ID] = s
 	status := StatusUpdated
 	if !exists {
@@ -251,6 +334,128 @@ func (st *Store) Upsert(s Surface) (Surface, Status, error) {
 	s.Payload = slices.Clone(s.Payload)
 	s.Layout = cloneLayout(s.Layout)
 	return s, status, nil
+}
+
+// DeletePage removes the page's cards atomically if the confirmed revisions still match.
+func (st *Store) DeletePage(page string, cards []Reference) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var current []Reference
+	for _, id := range st.order {
+		s := st.byID[id]
+		if s.Display != DisplayPanel && s.Page == page {
+			if s.Input == InputWaiting {
+				return ErrWaitingForm
+			}
+			current = append(current, Reference{ID: id, Revision: s.Revision})
+		}
+	}
+	confirmed := make(map[string]uint64, len(cards))
+	for _, card := range cards {
+		confirmed[card.ID] = card.Revision
+	}
+	if len(current) == 0 || len(current) != len(cards) || len(confirmed) != len(cards) {
+		return ErrCanvasChanged
+	}
+	for _, card := range current {
+		if confirmed[card.ID] != card.Revision {
+			return ErrCanvasChanged
+		}
+	}
+	st.deleted = make([]Surface, 0, len(current))
+	for _, card := range current {
+		st.deleted = append(st.deleted, st.byID[card.ID])
+		st.remove(card.ID)
+	}
+	st.order = slices.DeleteFunc(st.order, func(id string) bool {
+		_, exists := st.byID[id]
+		return !exists
+	})
+	return nil
+}
+
+// DeletePanel removes a panel surface if its confirmed revision still matches.
+func (st *Store) DeletePanel(panel Reference) error {
+	return st.deleteSurface(panel, DisplayPanel)
+}
+
+// DeleteCard removes a card if its confirmed revision still matches.
+func (st *Store) DeleteCard(card Reference) error {
+	return st.deleteSurface(card, DisplayCard)
+}
+
+func (st *Store) deleteSurface(ref Reference, display Display) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	s, ok := st.byID[ref.ID]
+	if !ok || s.Display != display || s.Revision != ref.Revision {
+		return ErrCanvasChanged
+	}
+	if s.Input == InputWaiting {
+		return ErrWaitingForm
+	}
+	st.deleted = []Surface{s}
+	st.remove(ref.ID)
+	i := slices.Index(st.order, ref.ID)
+	st.order = slices.Delete(st.order, i, i+1)
+	return nil
+}
+
+// UndoDelete restores the last deletion as new revisions, unless an ID was reused.
+func (st *Store) UndoDelete() ([]Surface, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(st.deleted) == 0 {
+		return nil, ErrCanvasChanged
+	}
+	for _, s := range st.deleted {
+		if _, exists := st.byID[s.ID]; exists {
+			return nil, ErrCanvasChanged
+		}
+	}
+	restored := make([]Surface, 0, len(st.deleted))
+	for _, s := range st.deleted {
+		st.revision++
+		s.Revision = st.revision
+		st.byID[s.ID] = s
+		st.order = append(st.order, s.ID)
+		s.Payload = slices.Clone(s.Payload)
+		s.Layout = cloneLayout(s.Layout)
+		restored = append(restored, s)
+	}
+	st.deleted = nil
+	return restored, nil
+}
+
+func (st *Store) remove(id string) {
+	delete(st.byID, id)
+	st.notifyChange(id)
+}
+
+func (st *Store) notifyChange(id string) {
+	if changed := st.changes[id]; changed != nil {
+		close(changed)
+		delete(st.changes, id)
+	}
+}
+
+// Observe returns the current surface and a signal for its next redraw.
+func (st *Store) Observe(id string, revision uint64) (Surface, <-chan struct{}, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	s, ok := st.byID[id]
+	if !ok || s.Revision != revision {
+		return Surface{}, nil, false
+	}
+	if st.changes == nil {
+		st.changes = make(map[string]chan struct{})
+	}
+	if st.changes[id] == nil {
+		st.changes[id] = make(chan struct{})
+	}
+	s.Payload = slices.Clone(s.Payload)
+	s.Layout = cloneLayout(s.Layout)
+	return s, st.changes[id], true
 }
 
 // cloneLayout copies l so the store and its callers never share one.

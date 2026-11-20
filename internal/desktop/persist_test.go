@@ -12,6 +12,7 @@ import (
 
 	"github.com/doodlincorp/metamong/internal/canvas"
 	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/doodlincorp/metamong/internal/mcpserver"
 	"github.com/doodlincorp/metamong/internal/session"
 	"github.com/doodlincorp/metamong/internal/sessionstore"
 	"github.com/doodlincorp/metamong/internal/surface"
@@ -117,6 +118,51 @@ func TestSave_RenderTitleAndTranscriptAreSaved(t *testing.T) {
 	}
 }
 
+func TestSave_DeletingCanvasItemsPreservesOtherPages(t *testing.T) {
+	d := openSessions(t)
+	e := newSavedEnv(t, "exec cat", d)
+	id := e.newSession(t)
+	cs := connect(t, e.launcher.last(t))
+	renderChart(t, cs, "bar")
+	for _, args := range []map[string]any{
+		{"surface_id": "orders", "page": "Orders"},
+		{"surface_id": "old_order", "page": "Orders"},
+		{"surface_id": "detail", "display": "panel"},
+	} {
+		args["kind"] = "vega-lite"
+		args["payload"] = map[string]any{"mark": "bar"}
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_ui", Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("render_ui = %+v, %v", res, err)
+		}
+	}
+	r := waitSaved(t, d, id, "four surfaces", func(r sessionstore.Record) bool {
+		return len(r.Surfaces) == 4
+	})
+	orders, oldOrder, panel := r.Surfaces[1], r.Surfaces[2], r.Surfaces[3]
+	if err := e.ctrl.Sessions().DeleteCanvasCard(id, surface.Reference{ID: oldOrder.ID, Revision: oldOrder.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	r = waitSaved(t, d, id, "card deleted", func(r sessionstore.Record) bool {
+		return len(r.Surfaces) == 3
+	})
+	if r.Surfaces[1].ID != orders.ID || r.Surfaces[2].ID != panel.ID {
+		t.Fatalf("remaining surfaces after card deletion = %s, %s", r.Surfaces[1].ID, r.Surfaces[2].ID)
+	}
+	if err := e.ctrl.Sessions().DeleteCanvasPage(id, "Orders", []surface.Reference{{ID: orders.ID, Revision: orders.Revision}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ctrl.Sessions().DeleteCanvasPanel(id, surface.Reference{ID: panel.ID, Revision: panel.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	r = waitSaved(t, d, id, "only the basic page", func(r sessionstore.Record) bool {
+		return len(r.Surfaces) == 1
+	})
+	if r.Surfaces[0].ID != "chart" {
+		t.Fatalf("remaining surface = %s, want chart", r.Surfaces[0].ID)
+	}
+}
+
 func TestSave_CloseDeletesButAppExitKeeps(t *testing.T) {
 	d := openSessions(t)
 	e := newSavedEnv(t, "exec cat", d)
@@ -145,8 +191,18 @@ func TestSave_EndedFormIsSaved(t *testing.T) {
 		return ev.name == canvas.EventSurfaceChanged
 	}).data.(canvas.SurfaceChanged).Surface
 
-	if err := e.ctrl.Submit(desktop.FormSubmit{SessionID: id, SurfaceID: form.ID, Revision: form.Revision, Values: map[string]any{"env": "prod"}}); err != nil {
-		t.Fatalf("Submit() error = %v", err)
+	submit := desktop.FormSubmit{SessionID: id, SurfaceID: form.ID, Revision: form.Revision, Values: map[string]any{"env": "prod"}}
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := e.ctrl.Submit(submit)
+		if err == nil {
+			break
+		}
+		// Rendering publishes the surface before the request registers its waiter.
+		if !errors.Is(err, mcpserver.ErrNoPendingInput) || time.Now().After(deadline) {
+			t.Fatalf("Submit() error = %v", err)
+		}
+		time.Sleep(time.Millisecond)
 	}
 	inputResult(t, done)
 	e.emit.waitFor(t, "input:closed", func(ev event) bool { return ev.name == desktop.EventInputClosed })
@@ -335,6 +391,33 @@ func TestRestore_ReadsChatFromSavedTranscript(t *testing.T) {
 	})
 }
 
+func TestRestore_ClearBeforeTheFirstPrompt(t *testing.T) {
+	projects := claudeConfigDir(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000005.jsonl")
+	writeTranscript(t, path, userLine("u1", "saved message"))
+	e := newSavedEnv(t, waitScript, openSessions(t))
+	r := savedRecord(savedA, time.Now())
+	r.Transcript = path
+	if err := e.ctrl.Restore([]sessionstore.Record{r}); err != nil {
+		t.Fatal(err)
+	}
+	e.emit.waitFor(t, "restored messages", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ok && m.SessionID == savedA && len(m.Messages) == 1
+	})
+	if err := e.ctrl.Sessions().Reopen(savedA); err != nil {
+		t.Fatal(err)
+	}
+	e.postStatusPayload(t, "SessionEnd", map[string]string{"reason": "clear", "transcript_path": path})
+	if e.ctrl.Sessions().List()[0].CanFork {
+		t.Fatal("the previous transcript can still be forked after clear")
+	}
+	e.emit.waitFor(t, "empty conversation", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ok && m.SessionID == savedA && m.Replace && len(m.Messages) == 0
+	})
+}
+
 func TestRestore_SavedSessionsSurviveARestart(t *testing.T) {
 	d := openSessions(t)
 	first := newSavedEnv(t, "exec cat", d)
@@ -352,6 +435,32 @@ func TestRestore_SavedSessionsSurviveARestart(t *testing.T) {
 	got, err := canvas.NewService(second.ctrl).Surfaces(id)
 	if err != nil || len(got) != 1 || string(got[0].Payload) != `{"mark":"bar"}` {
 		t.Errorf("Surfaces() after restart = %+v, %v; want the chart", got, err)
+	}
+}
+
+func TestRestore_ReappliesSavedModelSettings(t *testing.T) {
+	d := openSessions(t)
+	first := newSavedEnv(t, waitScript, d)
+	id := first.newSession(t)
+	if err := first.ctrl.Sessions().ChangeModel(id, "opus", "medium", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.ctrl.Close(closeCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	second := newSavedEnv(t, waitScript, d)
+	if err := second.ctrl.Restore(load(t, d)); err != nil {
+		t.Fatal(err)
+	}
+	if !second.ctrl.Sessions().List()[0].FastModeRequested {
+		t.Fatal("fast mode request went missing after app restart")
+	}
+	if err := second.ctrl.Sessions().Reopen(id); err != nil {
+		t.Fatal(err)
+	}
+	launch := second.launcher.last(t)
+	if launch.Model != "opus" || launch.Effort != "medium" {
+		t.Fatalf("reopened with model %q and effort %q", launch.Model, launch.Effort)
 	}
 }
 

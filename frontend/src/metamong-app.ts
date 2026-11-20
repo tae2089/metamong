@@ -2,6 +2,7 @@ import { LitElement, css, html, svg, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
 import { isAppClosing } from "./errors";
+import "./metamong-api-settings";
 import "./metamong-notices";
 import "./metamong-session";
 import { addNotice, noticeFor, readNotices, running, writeNotices, type Notice } from "./notices";
@@ -13,6 +14,7 @@ import {
   newSession,
   onSessionChanged,
   reopenSession,
+  forkSession,
   showError,
   startWindowDrag,
   toggleWindowZoom,
@@ -265,6 +267,17 @@ export class MetamongApp extends LitElement {
         padding: 16px;
         color: var(--mm-muted);
       }
+      .empty p {
+        margin: 0 0 12px;
+      }
+      .empty .start {
+        padding: 6px 14px;
+        border: 1px solid var(--mm-border);
+        border-radius: var(--mm-radius);
+        background: var(--mm-surface);
+        color: var(--mm-text);
+        cursor: pointer;
+      }
       .error {
         color: var(--mm-danger);
       }
@@ -408,11 +421,26 @@ export class MetamongApp extends LitElement {
 
   private async create() {
     try {
-      this.activeId = await newSession();
+      const model = this.renderRoot.querySelector<HTMLSelectElement>("#new-session-model")?.value;
+      this.activeId = await newSession(model);
     } catch (err) {
       if (isAppClosing(err)) return;
       await showError("새 세션을 시작할 수 없습니다", message(err));
     }
+  }
+
+  private async fork(sessionId: string, through?: string) {
+    try {
+      this.activeId = await forkSession(sessionId, through);
+    } catch (err) {
+      if (!isAppClosing(err)) await showError("대화를 분기할 수 없습니다", message(err));
+    }
+  }
+
+  private async chooseSavedSession() {
+    this.sidebarOpen = true;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLButtonElement>('.sidebar [role="tab"]')?.focus();
   }
 
   private togglePanel() {
@@ -430,6 +458,11 @@ export class MetamongApp extends LitElement {
     try {
       await closeSession(sessionId);
       clearLayouts(sessionId);
+      try {
+        localStorage.removeItem(`metamong.chat.queue.${sessionId}`);
+      } catch {
+        // The session still closes if browser storage is unavailable.
+      }
     } catch (err) {
       if (isAppClosing(err)) return;
       await showError("세션을 닫을 수 없습니다", message(err));
@@ -534,6 +567,16 @@ export class MetamongApp extends LitElement {
         @dblclick=${this.onBarDoubleClick}
       >
         <span class="spacer"></span>
+        <button
+          type="button"
+          class="icon"
+          aria-label="캔버스 API 설정"
+          title="캔버스 API 설정"
+          @click=${() => this.renderRoot.querySelector("metamong-api-settings")?.open()}
+        >
+          ⚙
+        </button>
+        <metamong-api-settings></metamong-api-settings>
         <metamong-notices
           .notices=${this.notices}
           .sessionIds=${this.sessionIds}
@@ -560,6 +603,12 @@ export class MetamongApp extends LitElement {
         <div class="sidebar-head">
           <span>세션</span>
           <span class="spacer"></span>
+          <select id="new-session-model" aria-label="새 세션 모델" title="새 세션 모델">
+            <option value="">기본</option>
+            <option value="sonnet">Sonnet</option>
+            <option value="opus">Opus</option>
+            <option value="haiku">Haiku</option>
+          </select>
           <button
             type="button"
             class="icon"
@@ -595,6 +644,9 @@ export class MetamongApp extends LitElement {
                 .panelWidth=${this.panelWidth}
                 @panel-resize=${this.resizePanel}
                 @reopen=${() => this.reopen(s.session_id)}
+                @new-session=${this.create}
+                @fork-session=${(event: CustomEvent<string | undefined>) => this.fork(s.session_id, event.detail)}
+                @resume-session=${this.chooseSavedSession}
                 ?hidden=${s.session_id !== this.activeId}
               ></metamong-session>`,
           )}
@@ -660,7 +712,10 @@ export class MetamongApp extends LitElement {
       return html`<p class="empty">Loading…</p>`;
     }
     if (this.sessions.length === 0) {
-      return html`<p class="empty">열린 세션이 없습니다. + 버튼으로 새 세션을 시작하세요.</p>`;
+      return html`<div class="empty">
+        <p>열린 세션이 없습니다.</p>
+        <button type="button" class="start" @click=${this.create}>새 세션</button>
+      </div>`;
     }
     return null;
   }

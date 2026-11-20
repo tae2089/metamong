@@ -2,8 +2,19 @@
 // Tests and the e2e fake runtime replace this module alone, so it holds no
 // logic beyond normalizing binding results (nil slices, status strings): each
 // function is one binding call or one event subscription.
-import { Dialogs, Events, System } from "@wailsio/runtime";
-import { Service as CanvasService } from "../bindings/github.com/doodlincorp/metamong/internal/canvas";
+import { Clipboard, Dialogs, Events, System } from "@wailsio/runtime";
+import {
+  API as CanvasAPI,
+  Service as CanvasService,
+  type APICall,
+} from "../bindings/github.com/doodlincorp/metamong/internal/canvas";
+
+export type { APICall };
+
+export interface SurfaceReference {
+  id: string;
+  revision: number;
+}
 import {
   SessionService,
   TerminalService,
@@ -14,10 +25,48 @@ import {
   FormRejected,
   FormSubmit,
   InputClosed,
+  PermissionChanged,
   SessionChanged,
   SurfaceChanged,
   TerminalOutput,
 } from "../bindings/events";
+import type { PermissionRequest } from "../bindings/github.com/doodlincorp/metamong/internal/session";
+import type { MCPServerStatus } from "../bindings/github.com/doodlincorp/metamong/internal/session";
+
+export type { PermissionRequest };
+export type { MCPServerStatus };
+
+export async function listMCPServers(sessionId: string): Promise<MCPServerStatus[]> {
+  return (await SessionService.MCPServers(sessionId)) ?? [];
+}
+
+export async function answerQuestion(
+  sessionId: string,
+  requestId: string,
+  answers: Record<string, string[]>,
+) {
+  await SessionService.AnswerQuestion(sessionId, requestId, answers);
+}
+
+export async function listPermissions(sessionId: string): Promise<PermissionRequest[]> {
+  return (await SessionService.Permissions(sessionId)) ?? [];
+}
+
+export async function resolvePermission(
+  sessionId: string,
+  requestId: string,
+  decision: "allow" | "deny",
+) {
+  await SessionService.ResolvePermission(sessionId, requestId, decision);
+}
+
+export async function setChatPermissions(sessionId: string, chat: boolean) {
+  await SessionService.SetChatPermissions(sessionId, chat);
+}
+
+export function onPermissionsChanged(cb: (sessionId: string) => void): () => void {
+  return Events.On(PermissionChanged, (ev) => cb(ev.data));
+}
 
 export type SurfaceKind = "a2ui" | "vega-lite";
 
@@ -46,6 +95,8 @@ export interface Surface {
   input?: InputState;
   /** Grid placement the agent asked for (spec §4.9). */
   layout?: Layout;
+  page?: string;
+  display?: "card" | "panel";
 }
 
 /** A card's box on the 12-column canvas grid, in columns and rows. */
@@ -61,20 +112,46 @@ export type SessionStatus = "idle" | "working" | "blocked" | "done" | "exited" |
 
 /** Mirrors Go desktop.SessionInfo, the session:changed payload. */
 export interface SessionInfo {
+  fast_mode_requested?: boolean;
+  requested_model?: string;
+  requested_effort?: string;
   session_id: string;
   title: string;
   status: SessionStatus;
+  model_version?: string;
+  can_fork?: boolean;
+  permission_mode?: string;
+  received_prompt_id?: string;
+  completed_prompt_id?: string;
+  completed_prompt_failed?: boolean;
+  usage?: SessionUsage;
+  chat_permissions?: boolean;
   /** Settings files found in the working directory (spec §4.2). */
   warnings: string[];
 }
 
+export interface SessionUsage {
+  model?: { id: string };
+  context_window?: { context_window_size: number; used_percentage?: number };
+  rate_limits?: {
+    five_hour?: { used_percentage: number; resets_at?: number };
+    seven_day?: { used_percentage: number; resets_at?: number };
+  };
+}
+
 /** Mirrors Go transcript.Message (spec §4.6). */
 export interface ChatMessage {
+  changed_paths?: string[];
   id: string;
-  role: "user" | "assistant";
-  kind: "text" | "tool";
+  role: "user" | "assistant" | "system";
+  kind: "text" | "tool" | "compact";
   text: string;
   tool_name: string;
+  completed?: boolean;
+  input_fields?: string[];
+  result_bytes?: number;
+  context_input_tokens?: number;
+  edit?: { file: string; before: string; after: string };
   is_error: boolean;
 }
 
@@ -98,19 +175,40 @@ export async function listSessions(): Promise<SessionInfo[]> {
   return ((await SessionService.List()) ?? []).map(toInfo);
 }
 
+export async function interruptSession(sessionId: string): Promise<void> {
+  await SessionService.Interrupt(sessionId);
+}
+
 /** Subscribes to session:changed and returns the unsubscribe function. */
 export function onSessionChanged(cb: (s: SessionInfo) => void): () => void {
   return Events.On(SessionChanged, (ev) => cb(toInfo(ev.data)));
 }
 
 /** Starts a new session and returns its session_id. */
-export async function newSession(): Promise<string> {
-  return SessionService.New();
+export async function newSession(model = ""): Promise<string> {
+  return model ? SessionService.NewWithModel(model) : SessionService.New();
 }
 
 /** Starts a new agent for an exited session. */
 export async function reopenSession(sessionId: string): Promise<void> {
   return SessionService.Reopen(sessionId);
+}
+
+export async function forkSession(sessionId: string, through?: string): Promise<string> {
+  return through ? SessionService.ForkThrough(sessionId, through) : SessionService.Fork(sessionId);
+}
+
+export async function changeModel(
+  sessionId: string,
+  model: string,
+  effort: string,
+  fastMode: boolean,
+): Promise<void> {
+  await SessionService.ChangeModel(sessionId, model, effort, fastMode);
+}
+
+export async function changePermissionMode(sessionId: string, mode: string) {
+  await SessionService.ChangePermissionMode(sessionId, mode);
 }
 
 /** Ends a session and removes its tab. */
@@ -119,7 +217,20 @@ export async function closeSession(sessionId: string): Promise<void> {
 }
 
 /** Pastes text into the session's terminal and submits it. */
-export async function sendMessage(sessionId: string, text: string): Promise<void> {
+export async function listCommandCatalog(sessionId: string) {
+  return (await SessionService.CommandCatalog(sessionId)) ?? [];
+}
+
+export async function searchSessionFiles(sessionId: string, query: string) {
+  return (await SessionService.SearchFiles(sessionId, query)) ?? [];
+}
+
+export async function sendMessage(
+  sessionId: string,
+  text: string,
+  receiptId?: string,
+): Promise<void> {
+  if (receiptId) return SessionService.SendTracked(sessionId, text, receiptId);
   return SessionService.Send(sessionId, text);
 }
 
@@ -128,9 +239,76 @@ export async function listMessages(sessionId: string): Promise<ChatMessage[]> {
   return ((await SessionService.Messages(sessionId)) ?? []) as ChatMessage[];
 }
 
+export async function listSubagents(sessionId: string) {
+  return (await SessionService.Subagents(sessionId)) ?? [];
+}
+
+export async function listSubagentMessages(sessionId: string, id: string): Promise<ChatMessage[]> {
+  return ((await SessionService.SubagentMessages(sessionId, id)) ?? []) as ChatMessage[];
+}
+
 /** Returns the surfaces of one session in store order. */
 export async function listSurfaces(sessionId: string): Promise<Surface[]> {
   return ((await CanvasService.Surfaces(sessionId)) ?? []) as Surface[];
+}
+
+export async function runCanvasAPI(call: APICall): Promise<unknown> {
+  return CanvasAPI.Run(call);
+}
+
+export async function registerCanvasAPI(
+  name: string,
+  endpoint: string,
+  query: string[],
+  schema: string,
+): Promise<void> {
+  await CanvasAPI.Register(name, endpoint, query, schema);
+}
+
+export async function checkCanvasAPI(name: string, args: Record<string, unknown>): Promise<void> {
+  await CanvasAPI.Check(name, args);
+}
+
+export async function deleteCanvasPage(
+  sessionId: string,
+  page: string,
+  cards: SurfaceReference[],
+): Promise<void> {
+  await SessionService.DeleteCanvasPage(sessionId, page, cards);
+}
+
+export async function deleteCanvasCard(sessionId: string, card: SurfaceReference): Promise<void> {
+  await SessionService.DeleteCanvasCard(sessionId, card);
+}
+
+export async function deleteCanvasPanel(sessionId: string, panel: SurfaceReference): Promise<void> {
+  await SessionService.DeleteCanvasPanel(sessionId, panel);
+}
+
+export async function confirmCanvasDelete(title: string, message: string): Promise<boolean> {
+  const chosen = await Dialogs.Question({
+    Title: title,
+    Message: message,
+    Buttons: [{ Label: "취소", IsCancel: true, IsDefault: true }, { Label: "삭제" }],
+  });
+  return chosen === "삭제";
+}
+
+export async function confirmConversationClear(): Promise<boolean> {
+  const chosen = await Dialogs.Question({
+    Title: "현재 대화의 컨텍스트를 비울까요?",
+    Message: "같은 탭에서 새 대화를 시작합니다. 현재 캔버스는 계속 사용할 수 있습니다.",
+    Buttons: [{ Label: "취소", IsDefault: true, IsCancel: true }, { Label: "계속" }],
+  });
+  return chosen === "계속";
+}
+
+export async function undoCanvasDelete(sessionId: string): Promise<Surface[]> {
+  return ((await SessionService.UndoCanvasDelete(sessionId)) ?? []) as Surface[];
+}
+
+export async function copyCanvasRequest(text: string): Promise<void> {
+  await Clipboard.SetText(text);
 }
 
 /** Subscribes to surface changes of every session. */
@@ -193,8 +371,14 @@ export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): (
 }
 
 /** Subscribes to terminal:output of every session. `data` is base64. */
-export function onTerminalOutput(cb: (sessionId: string, data: string) => void): () => void {
-  return Events.On(TerminalOutput, (ev) => cb(ev.data.session_id, ev.data.data));
+export function onTerminalOutput(
+  cb: (sessionId: string, data: string, end: number) => void,
+): () => void {
+  return Events.On(TerminalOutput, (ev) => cb(ev.data.session_id, ev.data.data, ev.data.end));
+}
+
+export async function terminalOutput(sessionId: string): Promise<{ data: string; end: number }> {
+  return TerminalService.Output(sessionId);
 }
 
 /** Writes user input to the session's terminal. */

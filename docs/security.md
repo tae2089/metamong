@@ -20,7 +20,7 @@
 ## 3. 토큰 검증
 
 - 모든 MCP 요청과 hook 요청(`/hooks/<event>`)은 같은 토큰 middleware(`mcpserver.RequireToken`)를 거친다. middleware를 거치지 않는 경로를 만들지 않는다.
-- Hook 요청 본문은 로그에 남기지 않는다. 본문에는 프롬프트와 도구 입력 · 출력이 들어 있다. 이벤트는 URL 경로로만 구분하고, 본문에서는 최상위 `transcript_path`만 꺼낸다. 본문은 1MiB로 제한한다(spec §4.4).
+- Hook 요청 본문은 로그에 남기지 않는다. 이벤트는 URL 경로로만 구분한다. 본문은 1MiB로 제한하고 `transcript_path`를 읽는다. Bash 명령과 Edit·Write·MultiEdit 입력은 해당 세션의 권한 대기 카드에 사용한다. `AskUserQuestion`은 같은 세션에 질문을 표시하고 검증된 선택값을 원래 HTTP 요청에 돌려준다. 권한 결정은 지속 허용 규칙을 생성하지 않는다.
 - transcript 경로는 절대 경로, `.jsonl`, 심볼릭 링크를 푼 실제 경로가 `<Claude 설정 폴더>/projects/` 아래일 때만 연다(spec §4.6). 경로 값은 로그에 남기지 않는다. 대화 화면으로는 글과 도구 이름만 보내고 도구 입력 · 결과 본문은 보내지 않는다.
 - 비교는 `crypto/subtle.ConstantTimeCompare`로 한다. `==`, `bytes.Equal`, `strings.EqualFold`를 쓰지 않는다.
 - 헤더가 없거나, `Bearer ` 형식이 아니거나, 값이 틀리면 401로 거부한다. 거부 응답에 기대 값의 힌트를 넣지 않는다.
@@ -46,8 +46,14 @@ agent payload는 **신뢰하지 않는 입력**이다.
 
 ## 5. Wails 바인딩
 
-- 바인딩된 서비스의 공개 메서드는 모두 WebView에서 호출할 수 있다. 그래서 읽기 전용만 바인딩한다 ([`architecture.md`](architecture.md) §3).
-- 예외는 `desktop.TerminalService`(`Write`, `Resize`)와 `desktop.SessionService`(`New`, `Reopen`, `Close`, `Send`, `List`)다. 사용자가 터미널과 입력창에 입력하고 세션 탭을 열고 닫으려면 WebView가 이 일을 할 수 있어야 한다(spec §4.5). 이 서비스들은 WebView를 믿는다는 전제에 선다. WebView에서 코드가 실행되면 agent에 명령을 입력하고 agent를 띄울 수 있다. 그래서 Agent가 보낸 payload와 transcript 글을 A2UI · vega-embed · 글자로만 렌더하고 raw HTML을 넣지 않는 규칙(§4)이 이 경로의 유일한 방어선이다.
+- 바인딩된 서비스의 공개 메서드는 모두 WebView에서 호출할 수 있다. 그래서 읽기 전용만 바인딩한다. 예외는 아래에 적은 `TerminalService` · `SessionService`와 `canvas.API`의 `Register` · `Check`뿐이다 ([`architecture.md`](architecture.md) §3).
+- 세션과 터미널 입력은 `desktop.TerminalService`와 `desktop.SessionService`에 바인딩한다(spec §4.5). WebView에서 코드가 실행되면 agent에 명령을 입력하고 agent를 띄울 수 있다. Agent의 payload와 transcript는 A2UI · vega-embed · 글자로만 렌더한다(§4).
+- `canvas.API`는 사용자 설정에 등록된 목적지와 읽기 작업만 호출한다. WebView가 전한 세션, surface revision, 작업 선언과 인자를 모두 검증한다. 자격 증명은 Go에서만 해석한다(spec §4.13).
+- `canvas.API.Register`는 WebView가 사용자 설정 파일(`canvas-api.json`)에 쓰는 예외다. 앱 설정 화면의 사용자 동작으로만 부른다. WebView에서 코드가 실행되면 읽기 작업을 하나 더 등록할 수 있으므로 아래로 범위를 줄인다.
+  - 파일로 등록한 작업과 같은 URL·쿼리·응답 스키마 검증을 거친다. 목적지는 HTTPS 또는 IP가 루프백인 HTTP만 허용하고 GET만 보내며 리다이렉트는 거부한다.
+  - `bearer`를 받지 않는다. 자격 증명이 필요한 작업은 사용자가 파일에 직접 넣는다.
+  - 이미 있는 이름은 덮어쓰지 않는다.
+- `canvas.API.Check`(시험 호출)는 이미 등록된 작업에만 GET을 보내고 연결 · 스키마 상태만 반환한다. 응답 본문은 돌려주지 않는다.
 - `SessionService`는 경로, 명령줄 인자, 환경변수를 받지 않는다. 작업 폴더는 `~/.metamong`으로 고정이다. 폴더 검사와 설정 파일(`.mcp.json` · `.claude/settings*.json`) 경고는 spec §4.2를 따른다. 설정 파일이 있어도 지우지 않고 경고만 한다. 시작을 막지 않는 이유: 사용자가 일부러 넣은 설정일 수 있고, agent가 이 파일을 쓰려면 Claude Code의 파일 쓰기 권한 확인을 거쳐야 한다. 대신 세션이 이미 이 설정을 읽은 뒤에 배너가 뜰 수 있다. `Reopen`은 이번 실행에서 끝난 세션 ID만 받는다. 동시에 실행하는 세션은 8개로 제한한다.
 - 캔버스 렌더링 코드는 Go 바인딩을 호출하지 않는다. 폼 제출만 정해진 이벤트로 보낸다.
 - 백엔드는 폼 제출 이벤트의 `surface_id`가 실제 대기 중인 요청인지 확인한다. 모르는 ID는 무시하고 로그만 남긴다.
@@ -56,6 +62,7 @@ agent payload는 **신뢰하지 않는 입력**이다.
 
 - `exec.Command`에 셸 문자열을 넘기지 않는다(`sh -c` 금지). 인자는 슬라이스로 넘긴다.
 - 자식 환경변수는 부모 환경에 필요한 값만 더한다. 토큰을 명령줄 인자로 넘기지 않는다. 명령줄 인자는 `ps`로 보인다.
+- 출시판은 검증 변수를 읽지 않는다. `METAMONG_LIVE_CHECK_DIR`(작업 폴더 변경, 세션 저장 끔)와 `METAMONG_LIVE_CANVAS_SEND`(캔버스 자동 제출)는 `livecheck` 빌드 태그로 만든 `verify:live` 바이너리만 읽는다. 태그가 없으면 환경에 값이 있어도 무시한다.
 
 ## 7. 비밀값 다루기
 

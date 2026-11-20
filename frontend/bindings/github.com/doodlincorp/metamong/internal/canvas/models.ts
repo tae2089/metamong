@@ -6,6 +6,17 @@
 import * as surface$0 from "../surface/models.js";
 
 /**
+ * APICall identifies a declared action and carries its resolved parameters.
+ */
+export interface APICall {
+    "session_id": string;
+    "surface_id": string;
+    "revision": number;
+    "operation": string;
+    "arguments": { [_ in string]?: any } | null;
+}
+
+/**
  * SurfaceChanged is the surface:changed payload (spec §4.5).
  */
 export interface SurfaceChanged {

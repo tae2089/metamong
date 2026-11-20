@@ -41,12 +41,12 @@ func (f *fakeRenderer) Render(s surface.Surface) (surface.Surface, surface.Statu
 	return s, f.stat, nil
 }
 
-// validatingRenderer rejects surfaces the way the real store does and
-// records what reached it.
+// validatingRenderer rejects surfaces with the real store and records what
+// reached it.
 type validatingRenderer struct{ fakeRenderer }
 
 func (v *validatingRenderer) Render(s surface.Surface) (surface.Surface, surface.Status, error) {
-	if err := s.Validate(); err != nil {
+	if _, _, err := surface.NewStore().Upsert(s); err != nil {
 		return surface.Surface{}, "", fmt.Errorf("render surface: %w", err)
 	}
 	return v.fakeRenderer.Render(s)
@@ -253,6 +253,24 @@ func TestHandler_RenderUI_NoLayoutLeavesItUnset(t *testing.T) {
 	}
 }
 
+func TestHandler_RenderUI_AcceptsPageAndPanelDisplay(t *testing.T) {
+	renderer := &validatingRenderer{}
+	cs := connect(t, newServer(t, renderer))
+	for _, args := range []map[string]any{{"page": "Orders"}, {"display": "panel"}} {
+		args["surface_id"] = "sales"
+		args["kind"] = "vega-lite"
+		args["payload"] = map[string]any{"mark": "bar"}
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "render_ui", Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool() = %v, %v", res, err)
+		}
+	}
+	got, err := json.Marshal(renderer.rendered())
+	if err != nil || !strings.Contains(string(got), `"page":"Orders"`) || !strings.Contains(string(got), `"display":"panel"`) {
+		t.Fatalf("rendered = %s, %v", got, err)
+	}
+}
+
 func TestHandler_RenderUI_AcceptsA2UIMessageList(t *testing.T) {
 	renderer := &fakeRenderer{}
 	cs := connect(t, newServer(t, renderer))
@@ -295,6 +313,41 @@ func TestHandler_RenderUI_InvalidInputIsToolErrorWithCause(t *testing.T) {
 			name:  "null payload",
 			args:  map[string]any{"surface_id": "x", "kind": "vega-lite", "payload": nil},
 			cause: "payload is required",
+		},
+		{
+			name:  "a2ui payload that is a string",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": "createSurface"},
+			cause: "a2ui payload must be a JSON array",
+		},
+		{
+			name:  "a2ui payload that is an object",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": map[string]any{"version": "1.0"}},
+			cause: "a2ui payload must be a JSON array",
+		},
+		{
+			name:  "null page",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "page": nil},
+			cause: "page",
+		},
+		{
+			name:  "null display",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "display": nil},
+			cause: "display",
+		},
+		{
+			name:  "page too long",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "page": strings.Repeat("한", 41)},
+			cause: "page",
+		},
+		{
+			name:  "page with surrounding whitespace",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "page": " Orders "},
+			cause: "page",
+		},
+		{
+			name:  "page with a control character",
+			args:  map[string]any{"surface_id": "x", "kind": "a2ui", "payload": []any{}, "page": "Or\x00ders"},
+			cause: "page",
 		},
 		{
 			name:  "vega-lite payload with an external url",
@@ -420,6 +473,19 @@ func TestHandler_Initialize_InstructsAgentAboutCanvas(t *testing.T) {
 	for _, want := range []string{"Metamong", "canvas", "render_ui", "request_input", "vega-lite", "a2ui", "layout"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Instructions missing %q; the agent learns it runs in Metamong from them\ngot: %q", want, got)
+		}
+	}
+}
+
+func TestHandler_Initialize_LimitsAPIButtonsToConfirmedOperations(t *testing.T) {
+	cs := connect(t, newServer(t, &fakeRenderer{}))
+
+	got := cs.InitializeResult().Instructions
+	// spec §5.0: an API button only for an operation the user or trusted
+	// registration info confirmed, never a guessed one.
+	for _, want := range []string{"metamong_api", "Only offer", "trusted registration", "Do not guess"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Instructions missing %q\ngot: %q", want, got)
 		}
 	}
 }

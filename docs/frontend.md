@@ -50,14 +50,15 @@ frontend/src/
 ## 2. 캔버스 데이터 흐름
 
 - 시작할 때 `canvas.Service.Surfaces(sessionId)`를 호출해 그 세션의 기존 surface를 그린다. 페이지를 새로 고쳐도 캔버스가 복원된다.
-- 이후에는 `surface:changed` 이벤트를 받는다. 이벤트 데이터는 `surface.Surface` JSON(`id`, `kind`, `title`, `payload`, `revision`, `layout`)이다.
+- 이후에는 `surface:changed` 이벤트를 받는다. 이벤트 데이터는 `surface.Surface` JSON(`id`, `kind`, `title`, `payload`, `revision`, `layout`, `page`, `display`, `input`)이다.
 - 같은 `id`는 기존 카드를 갱신하고, 새 `id`는 끝에 카드를 추가한다. Go `Store`의 순서 규칙과 같다.
 - `revision`은 `Store`가 쓰기마다 올리는 번호다. 동시 렌더의 이벤트와 초기 목록은 순서가 뒤바뀔 수 있다. 그래서 카드는 `revision`이 더 클 때만 바꾼다.
 - 초기 목록 로드가 실패하면 빈 상태가 아니라 오류 문구를 보인다. 이벤트는 계속 받는다.
 - 이벤트 이름 문자열은 Go 상수 `canvas.EventSurfaceChanged`와 같아야 한다.
 - 나머지 앱 이벤트(`terminal:output`, `agent:status`, `input:closed`, `form:submit`, `form:cancel`, `form:rejected`)의 이름과 payload는 spec §4.5가 기준이다. Go 상수는 `internal/desktop`의 `Event*`다.
 - 초기 로드와 이벤트가 겹쳐도 결과가 같아야 한다. 같은 surface를 두 번 적용해도 카드가 하나다.
-- 카드 배치(spec §4.9)는 `canvas-layout.ts`의 순수 함수가 정한다. 캔버스는 surface 목록이 바뀔 때마다 `arrange`로 모든 카드의 칸을 다시 정하고, 카드에 `grid-column` · `grid-row`로 건다. 카드의 DOM 순서는 surface 순서 그대로다.
+- 카드 배치(spec §4.9)는 `canvas-layout.ts`의 순수 함수가 정한다. 캔버스는 surface 목록이 바뀔 때마다 페이지별로 `arrange`를 적용한다. `display: "panel"`인 surface는 그리드에서 제외한다. 사용자 배치를 저장할 때 페이지를 같이 기록하고, 카드가 다른 페이지나 패널로 바뀌면 이전 배치를 지운다.
+- 페이지 전환은 같은 페이지에 남은 폼의 입력을 유지한다. 다른 페이지의 대기 중 폼은 “폼으로 이동” 버튼으로 연다(spec §4.10).
 - 끌기는 카드가 시작하고 캔버스가 처리한다. 카드는 제목 줄(버튼 제외)이나 크기 손잡이에서 누르면 `card-grab`(`{mode, pointerId, x, y}`)을 올린다. 캔버스는 누른 순간의 배치를 기억하고, 끄는 동안 `window`의 `pointermove`로 그 배치에서 몇 칸 움직였는지 계산한다. 끄는 카드는 고정하고 나머지를 다시 쌓는다. `pointerup`이면 빈 행을 없애고, 배치가 바뀌었으면 `localStorage`(`metamong.canvasLayout.<session_id>`)에 저장한다. `pointercancel`이면 누르기 전 배치로 되돌린다. 누른 포인터가 아닌 포인터의 이벤트는 무시한다. 끄는 동안 surface가 바뀌면 누른 순간의 배치에 `arrange`를 다시 적용해, 새 카드도 칸을 받고 끄던 미리보기는 그대로 둔다. 연결이 끊기면 `window` 리스너를 뗀다.
 - 캔버스 너비는 `ResizeObserver`로 본다. 600px보다 좁으면 카드에 `order`로 배치 순서를 주고 한 줄씩 쌓으며, 카드에 끌기와 손잡이를 끈다.
 - 세션 닫기(`Close`)가 성공하면 앱이 그 세션의 저장 배치를 지운다.
@@ -71,10 +72,10 @@ frontend/src/
 - 새 payload(더 큰 `revision`)가 오면 `MessageProcessor`를 새로 만든다. 이전 surface는 통째로 버린다. spec §5.1의 `deleteSurface` 뒤 다시 만들기와 결과가 같다. 입력 중이던 폼 값은 남지 않는다.
 - `@a2ui/lit`의 `<a2ui-surface>`로 그린다. 이 요소는 light DOM에 그리므로 카드의 shadow DOM 안에 들어간다.
 - `MessageProcessor`의 action 리스너가 A2UI 버튼의 `action`(`event`)을 받는다. `metamong-a2ui-surface`는 이를 `metamong-action` 이벤트(`{name, context}`)로 올린다. `context`는 데이터 바인딩(`{"@path": ...}`)이 풀린 값이다. `functionCall` action은 로컬에서 실행되고 이벤트가 되지 않는다.
-- 폼 입력 상태는 카드의 `surface.input`이 기준이다(spec §5.2). `input`이 없는 카드(`render_ui`)는 action을 보내지 않는다.
-  - `waiting`: 카드 머리에 "취소" 버튼을 둔다. `metamong-action`이 오면 `form:submit`(`values` = `context`), "취소"를 누르면 `form:cancel`을 보낸다. 둘 다 그 카드의 `session_id` · `surface_id` · `revision`을 싣는다. 보내는 동안과 보낸 뒤에는 폼을 잠근다. 보내기가 실패하거나, 보내는 중 같은 `session_id` · `surface_id` · `revision`의 `form:rejected`가 오면 잠금을 풀고 카드에 `role="alert"`로 알린다.
-  - `submitted` · `cancelled` · `timeout`: 폼을 잠그고 결과(제출됨 · 취소됨 · 시간 초과)를 보인다. "취소" 버튼은 없다.
-  - 잠금은 `<a2ui-surface>`에 `inert`를 걸고, 잠긴 동안 온 action은 버린다.
+- 일반 카드와 대기 중이거나 끝난 폼의 `open` action은 `context.surface_id`를 캔버스에 전해 세부 패널을 연다. 폼 제출 이벤트와 Agent 메시지는 보내지 않는다(spec §4.11). 1단계의 일반 카드에서는 그 밖의 action을 무시한다.
+- 폼 입력 상태는 카드의 `surface.input`이 기준이다(spec §5.2). `waiting` 카드에는 "취소" 버튼을 둔다. `open` 이외의 `metamong-action`은 `form:submit`(`values` = `context`), "취소"는 `form:cancel`을 보낸다. 둘 다 그 카드의 `session_id` · `surface_id` · `revision`을 싣는다. 보내는 동안과 보낸 뒤에는 폼을 잠근다. 보내기가 실패하거나, 보내는 중 같은 `session_id` · `surface_id` · `revision`의 `form:rejected`가 오면 잠금을 풀고 카드에 `role="alert"`로 알린다.
+  - `submitted` · `cancelled` · `timeout`: 결과(제출됨 · 취소됨 · 시간 초과)를 보인다. 입력과 로컬 `open` 이외의 버튼을 잠그고 "취소" 버튼은 숨긴다.
+  - 제출 결과를 기다리는 동안에는 `<a2ui-surface>` 전체에 `inert`를 건다. 끝난 폼에서는 렌더된 입력과 다른 버튼에 `inert`를 걸고, action을 처리할 때도 `open`만 통과시킨다.
 - 캔버스는 `input:closed`를 surface id별로 기억한다. 같은 `revision`의 `waiting` 폼에만 적용한다. 그래서 `input:closed`가 폼보다 먼저 와도 끝난 상태가 이긴다. 같은 `revision`의 두 복사본은 끝난 쪽을 남긴다.
 
 ## 4. Vega-Lite

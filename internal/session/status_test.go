@@ -90,6 +90,9 @@ func (e *sessionEnv) hookSettings(t *testing.T) hookSettings {
 func (e *sessionEnv) hookURL(t *testing.T, event string) string {
 	t.Helper()
 	groups := e.hookSettings(t).Hooks[event]
+	if event == "PreToolUse" && len(groups) == 3 {
+		groups = groups[:1]
+	}
 	if len(groups) != 1 || len(groups[0].Hooks) != 1 {
 		t.Fatalf("hook settings for %s = %+v, want one hook", event, groups)
 	}
@@ -150,13 +153,18 @@ func TestSession_Start_WritesHookSettings(t *testing.T) {
 	}
 	slices.Sort(events)
 	wantEvents := []string{
-		"PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse",
-		"Stop", "StopFailure", "UserPromptSubmit",
+		"Notification", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse",
+		"SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit",
 	}
 	if !slices.Equal(events, wantEvents) {
 		t.Errorf("hook events = %v, want %v", events, wantEvents)
 	}
 	for ev, groups := range settings.Hooks {
+		if ev == "PreToolUse" && len(groups) == 3 {
+			checkHookGroups(t, "AskUserQuestion", groups[1:2])
+			checkHookGroups(t, "PreBash", groups[2:])
+			groups = groups[:1]
+		}
 		checkHookGroups(t, ev, groups)
 	}
 }
@@ -168,9 +176,18 @@ func checkHookGroups(t *testing.T, ev string, groups []hookGroup) {
 		t.Errorf("%s hooks = %+v, want one hook", ev, groups)
 		return
 	}
-	wantMatcher := ""
-	if ev == "PreToolUse" {
-		wantMatcher = "mcp__metamong__request_input"
+	wantMatcher := map[string]string{"SessionStart": "clear", "SessionEnd": "clear", "PreToolUse": "mcp__metamong__request_input", "PreBash": "Bash"}[ev]
+	wantPath := "/hooks/" + ev
+	wantTimeout := 5
+	switch ev {
+	case "AskUserQuestion":
+		wantMatcher = "AskUserQuestion"
+		wantTimeout = 75
+	case "PermissionRequest":
+		wantTimeout = 75
+	case "Notification":
+		wantMatcher = "idle_prompt"
+		wantPath = "/hooks/idle_prompt"
 	}
 	if groups[0].Matcher != wantMatcher {
 		t.Errorf("%s matcher = %q, want %q", ev, groups[0].Matcher, wantMatcher)
@@ -181,15 +198,15 @@ func checkHookGroups(t *testing.T, ev string, groups []hookGroup) {
 		t.Errorf("%s url: %v", ev, err)
 		return
 	}
-	if h.Type != "http" || u.Hostname() != "127.0.0.1" || u.Path != "/hooks/"+ev {
-		t.Errorf("%s hook = %+v, want http hook to 127.0.0.1/hooks/%s", ev, h, ev)
+	if h.Type != "http" || u.Hostname() != "127.0.0.1" || u.Path != wantPath {
+		t.Errorf("%s hook = %+v, want http hook to 127.0.0.1%s", ev, h, wantPath)
 	}
 	if h.Headers["Authorization"] != "Bearer $METAMONG_MCP_TOKEN" ||
 		!slices.Equal(h.AllowedEnvVars, []string{"METAMONG_MCP_TOKEN"}) {
 		t.Errorf("%s hook auth = %v %v, want token env reference", ev, h.Headers, h.AllowedEnvVars)
 	}
-	if h.Timeout != 5 {
-		t.Errorf("%s hook timeout = %d, want 5", ev, h.Timeout)
+	if h.Timeout != wantTimeout {
+		t.Errorf("%s hook timeout = %d, want %d", ev, h.Timeout, wantTimeout)
 	}
 }
 
@@ -201,6 +218,8 @@ func TestSession_Hooks_ReportStatusOnChange(t *testing.T) {
 		event string
 		want  session.Status // "" means no report
 	}{
+		{"PostToolUse", ""},
+		{"PostToolUseFailure", ""},
 		{"UserPromptSubmit", session.StatusWorking},
 		{"PostToolUse", ""},
 		{"PermissionRequest", session.StatusBlocked},
@@ -208,7 +227,11 @@ func TestSession_Hooks_ReportStatusOnChange(t *testing.T) {
 		{"PreToolUse", session.StatusBlocked},
 		{"PostToolUse", session.StatusWorking},
 		{"Stop", session.StatusDone},
+		{"PostToolUse", ""},
+		{"PostToolUseFailure", ""},
 		{"StopFailure", ""},
+		{"UserPromptSubmit", session.StatusWorking},
+		{"Notification", session.StatusDone},
 		{"UserPromptSubmit", session.StatusWorking},
 		{"StopFailure", session.StatusDone},
 	}
@@ -236,7 +259,7 @@ func TestSession_Hooks_RejectBadRequests(t *testing.T) {
 	if code := postHook(t, stopURL, "wrong"); code != http.StatusUnauthorized {
 		t.Errorf("hook with wrong token status = %d, want 401", code)
 	}
-	unknown := strings.TrimSuffix(stopURL, "Stop") + "Notification"
+	unknown := strings.TrimSuffix(stopURL, "Stop") + "SessionUnknown"
 	if code := postHook(t, unknown, token); code != http.StatusNotFound {
 		t.Errorf("unknown hook event status = %d, want 404", code)
 	}

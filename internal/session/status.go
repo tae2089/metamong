@@ -27,14 +27,25 @@ type StatusSink interface {
 	AgentStatus(sessionID string, st Status)
 }
 
+type permissionModeSink interface {
+	AgentPermissionMode(sessionID, mode string)
+}
+
+type submittedPromptSink interface {
+	AgentSubmittedPrompt(sessionID, text, promptID string)
+	AgentCompletedPrompt(sessionID, promptID string, failed bool)
+}
+
 const (
 	hookPathPrefix     = "/hooks/"
 	hookTimeoutSeconds = 5
 )
 
 // hookEvents maps each Claude Code hook event Metamong listens to onto the
-// status it means (spec §4.4).
+// status it means (spec §4.4). An empty status only updates transcript metadata.
 var hookEvents = map[string]Status{
+	"SessionEnd":         "",
+	"SessionStart":       "",
 	"UserPromptSubmit":   StatusWorking,
 	"PostToolUse":        StatusWorking,
 	"PostToolUseFailure": StatusWorking,
@@ -42,12 +53,13 @@ var hookEvents = map[string]Status{
 	"PreToolUse":         StatusBlocked,
 	"Stop":               StatusDone,
 	"StopFailure":        StatusDone,
+	"idle_prompt":        StatusDone,
 }
 
 // hookSettings returns the --settings JSON that sends every event in
 // hookEvents to baseURL+"/hooks/<event>". Like the MCP config, it holds
 // only a reference to TokenEnv, never the token value.
-func hookSettings(baseURL string) ([]byte, error) {
+func hookSettings(baseURL string, fastMode *bool, statusline string) ([]byte, error) {
 	// The keys follow Claude Code's settings format, not this repo's JSON
 	// style.
 	type hook struct {
@@ -70,12 +82,36 @@ func hookSettings(baseURL string) ([]byte, error) {
 			AllowedEnvVars: []string{TokenEnv},
 			Timeout:        hookTimeoutSeconds,
 		}}}
-		if event == "PreToolUse" {
+		switch event {
+		case "SessionStart", "SessionEnd":
+			g.Matcher = "clear"
+		case "PermissionRequest":
+			g.Hooks[0].Timeout = permissionHookTimeoutSeconds
+		case "PreToolUse":
 			g.Matcher = requestInputTool
+		case "idle_prompt":
+			g.Matcher = event
+			event = "Notification"
 		}
 		hooks[event] = []group{g}
+		if event == "PreToolUse" {
+			question := g.Hooks[0]
+			question.URL = baseURL + hookPathPrefix + "AskUserQuestion"
+			question.Timeout = permissionHookTimeoutSeconds
+			hooks[event] = append(hooks[event], group{Matcher: "AskUserQuestion", Hooks: []hook{question}})
+			beforeBash := g.Hooks[0]
+			beforeBash.URL = baseURL + hookPathPrefix + "PreBash"
+			hooks[event] = append(hooks[event], group{Matcher: "Bash", Hooks: []hook{beforeBash}})
+		}
 	}
-	b, err := json.Marshal(map[string]any{"hooks": hooks})
+	settings := map[string]any{"hooks": hooks}
+	if fastMode != nil {
+		settings["fastMode"] = *fastMode
+	}
+	if statusline != "" {
+		settings["statusLine"] = map[string]string{"type": "command", "command": statusline}
+	}
+	b, err := json.Marshal(settings)
 	if err != nil {
 		return nil, fmt.Errorf("encode hook settings: %w", err)
 	}
@@ -90,16 +126,28 @@ type statusReporter struct {
 	sink      StatusSink
 	// transcript takes transcript_path from hook bodies. Nil means the
 	// body is not read.
-	transcript *transcriptReporter
+	transcript  *transcriptReporter
+	permissions *permissions
+	bash        bashChanges
 
-	mu   sync.Mutex // guards last and serializes sink calls
-	last Status
+	mu       sync.Mutex // guards status and prompt identity, and serializes status sink calls
+	last     Status
+	promptID string
 }
 
-func (r *statusReporter) report(st Status) {
+func (r *statusReporter) report(st Status, event, promptID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if event == "UserPromptSubmit" {
+		r.promptID = promptID
+	}
+	if (event == "Stop" || event == "StopFailure") && promptID != "" && r.promptID != "" && promptID != r.promptID {
+		return
+	}
 	if r.last == st || r.last == StatusExited {
+		return
+	}
+	if (event == "PostToolUse" || event == "PostToolUseFailure") && r.last != StatusBlocked {
 		return
 	}
 	r.last = st
@@ -110,23 +158,128 @@ func (r *statusReporter) report(st Status) {
 }
 
 // ServeHTTP handles one hook request. The event comes only from the path.
-// From the body it takes only transcript_path (spec §4.4); a bad body still
-// reports the status.
+// It reads the transcript path and the details of supported permission requests.
+// A bad body still reports the status.
 func (r *statusReporter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	st, ok := hookEvents[strings.TrimPrefix(req.URL.Path, hookPathPrefix)]
+	if req.URL.Path == usagePath {
+		r.reportUsage(w, req)
+		return
+	}
+	event := strings.TrimPrefix(req.URL.Path, hookPathPrefix)
+	st, ok := hookEvents[event]
+	if event == "AskUserQuestion" {
+		st, ok = StatusBlocked, true
+	}
+	if event == "PreBash" {
+		r.reportBashChanges(event, readHookBody(w, req.Body))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if !ok {
 		http.NotFound(w, req)
 		return
 	}
-	if r.transcript != nil {
-		r.transcript.fromBody(w, req.Body)
+	body := r.readStatusBody(w, req, event)
+	r.reportBashChanges(event, body)
+	if event == "SessionEnd" {
+		if r.transcript != nil {
+			r.transcript.clearFromBody(body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
-	r.report(st)
+	if event == "SessionStart" && !isClearStart(body) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	r.reportTranscript(body)
+	r.reportPermissionMode(body)
+	prompt := readPromptEvent(event, body)
+	if st != "" {
+		r.report(st, event, prompt.ID)
+	}
+	r.reportPromptEvent(event, prompt)
+	if event == "AskUserQuestion" {
+		r.offerQuestion(w, req, body)
+		return
+	}
+	if event == "PermissionRequest" {
+		if tool, details := permissionDetails(body); strings.TrimSpace(details) != "" {
+			r.permissions.handle(req.Context(), w, tool, details)
+			return
+		}
+	}
 	// An empty 2xx body means "no decision" to Claude Code.
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (r *statusReporter) readStatusBody(w http.ResponseWriter, req *http.Request, event string) []byte {
+	if r.transcript != nil || event == "PermissionRequest" || event == "AskUserQuestion" {
+		return readHookBody(w, req.Body)
+	}
+	return nil
+}
+
+func (r *statusReporter) reportTranscript(body []byte) {
+	if r.transcript != nil && body != nil {
+		r.transcript.fromBody(body)
+	}
+}
+
+func isClearStart(body []byte) bool {
+	var hook struct {
+		Source string `json:"source"`
+	}
+	return json.Unmarshal(body, &hook) == nil && hook.Source == "clear"
+}
+
+type promptEvent struct {
+	Prompt string `json:"prompt"`
+	ID     string `json:"prompt_id"`
+}
+
+func readPromptEvent(event string, body []byte) promptEvent {
+	if event != "UserPromptSubmit" && event != "Stop" && event != "StopFailure" {
+		return promptEvent{}
+	}
+	var hook promptEvent
+	if json.Unmarshal(body, &hook) != nil {
+		return promptEvent{}
+	}
+	return hook
+}
+
+func (r *statusReporter) reportPromptEvent(event string, hook promptEvent) {
+	sink, ok := r.sink.(submittedPromptSink)
+	if !ok {
+		return
+	}
+	if event == "UserPromptSubmit" && hook.Prompt != "" {
+		sink.AgentSubmittedPrompt(r.sessionID, hook.Prompt, hook.ID)
+	}
+	if event != "UserPromptSubmit" && hook.ID != "" {
+		sink.AgentCompletedPrompt(r.sessionID, hook.ID, event == "StopFailure")
+	}
+}
+
+func (r *statusReporter) reportPermissionMode(body []byte) {
+	sink, ok := r.sink.(permissionModeSink)
+	if !ok || len(body) == 0 {
+		return
+	}
+	var hook struct {
+		Mode string `json:"permission_mode"`
+	}
+	if json.Unmarshal(body, &hook) != nil {
+		return
+	}
+	switch hook.Mode {
+	case "default", "manual", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions":
+		sink.AgentPermissionMode(r.sessionID, hook.Mode)
+	}
 }

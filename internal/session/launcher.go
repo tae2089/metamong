@@ -1,13 +1,16 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/doodlincorp/metamong/internal/mcpserver"
 )
@@ -22,6 +25,10 @@ const mcpServerTimeoutMillis = 3_600_000
 
 // ErrAgentNotFound is returned when the agent executable cannot be found.
 var ErrAgentNotFound = errors.New("agent executable not found")
+
+// ErrMCPServerNameTaken means the agent's own MCP configuration already has
+// a server named like Metamong's (spec §6).
+var ErrMCPServerNameTaken = errors.New("claude already has an MCP server named " + mcpserver.ServerName + "; rename or remove it")
 
 // MCPConfig returns the --mcp-config JSON that points the agent at the
 // Metamong MCP server at url. It holds only a reference to TokenEnv, never
@@ -70,6 +77,13 @@ type LaunchConfig struct {
 	// Resume is the conversation to resume. Empty starts a new one
 	// (spec §4.7).
 	Resume string
+	Fork   bool
+	// Model overrides the default Claude model for this launch.
+	Model string
+	// Effort overrides Claude's reasoning level for this launch.
+	Effort string
+	// PermissionMode selects the initial mode for a resumed conversation.
+	PermissionMode string
 }
 
 // AgentLauncher builds the command that starts the agent. The session runs
@@ -95,13 +109,40 @@ func (c ClaudeCode) Command(lc LaunchConfig) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAgentNotFound, err)
 	}
+	if err := checkMCPServerName(path, lc.Dir); err != nil {
+		return nil, err
+	}
 	// --allowedTools takes every following positional argument as a tool
 	// name, so it stays last.
 	// The session stops the agent by signal to its process group (spec
 	// §4.3), not by context.
 	args := []string{"--mcp-config", lc.MCPConfigPath, "--settings", lc.SettingsPath}
+	switch lc.Model {
+	case "":
+	case "sonnet", "opus", "haiku":
+		args = append(args, "--model", lc.Model)
+	default:
+		return nil, fmt.Errorf("%w: unknown Claude model", ErrInvalidConfig)
+	}
 	if lc.Resume != "" {
 		args = append(args, "--resume", lc.Resume)
+		if lc.Fork {
+			args = append(args, "--fork-session")
+		}
+	}
+	switch lc.Effort {
+	case "":
+	case "low", "medium", "high", "xhigh", "max":
+		args = append(args, "--effort", lc.Effort)
+	default:
+		return nil, fmt.Errorf("%w: unknown Claude effort", ErrInvalidConfig)
+	}
+	switch lc.PermissionMode {
+	case "":
+	case "manual", "plan", "acceptEdits":
+		args = append(args, "--permission-mode", lc.PermissionMode)
+	default:
+		return nil, fmt.Errorf("%w: unknown Claude permission mode", ErrInvalidConfig)
 	}
 	args = append(args, "--allowedTools", renderUITool, requestInputTool)
 	//nolint:gosec // G204: path comes from LookPath; args are a list, no shell
@@ -129,4 +170,30 @@ func childEnv(base []string, set map[string]string) []string {
 		env = append(env, k+"="+v)
 	}
 	return env
+}
+
+// mcpNameCheckTimeout bounds "claude mcp get". A found server is health
+// checked, which can take a while.
+const mcpNameCheckTimeout = 15 * time.Second
+
+// checkMCPServerName returns ErrMCPServerNameTaken when Claude, run from dir,
+// already has an MCP server named mcpserver.ServerName (spec §6). When the
+// check itself fails, it logs a warning and lets the session start.
+func checkMCPServerName(path, dir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), mcpNameCheckTimeout)
+	defer cancel()
+	cmd := claudeSubcommand(ctx, path, dir, "mcp", "get", mcpserver.ServerName)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return ErrMCPServerNameTaken
+	case strings.Contains(stderr.String(), `No MCP server named "`+mcpserver.ServerName+`"`):
+		return nil
+	default:
+		// Only the error is logged; Claude's output can name the user's servers.
+		slog.Warn("cannot check the MCP server name; starting anyway", "error", err)
+		return nil
+	}
 }

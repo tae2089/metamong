@@ -173,10 +173,11 @@ Result status:
 After the request ends the form becomes read-only.`
 
 type requestInputInput struct {
-	SurfaceID      string `json:"surface_id" jsonschema:"form card identifier; a new request on the same value cancels the waiting one"`
-	Title          string `json:"title,omitempty" jsonschema:"card title shown as plain text"`
-	Payload        []any  `json:"payload" jsonschema:"A2UI v1.0 message list with input components"`
-	TimeoutSeconds *int   `json:"timeout_seconds,omitempty" jsonschema:"wait limit in seconds, 1 to 3300; default 3300"`
+	SurfaceID      string  `json:"surface_id" jsonschema:"form card identifier; a new request on the same value cancels the waiting one"`
+	Title          string  `json:"title,omitempty" jsonschema:"card title shown as plain text"`
+	Payload        []any   `json:"payload" jsonschema:"A2UI v1.0 message list with input components"`
+	Page           *string `json:"page,omitempty" jsonschema:"page name, 1 to 40 characters without surrounding whitespace or control characters; omit to keep the current page or use the default page for a new form"`
+	TimeoutSeconds *int    `json:"timeout_seconds,omitempty" jsonschema:"wait limit in seconds, 1 to 3300; default 3300"`
 }
 
 type requestInputOutput struct {
@@ -203,6 +204,10 @@ func (o requestInputOutput) MarshalJSON() ([]byte, error) {
 
 func requestInput(r Renderer, in *Inputs) mcp.ToolHandlerFor[requestInputInput, requestInputOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, args requestInputInput) (*mcp.CallToolResult, requestInputOutput, error) {
+		page, err := pageName(args.Page)
+		if err != nil {
+			return nil, requestInputOutput{}, err
+		}
 		timeout := DefaultInputTimeout
 		if args.TimeoutSeconds != nil {
 			if n := *args.TimeoutSeconds; n <= 0 || n > MaxInputTimeoutSeconds {
@@ -224,6 +229,8 @@ func requestInput(r Renderer, in *Inputs) mcp.ToolHandlerFor[requestInputInput, 
 			Title:   args.Title,
 			Payload: payload,
 			Input:   surface.InputWaiting,
+			Page:    page,
+			Display: surface.DisplayCard,
 		})
 		if err != nil {
 			return nil, requestInputOutput{}, toolError("request_input", err)

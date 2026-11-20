@@ -11,6 +11,17 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
+/**
+ * Output returns recent in-memory PTY output and its stream offset.
+ */
+export function Output(sessionID: string): $CancellablePromise<$models.TerminalOutput> {
+    return $Call.ByID(2526563295, sessionID);
+}
+
 /**
  * Resize changes the session's terminal size. While the session starts or
  * has exited, it sets the size the next start uses.

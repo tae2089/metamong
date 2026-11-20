@@ -14,6 +14,9 @@ const newH = 8;
 /** Boxes by surface id. */
 export type Boxes = Record<string, Layout>;
 
+/** A saved box belongs to the card's page. Old boxes belong to the default page. */
+export type SavedBoxes = Record<string, Layout & { page?: string }>;
+
 /** What arrange needs from a surface. */
 export interface Placeable {
   id: string;
@@ -31,7 +34,7 @@ export function arrange(surfaces: Placeable[], saved: Boxes, current: Boxes): Bo
   for (const s of surfaces) {
     const b = saved[s.id] ?? s.layout ?? current[s.id];
     if (b === undefined) fresh.push(s.id);
-    else boxes[s.id] = { ...b };
+    else boxes[s.id] = { x: b.x, y: b.y, w: b.w, h: b.h };
   }
   for (const id of fresh) {
     boxes[id] = { x: 0, y: bottom(boxes), w: newW, h: newH };
@@ -84,7 +87,7 @@ export function resizeBox(boxes: Boxes, id: string, w: number, h: number): Boxes
 }
 
 /** Reads saved boxes. Bad JSON gives none; a box that does not fit is dropped. */
-export function parseLayouts(raw: string | null): Boxes {
+export function parseLayouts(raw: string | null): SavedBoxes {
   if (raw === null) return {};
   let data: unknown;
   try {
@@ -93,9 +96,12 @@ export function parseLayouts(raw: string | null): Boxes {
     return {};
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) return {};
-  const out: Boxes = {};
+  const out: SavedBoxes = {};
   for (const [id, b] of Object.entries(data)) {
-    if (fits(b)) out[id] = { x: b.x, y: b.y, w: b.w, h: b.h };
+    if (!fits(b)) continue;
+    const box = { x: b.x, y: b.y, w: b.w, h: b.h };
+    if (!("page" in b)) out[id] = box;
+    else if (typeof b.page === "string" && b.page !== "") out[id] = { ...box, page: b.page };
   }
   return out;
 }
@@ -103,7 +109,7 @@ export function parseLayouts(raw: string | null): Boxes {
 const keyPrefix = "metamong.canvasLayout.";
 
 /** Returns the boxes the user saved for a session, or none if storage fails. */
-export function readLayouts(sessionId: string): Boxes {
+export function readLayouts(sessionId: string): SavedBoxes {
   try {
     return parseLayouts(localStorage.getItem(keyPrefix + sessionId));
   } catch {
@@ -112,7 +118,7 @@ export function readLayouts(sessionId: string): Boxes {
 }
 
 /** Saves the boxes of a session. Without storage they last for this run only. */
-export function writeLayouts(sessionId: string, boxes: Boxes): void {
+export function writeLayouts(sessionId: string, boxes: SavedBoxes): void {
   try {
     localStorage.setItem(keyPrefix + sessionId, JSON.stringify(boxes));
   } catch {

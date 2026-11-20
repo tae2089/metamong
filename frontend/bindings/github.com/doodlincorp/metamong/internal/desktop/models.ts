@@ -33,6 +33,15 @@ export interface ChatMessages {
 }
 
 /**
+ * ComposerCommand is a locally discovered Claude command or skill.
+ */
+export interface ComposerCommand {
+    "name": string;
+    "kind": string;
+    "description"?: string;
+}
+
+/**
  * FormCancel is the form:cancel payload.
  */
 export interface FormCancel {
@@ -79,6 +88,17 @@ export interface SessionInfo {
     "session_id": string;
     "title": string;
     "status": session$0.Status;
+    "chat_permissions"?: boolean;
+    "model_version"?: string;
+    "fast_mode_requested"?: boolean;
+    "requested_model"?: string;
+    "requested_effort"?: string;
+    "can_fork"?: boolean;
+    "permission_mode"?: string;
+    "received_prompt_id"?: string;
+    "completed_prompt_id"?: string;
+    "completed_prompt_failed"?: boolean;
+    "usage"?: session$0.Usage | null;
 
     /**
      * Warnings are the settings files found in the working directory when
@@ -97,4 +117,5 @@ export interface TerminalOutput {
      * Data is the PTY output in standard base64.
      */
     "data": string;
+    "end": number;
 }

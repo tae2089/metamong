@@ -43,7 +43,7 @@ function form(input: InputState | undefined, revision = 3): Surface {
           surfaceId: "deploy",
           catalogId: CATALOG,
           components: [
-            { id: "root", component: "Column", children: ["name", "send"] },
+            { id: "root", component: "Column", children: ["name", "send", "details"] },
             { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
             {
               id: "send",
@@ -52,6 +52,13 @@ function form(input: InputState | undefined, revision = 3): Surface {
               action: { event: { name: "submit", context: { name: { "@path": "/name" } } } },
             },
             { id: "sendLabel", component: "Text", text: "Send" },
+            {
+              id: "details",
+              component: "Button",
+              child: "detailsLabel",
+              action: { event: { name: "open", context: { surface_id: "detail" } } },
+            },
+            { id: "detailsLabel", component: "Text", text: "Details" },
           ],
         },
       },
@@ -155,15 +162,46 @@ describe("metamong-surface-card form", () => {
     ["submitted", "제출됨"],
     ["cancelled", "취소됨"],
     ["timeout", "시간 초과"],
-  ] as const)("shows an ended %s form read-only", async (state, label) => {
-    const el = await mount(form(state));
+  ] as const)(
+    "keeps an ended %s form read-only while allowing a detail panel",
+    async (state, label) => {
+      const el = await mount(form(state));
+      const opened: unknown[] = [];
+      el.addEventListener("panel-open", (event) => {
+        if (event instanceof CustomEvent) opened.push(event.detail);
+      });
+
+      await typeAndSend(el, "api");
+      const details = deepAll(el, "button").find((button) =>
+        button.textContent?.includes("Details"),
+      );
+      if (!(details instanceof HTMLButtonElement)) throw new Error("Missing Details button");
+      details.click();
+
+      expect(statusText(el)).toBe(label);
+      expect(isLocked(el)).toBe(true);
+      expect(cancelButton(el)).toBeNull();
+      expect(deepAll(el, "input[inert]")).toHaveLength(1);
+      expect(opened).toEqual(["detail"]);
+      expect(fake.submits).toEqual([]);
+    },
+  );
+
+  it("opens a detail panel while a submit is being sent", async () => {
+    const el = await mount(form("waiting"));
+    const opened: unknown[] = [];
+    el.addEventListener("panel-open", (event) => {
+      if (event instanceof CustomEvent) opened.push(event.detail);
+    });
 
     await typeAndSend(el, "api");
+    const details = deepAll(el, "button").find((button) => button.textContent?.includes("Details"));
+    if (!(details instanceof HTMLButtonElement)) throw new Error("Missing Details button");
+    details.click();
 
-    expect(statusText(el)).toBe(label);
+    expect(opened).toEqual(["detail"]);
     expect(isLocked(el)).toBe(true);
-    expect(cancelButton(el)).toBeNull();
-    expect(fake.submits).toEqual([]);
+    expect(fake.submits).toHaveLength(1);
   });
 
   it("becomes read-only when the form ends while shown", async () => {

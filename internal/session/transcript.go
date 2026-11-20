@@ -36,15 +36,16 @@ type transcriptReporter struct {
 
 	mu      sync.Mutex // guards last and stopped, and serializes sink calls
 	last    string
+	cleared map[string]struct{}
 	stopped bool
 }
 
 // newTranscriptReporter returns nil when sink is nil.
-func newTranscriptReporter(sessionID string, sink TranscriptSink) *transcriptReporter {
+func newTranscriptReporter(sessionID string, sink TranscriptSink, initialPath string) *transcriptReporter {
 	if sink == nil {
 		return nil
 	}
-	return &transcriptReporter{sessionID: sessionID, sink: sink, projects: claudeProjectsDir()}
+	return &transcriptReporter{sessionID: sessionID, sink: sink, projects: claudeProjectsDir(), last: initialPath}
 }
 
 // claudeProjectsDir returns <Claude config dir>/projects, or "" when the home
@@ -61,15 +62,18 @@ func claudeProjectsDir() string {
 	return filepath.Join(dir, "projects")
 }
 
-// fromBody reads the hook body and reports its transcript_path if admitted.
-// The body holds prompts and tool data, so neither it nor the path is
-// logged.
-func (r *transcriptReporter) fromBody(w http.ResponseWriter, body io.ReadCloser) {
+// readHookBody enforces the shared limit without logging hook contents.
+func readHookBody(w http.ResponseWriter, body io.ReadCloser) []byte {
 	b, err := io.ReadAll(http.MaxBytesReader(w, body, maxHookBody))
 	if err != nil {
 		slog.Warn("ignored hook body", "reason", "unreadable or over 1 MiB")
-		return
+		return nil
 	}
+	return b
+}
+
+// fromBody reports the transcript_path if admitted.
+func (r *transcriptReporter) fromBody(b []byte) {
 	var v struct {
 		TranscriptPath string `json:"transcript_path"`
 	}
@@ -91,11 +95,36 @@ func (r *transcriptReporter) fromBody(w http.ResponseWriter, body io.ReadCloser)
 func (r *transcriptReporter) report(path string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.stopped || r.last == path {
+	if _, cleared := r.cleared[path]; r.stopped || r.last == path || cleared {
 		return
 	}
 	r.last = path
 	r.sink.TranscriptPath(r.sessionID, path)
+}
+
+func (r *transcriptReporter) clearFromBody(body []byte) {
+	var payload struct {
+		Reason string `json:"reason"`
+		Path   string `json:"transcript_path"`
+	}
+	if json.Unmarshal(body, &payload) != nil || payload.Reason != "clear" {
+		return
+	}
+	path, reason := admitTranscriptPath(payload.Path, r.projects)
+	if reason != "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped || r.last != path {
+		return
+	}
+	if r.cleared == nil {
+		r.cleared = make(map[string]struct{})
+	}
+	r.cleared[path] = struct{}{}
+	r.last = ""
+	r.sink.TranscriptPath(r.sessionID, "")
 }
 
 // stop ends reports: once it returns, the sink is not called again.

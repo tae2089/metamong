@@ -54,7 +54,7 @@ frontend form action -> form:submit | form:cancel -> desktop.Controller -> Input
 PTY read goroutine -> chan -> batch goroutine (16ms, 256KiB 넘으면 바로)
   -> session.OutputSink.TerminalOutput(sessionID, data)
   -> desktop adapter -> terminal:output {session_id, data(base64)} -> xterm.js write   # xterm.js는 예정
-xterm.js input/resize -> desktop.TerminalService(Write · Resize만) -> Session.Write / Session.Resize   # Session 자체는 바인딩하지 않는다
+xterm.js input/resize -> desktop.TerminalService(Write · Resize) -> Session.Write / Session.Resize   # Session 자체는 바인딩하지 않는다
 ```
 
 ### Agent 상태 (spec §4.4)
@@ -75,10 +75,11 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 | 타입 | 사용처 | 규칙 |
 | --- | --- | --- |
 | `canvas.Service` | 프론트엔드에 바인딩 | 읽기 전용. 상태를 바꾸는 메서드를 추가하지 않는다 |
+| `canvas.API` | 프론트엔드에 바인딩 | 앱 설정의 읽기 작업 등록·시험 호출과 현재 surface에 선언된 등록 작업 실행을 맡는다. 저장된 인증 정보는 Go에서만 읽는다 |
 | `canvas.Renderer` | 백엔드(MCP 서버) | 바인딩하지 않는다. surface를 바꾸는 유일한 경로 |
 | 폼 제출 · 취소 | 프론트엔드 -> 백엔드 | `form:submit` · `form:cancel` 이벤트로만 받는다. Wails가 등록된 payload 타입으로 디코드한다. `Inputs`가 surface_id와 revision으로 대기 중 요청과 대조한다 |
-| `desktop.TerminalService` | 프론트엔드에 바인딩 | `Write` · `Resize`만 둔다. `session_id`로 고른 세션 PTY에만 쓴다. 크기는 1–65535만 받는다 |
-| `desktop.SessionService` | 프론트엔드에 바인딩 | `New` · `Reopen` · `Close` · `List` · `Send` · `Messages`만 둔다. 경로 · 명령줄 인자 · 환경변수를 받지 않는다. `Send`는 64KiB 이하 글만 받는다 |
+| `desktop.TerminalService` | 프론트엔드에 바인딩 | `session_id`로 고른 세션의 PTY 입력·크기 변경·최근 출력 복원을 맡는다. 크기는 1–65535만 받는다 |
+| `desktop.SessionService` | 프론트엔드에 바인딩 | 세션 제어, 대화, 사용자 확인을 거친 캔버스 삭제를 맡는다. 경로 · 명령줄 인자 · 환경변수를 받지 않는다. `Send`는 64KiB 이하 글만 받는다 |
 | `desktop.Controller` | `main` | 바인딩하지 않는다. 앱 종료(`Close`)와 폼 제출 · 취소 연결에만 쓴다 |
 
 검사 방법: `main.go`의 `application.NewService(...)` · `application.NewServiceWithOptions(...)` 인자에 `Renderer`, `desktop.Controller`, `session.Session`이 들어가면 안 된다.
@@ -90,15 +91,15 @@ Wails에 바인딩된 서비스의 **모든 공개 메서드는 WebView에서 �
 ```
 main
   -> internal/desktop
-  -> internal/workdir, internal/transcript, internal/sessionstore
+  -> internal/sessionstore
   -> internal/session
   -> internal/mcpserver
   -> internal/canvas
-  -> internal/surface
+  -> internal/surface, internal/workdir, internal/transcript
 ```
 
 - `surface`는 다른 내부 패키지를 import하지 않는다.
-- `transcript`와 `workdir`는 다른 내부 패키지를 import하지 않는다. 세션과의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다.
+- `transcript`와 `workdir`는 다른 내부 패키지를 import하지 않는 맨 아래 패키지다. `session`은 훅 처리에 필요한 함수(`workdir.CaptureChanges`, `transcript.IsClaudeModelID`)만 부른다. 세션과 transcript 읽기의 연결(`session.TranscriptSink`에서 `Follower.SetPath`로)은 `desktop`이 맡는다.
 - `canvas`는 `surface`만 import한다. Wails를 직접 import하지 않고 `Emitter` 인터페이스로 받는다.
 - `mcpserver`는 자기 패키지에 둔 `Renderer` 인터페이스로 렌더러를 받는다. `canvas.Renderer`가 이를 만족한다. `surface`와 MCP SDK만 import하고 `canvas` · `session`은 import하지 않는다.
 - `session`은 `mcpserver`의 handler를 자기 HTTP 서버의 `/mcp`에 붙이고 시작 · 종료한다. `/hooks/` 경로도 같은 서버에 두고 `mcpserver.RequireToken`으로 감싼다. `Renderer`와 `Inputs`는 `session.Config`로 받는다.

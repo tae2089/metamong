@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/doodlincorp/metamong/internal/surface"
@@ -58,14 +59,40 @@ func NewHandler(token string, r Renderer, inputs *Inputs) (http.Handler, error) 
 		&mcp.Implementation{Name: ServerName, Version: "0.1.0"},
 		&mcp.ServerOptions{Instructions: instructions},
 	)
-	mcp.AddTool(srv, &mcp.Tool{Name: "render_ui", Description: renderUIDescription}, renderUI(r))
-	mcp.AddTool(srv, &mcp.Tool{Name: "request_input", Description: requestInputDescription}, requestInput(r, inputs))
+	renderSchema, err := placementSchema[renderUIInput]("page", "display")
+	if err != nil {
+		return nil, fmt.Errorf("render_ui schema: %w", err)
+	}
+	inputSchema, err := placementSchema[requestInputInput]("page")
+	if err != nil {
+		return nil, fmt.Errorf("request_input schema: %w", err)
+	}
+	mcp.AddTool(srv, &mcp.Tool{Name: "render_ui", Description: renderUIDescription, InputSchema: renderSchema}, renderUI(r))
+	mcp.AddTool(srv, &mcp.Tool{Name: "request_input", Description: requestInputDescription, InputSchema: inputSchema}, requestInput(r, inputs))
 
 	h := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{MaxRequestBodyBytes: MaxRequestBodyBytes},
 	)
 	return RequireToken(token, h), nil
+}
+
+// The Go pointers distinguish an omitted field from an empty string. The
+// inferred schema also allows null for pointers, which these fields reject.
+func placementSchema[T any](names ...string) (*jsonschema.Schema, error) {
+	schema, err := jsonschema.For[T](nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		property := schema.Properties[name]
+		if property == nil {
+			return nil, fmt.Errorf("missing placement schema property %q", name)
+		}
+		property.Types = nil
+		property.Type = "string"
+	}
+	return schema, nil
 }
 
 // RequireToken returns a handler that passes a request to next only when it
@@ -90,7 +117,11 @@ const instructions = `You are running inside Metamong, a desktop app. Next to th
 - When the user asks for a canvas, screen, UI, chart, graph, table or dashboard, draw it on the canvas with render_ui. Do not write HTML or other files for it, and do not draw it as text in the terminal.
 - Use kind "vega-lite" for charts and kind "a2ui" for other screens.
 - When you need values or a choice from the user, show a form on the canvas with request_input.
-- The canvas is a 12-column grid. To put several cards side by side, place them with render_ui's layout.`
+- The canvas is a 12-column grid. To put several cards side by side, place them with render_ui's layout.
+- Use page on render_ui and request_input to group cards into tabs. If you use named pages, assign a page to every card. Omit page or display when redrawing to keep its previous value.
+- For row details, draw a surface with display "panel" and put an A2UI event action named "open" on the row's button, with context {"surface_id": "detail-id"}. The button opens that surface locally.
+- For an Agent follow-up, use event "metamong_agent" with context {"action":"action_name","arguments":{}}. It prepares a draft the user sends manually. When the user sends "[canvas] " followed by a JSON object, handle its action and update the specified surface_id.
+- Only offer an API button for an operation whose name the user or trusted registration info confirmed. Do not guess operation names. For such an operation, use event "metamong_api" with context {"operation":"operation_name","arguments":{}}. Bind the result to /api/results/<operation>. Supply the registered name and string arguments only. Use distinct names for form submit, Agent follow-up, and API actions.`
 
 const renderUIDescription = `Draw or update one card (surface) on the Metamong canvas. Returns right after drawing.
 
@@ -106,6 +137,10 @@ kind "a2ui": payload is the full A2UI v1.0 message list for the surface:
 
 layout (optional) places the card on the 12-column grid: {"x": column 0-11, "y": row 0-1000, "w": columns 2-12, "h": rows of 40px 2-40}, with x + w at most 12. Example: two charts side by side are {"x":0,"y":0,"w":6,"h":8} and {"x":6,"y":0,"w":6,"h":8}. Overlapping cards are pushed down. Without layout a new card goes full width at the bottom, and a redrawn card stays where it is. A layout the user set by dragging wins over yours.
 
+page (optional) places a card on a named tab. It is 1–40 characters with no surrounding whitespace or control characters. Omit it to keep its previous page or use the default page for a new card.
+
+display (optional) is "card" (the default for a new surface) or "panel". Omit it to keep its previous value. A panel has no page or layout and opens locally through an A2UI event action named "open" with context {"surface_id": "target-id"}. Set display to "card" to turn a panel back into a card.
+
 Calling again with the same surface_id replaces that card. For A2UI the old surface is deleted and recreated, so form values typed so far are lost.`
 
 type renderUIInput struct {
@@ -114,6 +149,8 @@ type renderUIInput struct {
 	Title     string       `json:"title,omitempty" jsonschema:"card title shown as plain text"`
 	Payload   any          `json:"payload" jsonschema:"A2UI v1.0 message list (kind a2ui) or Vega-Lite spec object (kind vega-lite)"`
 	Layout    *layoutInput `json:"layout,omitempty" jsonschema:"card position on the 12-column canvas grid; omit to keep an existing card where it is (a new card goes full width at the bottom)"`
+	Page      *string      `json:"page,omitempty" jsonschema:"page name; omit to keep the current page or use the default page for a new card"`
+	Display   *string      `json:"display,omitempty" jsonschema:"card or panel; omit to keep the current display or use card for a new surface"`
 }
 
 // layoutInput is the render_ui layout argument. Its fields have no
@@ -132,6 +169,17 @@ type renderUIOutput struct {
 
 func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
 	return func(_ context.Context, _ *mcp.CallToolRequest, in renderUIInput) (*mcp.CallToolResult, renderUIOutput, error) {
+		page, err := pageName(in.Page)
+		if err != nil {
+			return nil, renderUIOutput{}, err
+		}
+		var display surface.Display
+		if in.Display != nil {
+			if *in.Display == "" {
+				return nil, renderUIOutput{}, fmt.Errorf("%w: display must be card or panel", errInvalidInput)
+			}
+			display = surface.Display(*in.Display)
+		}
 		// A nil payload stays empty: json.Marshal(nil) is "null", which would
 		// pass the "payload is required" check.
 		var payload json.RawMessage
@@ -152,12 +200,24 @@ func renderUI(r Renderer) mcp.ToolHandlerFor[renderUIInput, renderUIOutput] {
 			Title:   in.Title,
 			Payload: payload,
 			Layout:  layout,
+			Page:    page,
+			Display: display,
 		})
 		if err != nil {
 			return nil, renderUIOutput{}, toolError("render_ui", err)
 		}
 		return nil, renderUIOutput{SurfaceID: in.SurfaceID, Status: status}, nil
 	}
+}
+
+func pageName(page *string) (string, error) {
+	if page == nil {
+		return "", nil
+	}
+	if *page == "" {
+		return "", fmt.Errorf("%w: page must be 1–40 characters", errInvalidInput)
+	}
+	return *page, nil
 }
 
 // toolError keeps the cause of a validation error so the agent can fix the

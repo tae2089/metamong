@@ -3,6 +3,9 @@ import type { ChatBatch, ChatMessage, SessionStatus } from "./wails";
 
 type Listener = (sessionId: string, b: ChatBatch) => void;
 const fake = vi.hoisted(() => ({
+  interrupt: vi.fn(),
+  latestReceipt: "",
+  childMessages: vi.fn(),
   listeners: new Set<(sessionId: string, b: ChatBatch) => void>(),
   sent: [] as { sessionId: string; text: string }[],
   send: (() => Promise.resolve()) as (sessionId: string, text: string) => Promise<void>,
@@ -11,6 +14,14 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock("./wails", () => ({
+  listSubagents: () => Promise.resolve(["a1"]),
+  listSubagentMessages: fake.childMessages,
+  listCommandCatalog: () =>
+    Promise.resolve([{ name: "example-skill", kind: "skill", description: "Example" }]),
+  searchSessionFiles: () => Promise.resolve(["orders.txt"]),
+  interruptSession: fake.interrupt,
+  onPermissionsChanged: () => () => undefined,
+  listPermissions: () => Promise.resolve([]),
   onChatMessages: (cb: Listener) => {
     fake.listeners.add(cb);
     return () => fake.listeners.delete(cb);
@@ -19,7 +30,8 @@ vi.mock("./wails", () => ({
     fake.listed.push(sessionId);
     return fake.list(sessionId);
   },
-  sendMessage: (sessionId: string, text: string) => {
+  sendMessage: (sessionId: string, text: string, receiptId = "") => {
+    fake.latestReceipt = receiptId;
     fake.sent.push({ sessionId, text });
     return fake.send(sessionId, text);
   },
@@ -84,6 +96,11 @@ function shadowText(el: MetamongChat): string {
 
 describe("metamong-chat", () => {
   beforeEach(() => {
+    fake.latestReceipt = "";
+    fake.childMessages
+      .mockReset()
+      .mockResolvedValue([{ id: "child", role: "assistant", kind: "text", text: "Child answer" }]);
+    localStorage.clear();
     fake.listeners.clear();
     fake.sent = [];
     fake.send = () => Promise.resolve();
@@ -234,6 +251,342 @@ describe("metamong-chat", () => {
     expect(el.shadowRoot?.querySelector("img")).toBeNull();
   });
 
+  it("loads an HTTPS image only when requested and leaves local image links inert", async () => {
+    const el = await mount();
+    emit([
+      text(
+        "a1",
+        "assistant",
+        "![Chart](https://example.com/chart.png) ![Local](file:///tmp/local.png)",
+      ),
+    ]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("img")).toBeNull();
+    const preview = el.shadowRoot?.querySelector<HTMLButtonElement>(".image-preview button");
+    if (!preview) throw new Error("missing image preview control");
+    preview.click();
+    expect(el.shadowRoot?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/chart.png",
+    );
+    expect(el.shadowRoot?.querySelector("img")?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    preview.click();
+    expect(el.shadowRoot?.querySelector("img")).toBeNull();
+    expect(shadowText(el)).toContain("![Local](file:///tmp/local.png)");
+  });
+
+  it("opens a selected subagent transcript inside the parent conversation", async () => {
+    const el = await mount();
+    emit([tool("sub", "Agent")]);
+    await el.updateComplete;
+    const select = el.shadowRoot?.querySelector<HTMLSelectElement>(
+      'select[aria-label="하위 에이전트"]',
+    );
+    if (!select) throw new Error("missing subagent selector");
+    const details = select.closest("details");
+    if (!details) throw new Error("missing subagent transcript panel");
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    await vi.waitFor(() => expect(select.options[1]?.value).toBe("a1"));
+    select.value = "a1";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(shadowText(el)).toContain("Child answer"));
+    fake.childMessages.mockResolvedValue([
+      { id: "child", role: "assistant", kind: "text", text: "Updated child answer" },
+    ]);
+    await vi.waitFor(() => expect(shadowText(el)).toContain("Updated child answer"), {
+      timeout: 3000,
+    });
+  });
+
+  it("distinguishes a running subagent from a completed subagent", async () => {
+    const el = await mount();
+    const agent = tool("sub", "Agent");
+    emit([agent]);
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("하위 에이전트 실행 중");
+    emit([{ ...agent, completed: true }]);
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("하위 에이전트 실행 완료");
+  });
+
+  it("summarizes file changes separately for each user turn", async () => {
+    const el = await mount();
+    const edit = (id: string, file: string) => ({
+      ...tool(id, "Edit"),
+      completed: true,
+      edit: { file, before: "old", after: "new" },
+    });
+    emit([
+      text("u1", "user", "first request"),
+      edit("e1", "orders.txt"),
+      text("a1", "assistant", "done"),
+      edit("e2", "orders.txt"),
+      edit("e3", "shipping.txt"),
+      text("u2", "user", "second request"),
+      edit("e4", "invoice.txt"),
+    ]);
+    await el.updateComplete;
+    const summaries = Array.from(el.shadowRoot?.querySelectorAll(".turn-edits") ?? []);
+    expect(summaries.map((item) => item.querySelector("summary")?.textContent?.trim())).toEqual([
+      "파일 변경 3건",
+      "파일 변경 1건",
+    ]);
+    expect(summaries[0].textContent).toContain("shipping.txt");
+    expect(summaries[0].textContent).not.toContain("invoice.txt");
+    expect(summaries[1].textContent).toContain("invoice.txt");
+  });
+
+  it("renders the recorded file change as text inside the completed edit", async () => {
+    const el = await mount();
+    emit([
+      {
+        ...tool("edit", "Edit"),
+        completed: true,
+        edit: { file: "orders.txt", before: "order\npending", after: "order\n<shipped>" },
+      },
+    ]);
+    await el.updateComplete;
+    const detail = el.shadowRoot?.querySelector("li.tool details");
+    expect(detail?.textContent).toContain("orders.txt");
+    expect(detail?.querySelector(".diff-context")?.textContent).toBe(" order");
+    expect(detail?.querySelector(".diff-removed")?.textContent).toBe("-pending");
+    expect(detail?.querySelector(".diff-added")?.textContent).toBe("+<shipped>");
+    expect(detail?.querySelector("shipped")).toBeNull();
+  });
+
+  it("renders reported usage and distinguishes zero from an unavailable window", async () => {
+    const el = await mount();
+    el.usage = {
+      context_window: { context_window_size: 200000, used_percentage: 0 },
+      rate_limits: { five_hour: { used_percentage: 21, resets_at: 1780000000 } },
+    };
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("컨텍스트 0%");
+    expect(shadowText(el)).toContain("5시간 사용량 21%");
+    expect(shadowText(el)).not.toContain("7일 사용량");
+  });
+
+  it("shows the latest reported context input tokens", async () => {
+    const el = await mount();
+    emit([
+      { ...text("a1", "assistant", "first"), context_input_tokens: 60 },
+      { ...text("a2", "assistant", "second"), context_input_tokens: 90 },
+    ]);
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("최근 요청 입력 · 90 토큰");
+  });
+
+  it("highlights known code languages and keeps code text literal", async () => {
+    const el = await mount();
+    emit([text("a1", "assistant", "\x60\x60\x60js\nconst tag = '<script>';\n\x60\x60\x60")]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(el.shadowRoot?.querySelector("pre code")?.textContent).toBe("const tag = '<script>';");
+    expect(el.shadowRoot?.querySelector("script")).toBeNull();
+  });
+
+  it("restores the draft when a session view is recreated", async () => {
+    const original = await mount();
+    await type(original, "unfinished question");
+    original.remove();
+    const reopened = await mount();
+    expect(input(reopened).value).toBe("unfinished question");
+  });
+
+  it("counts new messages while reading earlier history", async () => {
+    const el = await mount();
+    const list = el.shadowRoot?.querySelector("ol");
+    if (!list) throw new Error("missing transcript");
+    Object.defineProperty(list, "scrollHeight", { value: 200 });
+    Object.defineProperty(list, "clientHeight", { value: 50 });
+    list.scrollTop = 0;
+    list.dispatchEvent(new Event("scroll"));
+    emit([text("new", "assistant", "new reply")]);
+    emit([text("new", "assistant", "updated reply")]);
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("새 메시지 1개");
+  });
+
+  it("finds messages without changing the composer draft", async () => {
+    const el = await mount();
+    emit([text("u1", "user", "order 42"), text("a1", "assistant", "found order")]);
+    await type(el, "unfinished question");
+    el.shadowRoot?.querySelector<HTMLButtonElement>(".history-controls button")?.click();
+    await el.updateComplete;
+    const search = el.shadowRoot?.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!search) throw new Error("missing message search");
+    search.value = "order";
+    search.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("1 / 2");
+    expect(input(el).value).toBe("unfinished question");
+  });
+
+  it("shows a matching Claude hook receipt before the transcript arrives", async () => {
+    const el = await mount();
+    await type(el, "track this prompt");
+    pressEnter(el);
+    await el.updateComplete;
+    expect(fake.latestReceipt).not.toBe("");
+    el.receivedPromptId = "unrelated";
+    await el.updateComplete;
+    expect(shadowText(el)).not.toContain("Claude 수신 확인");
+    el.receivedPromptId = fake.latestReceipt;
+    await vi.waitFor(() => expect(shadowText(el)).toContain("Claude 수신 확인"));
+    emit([text("u1", "user", "track this prompt")]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelectorAll("li.user")).toHaveLength(1);
+  });
+
+  it("shows one user message before and after the transcript confirms it", async () => {
+    const el = await mount();
+    await type(el, "optimistic sample");
+    pressEnter(el);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelectorAll("li.user")).toHaveLength(1);
+    expect(shadowText(el)).toContain("optimistic sample");
+    emit([text("sent", "user", "optimistic sample")]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelectorAll("li.user")).toHaveLength(1);
+  });
+
+  it.each(["/model", " !echo example", "\u0003/model", "\u009b!echo example"])(
+    "does not queue Claude control input %s",
+    async (value) => {
+      const el = await mount("working");
+      await type(el, value);
+      const queue = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent?.trim() === "대기 목록에 추가",
+      );
+      expect(queue?.disabled).toBe(true);
+      queue?.click();
+      await el.updateComplete;
+      expect(el.shadowRoot?.querySelector(".queued-drafts")).toBeNull();
+      expect(input(el).value).toBe(value);
+    },
+  );
+
+  it("sends a queued message directly while keeping the composer draft", async () => {
+    const el = await mount("working");
+    await type(el, "queued request");
+    const button = (label: string) =>
+      Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent?.trim() === label,
+      );
+    button("대기 목록에 추가")?.click();
+    await type(el, "second queued request");
+    button("대기 목록에 추가")?.click();
+    await type(el, "keep editing");
+    el.status = "done";
+    await el.updateComplete;
+    button("지금 보내기")?.click();
+    await vi.waitFor(() =>
+      expect(fake.sent).toEqual([{ sessionId: session, text: "queued request" }]),
+    );
+    expect(input(el).value).toBe("keep editing");
+    await vi.waitFor(() => expect(shadowText(el)).toContain("수신 확인 중"));
+    expect(shadowText(el)).toContain("보낼 메시지 대기 목록");
+    expect(button("삭제")?.disabled).toBe(true);
+    el.receivedPromptId = fake.latestReceipt;
+    await vi.waitFor(() => expect(shadowText(el)).toContain("보낼 메시지 대기 목록 · 1건"));
+    expect(button("지금 보내기")?.disabled).toBe(true);
+    el.completedPromptId = "unrelated";
+    await el.updateComplete;
+    expect(button("지금 보내기")?.disabled).toBe(true);
+    el.completedPromptId = fake.latestReceipt;
+    await el.updateComplete;
+    expect(button("지금 보내기")?.disabled).toBe(false);
+  });
+
+  it("allows manual recovery when an acknowledged queue item has no completion event", async () => {
+    localStorage.setItem(
+      `metamong.chat.queue.${session}`,
+      JSON.stringify({
+        drafts: [{ text: "next request" }],
+        awaitingCompletion: "acknowledged",
+      }),
+    );
+    const el = await mount("working");
+    const button = (label: string) =>
+      Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent?.trim() === label,
+      );
+    expect(button("종료 확인 중단")).toBeUndefined();
+    el.status = "done";
+    await el.updateComplete;
+    expect(button("지금 보내기")?.disabled).toBe(true);
+    expect(button("종료 확인 중단")).toBeDefined();
+    button("종료 확인 중단")?.click();
+    await el.updateComplete;
+    expect(button("지금 보내기")?.disabled).toBe(false);
+    expect(fake.sent).toHaveLength(0);
+  });
+
+  it("recovers an unconfirmed queue item restored from storage without resending it", async () => {
+    localStorage.setItem(
+      `metamong.chat.queue.${session}`,
+      JSON.stringify({
+        drafts: [{ text: "recover me", receiptId: "missing" }],
+        awaitingCompletion: "missing",
+      }),
+    );
+    const el = await mount("done");
+    const recover = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+      (item) => item.textContent?.trim() === "수신 확인 중단",
+    );
+    expect(recover).toBeDefined();
+    recover?.click();
+    await el.updateComplete;
+    expect(shadowText(el)).not.toContain("이전 대기 메시지의 응답 종료 확인 중");
+    expect(fake.sent).toHaveLength(0);
+  });
+
+  it("unlocks an unconfirmed queue item for manual recovery when Claude exits", async () => {
+    const el = await mount("working");
+    const button = (label: string) =>
+      Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent?.trim() === label,
+      );
+    await type(el, "queued request");
+    button("대기 목록에 추가")?.click();
+    el.status = "done";
+    await el.updateComplete;
+    button("지금 보내기")?.click();
+    await vi.waitFor(() => expect(shadowText(el)).toContain("수신 확인 중"));
+    el.status = "exited";
+    await el.updateComplete;
+    expect(button("지금 보내기")?.disabled).toBe(true);
+    expect(button("입력창으로")?.disabled).toBe(false);
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("keeps a queued message unsent when Claude finishes and lets the user restore it", async () => {
+    const el = await mount("working");
+    await type(el, "next message");
+    const button = Array.from(el.shadowRoot?.querySelectorAll("button") ?? []).find(
+      (item) => item.textContent?.trim() === "대기 목록에 추가",
+    );
+    if (!button) throw new Error("missing queue button");
+    button.click();
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(
+      el.shadowRoot?.querySelector<HTMLTextAreaElement>('textarea[aria-label="대기 메시지 1"]')
+        ?.value,
+    ).toBe("next message");
+    el.remove();
+    const reopened = await mount("done");
+    expect(fake.sent).toEqual([]);
+    const restore = Array.from(reopened.shadowRoot?.querySelectorAll("button") ?? []).find(
+      (item) => item.textContent?.trim() === "입력창으로",
+    );
+    restore?.click();
+    await reopened.updateComplete;
+    expect(input(reopened).value).toBe("next message");
+    pressEnter(reopened);
+    expect(fake.sent).toEqual([{ sessionId: session, text: "next message" }]);
+  });
+
   it("sends the typed text on Enter and clears the input", async () => {
     const el = await mount();
     await type(el, "draw a chart");
@@ -244,12 +597,129 @@ describe("metamong-chat", () => {
     expect(fake.sent).toEqual([{ sessionId: session, text: "draw a chart" }]);
   });
 
+  it("can interrupt a running response without losing the draft", async () => {
+    const el = await mount("working");
+    await type(el, "next message");
+    const stop = [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "응답 중단",
+    );
+    if (!stop) throw new Error("Missing interrupt button");
+    stop.click();
+    expect(fake.interrupt).toHaveBeenCalledWith(session);
+    expect(input(el).value).toBe("next message");
+  });
+
   it("does not send on Enter while an IME composition is open", async () => {
     const el = await mount();
     await type(el, "한글");
 
     pressEnter(el, { isComposing: true });
 
+    expect(fake.sent).toEqual([]);
+  });
+
+  it.each([
+    ["/context", "open-context"],
+    ["/usage", "open-usage"],
+    ["/fast", "open-fast"],
+  ])("opens %s in the active session without sending a chat message", async (command, event) => {
+    const el = await mount();
+    const open = vi.fn();
+    el.addEventListener(event, open);
+    await type(el, command);
+    pressEnter(el);
+    expect(open).toHaveBeenCalledOnce();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("opens Claude's rewind controls without sending a chat message", async () => {
+    const el = await mount();
+    const open = vi.fn();
+    el.addEventListener("open-rewind", open);
+    await type(el, "/rewind");
+    pressEnter(el);
+    expect(open).toHaveBeenCalledOnce();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("shows compact completion only after the transcript reports it", async () => {
+    const el = await mount();
+    const open = vi.fn();
+    el.addEventListener("compact", open);
+    await type(el, "/compact");
+    pressEnter(el);
+    await el.updateComplete;
+    expect(open).toHaveBeenCalledOnce();
+    expect(shadowText(el)).not.toContain("대화 요약 완료");
+    emit([{ ...text("compact-1", "assistant", ""), role: "system", kind: "compact" }]);
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("대화 요약 완료");
+  });
+
+  it("opens the clear flow without submitting a chat message", async () => {
+    const el = await mount();
+    const open = vi.fn();
+    el.addEventListener("clear", open);
+    await type(el, "/clear");
+    pressEnter(el);
+    expect(open).toHaveBeenCalledOnce();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("opens permission mode selection from /plan without sending a message", async () => {
+    const el = await mount();
+    const open = vi.fn();
+    el.addEventListener("plan", open);
+    await type(el, "/plan");
+    pressEnter(el);
+    expect(open).toHaveBeenCalledOnce();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("runs a filtered slash command with one Enter", async () => {
+    const el = await mount();
+    const command = vi.fn();
+    el.addEventListener("open-model", command);
+    await type(el, "/모델");
+    expect(shadowText(el)).toContain("/model");
+    expect(shadowText(el)).not.toContain("/mcp");
+
+    pressEnter(el);
+    await el.updateComplete;
+    expect(input(el).value).toBe("");
+    expect(command).toHaveBeenCalledOnce();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("inserts a skill without sending it", async () => {
+    const el = await mount();
+    await type(el, "/example-");
+    await vi.waitFor(() => expect(shadowText(el)).toContain("/example-skill"));
+    pressEnter(el);
+    await el.updateComplete;
+    expect(input(el).value).toBe("/example-skill ");
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("inserts a file reference into the existing draft", async () => {
+    const el = await mount();
+    await type(el, "Read @ord");
+    await vi.waitFor(() => expect(shadowText(el)).toContain("orders.txt"));
+    pressEnter(el);
+    await el.updateComplete;
+    expect(input(el).value).toBe("Read @orders.txt ");
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("preserves a message draft when opening a command from the button", async () => {
+    const el = await mount();
+    await type(el, "keep this message");
+    el.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
+    await el.updateComplete;
+    expect(shadowText(el)).toContain("새 대화");
+    pressEnter(el);
+    await el.updateComplete;
+    expect(input(el).value).toBe("keep this message");
     expect(fake.sent).toEqual([]);
   });
 
@@ -294,6 +764,24 @@ describe("metamong-chat", () => {
     button?.click();
 
     expect(asked).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a draft until the current confirmation ends", async () => {
+    const el = await mount("blocked");
+    await type(el, "continue after confirmation");
+
+    pressEnter(el);
+    await el.updateComplete;
+
+    expect(fake.sent).toEqual([]);
+    expect(input(el).value).toBe("continue after confirmation");
+
+    el.status = "done";
+    await el.updateComplete;
+    pressEnter(el);
+
+    await vi.waitFor(() => expect(input(el).value).toBe(""));
+    expect(fake.sent).toEqual([{ sessionId: session, text: "continue after confirmation" }]);
   });
 
   it("stops listening after it is removed", async () => {

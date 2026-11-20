@@ -134,6 +134,8 @@ tasks:
       - task: harness:validate
 
   verify:live:
-    summary: Optional. Runs the app with a real claude to check the MCP wiring (planned)
+    summary: Runs the Orders scenario in the native app with interactive Claude Code
+    deps: [common:install:frontend:deps]
     cmds:
-      - cmd: echo "verify:live is planned; it needs the session wired into main.go (docs/verification.md)" && exit 1
+      - npm --prefix frontend run build
+      - python3 -B build/verify-live.py

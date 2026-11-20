@@ -7,7 +7,7 @@ import { Terminal } from "@xterm/xterm";
 import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import { composeHangul } from "./hangul";
 import { cssTokens } from "./styles";
-import { onTerminalOutput, resizeTerminal, writeTerminal } from "./wails";
+import { onTerminalOutput, resizeTerminal, terminalOutput, writeTerminal } from "./wails";
 
 /** A Hangul syllable drawn over the terminal's cursor cell while it is typed. */
 interface Preedit {
@@ -55,8 +55,13 @@ export class MetamongTerminal extends LitElement {
   private observer?: ResizeObserver;
   private unsubscribe?: () => void;
   private stopHangul?: () => void;
-  /** Output received before the terminal exists. */
-  private pending: Uint8Array[] = [];
+  /** Output received while attaching to an existing stream. */
+  private pending: { chunk: Uint8Array; end: number }[] | undefined = [];
+  private streamEnd = 0;
+  private outputVersion = 0;
+  private parsedVersion = 0;
+  private lastOutputAt = Number.NEGATIVE_INFINITY;
+  private readyAfterOutput = false;
   /** The last size sent to the PTY, so an unchanged size is not sent again. */
   private sent = "";
 
@@ -109,8 +114,11 @@ export class MetamongTerminal extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    this.unsubscribe = onTerminalOutput((sessionId, data) => {
-      if (sessionId === this.sessionId) this.write(decode(data));
+    this.unsubscribe = onTerminalOutput((sessionId, data, end) => {
+      if (sessionId !== this.sessionId) return;
+      const chunk = decode(data);
+      if (this.pending) this.pending.push({ chunk, end });
+      else this.writeOutput(chunk, end);
     });
     // A reconnected element has rendered before, so firstUpdated will not run.
     if (this.hasUpdated) this.open();
@@ -128,6 +136,8 @@ export class MetamongTerminal extends LitElement {
     this.term = undefined;
     this.fitAddon = undefined;
     this.sent = "";
+    this.readyAfterOutput = false;
+    this.pending = [];
     super.disconnectedCallback();
   }
 
@@ -160,6 +170,8 @@ export class MetamongTerminal extends LitElement {
     term.loadAddon(fitAddon);
     term.open(screen);
     term.onData((data) => {
+      if (this.pending) return;
+      this.readyAfterOutput = false;
       writeTerminal(this.sessionId, data).then(
         () => (this.writeError = ""),
         (err: unknown) => (this.writeError = err instanceof Error ? err.message : String(err)),
@@ -175,17 +187,75 @@ export class MetamongTerminal extends LitElement {
     });
     this.term = term;
     this.fitAddon = fitAddon;
-    for (const chunk of this.pending) term.write(chunk);
-    this.pending = [];
     this.observer = new ResizeObserver(() => this.fit());
     this.observer.observe(screen);
     this.fit();
     if (this.active) term.focus();
+    void this.restoreOutput(term);
   }
 
-  private write(chunk: Uint8Array) {
-    if (this.term) this.term.write(chunk);
-    else this.pending.push(chunk);
+  private async restoreOutput(term: Terminal) {
+    this.streamEnd = 0;
+    try {
+      const snapshot = await terminalOutput(this.sessionId);
+      if (this.term !== term) return;
+      this.streamEnd = snapshot.end;
+      if (snapshot.data) {
+        const chunk = decode(snapshot.data);
+        await new Promise<void>((resolve) => this.write(chunk, resolve));
+      }
+    } catch (error) {
+      console.warn("terminal output could not be restored", error);
+    }
+    if (this.term !== term) return;
+    const pending = this.pending ?? [];
+    this.pending = undefined;
+    for (const { chunk, end } of pending) this.writeOutput(chunk, end);
+  }
+
+  private writeOutput(chunk: Uint8Array, end: number) {
+    if (end <= this.streamEnd) return;
+    const overlap = Math.max(0, this.streamEnd + chunk.length - end);
+    this.streamEnd = end;
+    this.write(chunk.subarray(overlap));
+  }
+
+  private write(chunk: Uint8Array, complete?: () => void) {
+    const term = this.term;
+    if (!term) return;
+    const version = ++this.outputVersion;
+    this.readyAfterOutput = false;
+    term.write(chunk, () => {
+      if (this.term !== term) return;
+      this.parsedVersion = version;
+      this.lastOutputAt = performance.now();
+      this.readyAfterOutput = true;
+      complete?.();
+    });
+  }
+
+  /** In the live experiment, accept only a recently parsed, empty Claude composer on screen. */
+  claimClaudePrompt(): boolean {
+    const term = this.term;
+    if (
+      !term ||
+      this.pending ||
+      this.preedit ||
+      !this.readyAfterOutput ||
+      this.parsedVersion !== this.outputVersion ||
+      performance.now() - this.lastOutputAt < 120 ||
+      !term.modes.bracketedPasteMode
+    )
+      return false;
+    const buffer = term.buffer.active;
+    if (buffer.viewportY !== buffer.baseY || buffer.cursorX !== 2) return false;
+    const row = buffer.baseY + buffer.cursorY;
+    const line = (index: number) => buffer.getLine(index)?.translateToString(true).trimEnd() ?? "";
+    if (line(row) !== "❯" || !/^─{8,}$/u.test(line(row - 1)) || !/^─{8,}$/u.test(line(row + 1))) {
+      return false;
+    }
+    this.readyAfterOutput = false;
+    return true;
   }
 
   /**
@@ -223,6 +293,9 @@ export class MetamongTerminal extends LitElement {
     const size = `${cols}x${rows}`;
     if (size === this.sent) return;
     this.sent = size;
+    // A previous paint describes the composer at the old PTY size.
+    this.outputVersion++;
+    this.readyAfterOutput = false;
     resizeTerminal(this.sessionId, cols, rows).catch((err: unknown) => {
       // Send again on the next fit.
       if (this.sent === size) this.sent = "";

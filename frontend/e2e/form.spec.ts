@@ -57,7 +57,7 @@ async function expectReadOnly(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
 });
 
 test("a submitted form sends the typed values and becomes read-only", async ({ page }) => {

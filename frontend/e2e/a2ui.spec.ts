@@ -18,7 +18,7 @@ async function draw(page: Page, components: unknown[]) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "새 세션" }).click();
+  await page.getByRole("button", { name: "새 세션" }).first().click();
 });
 
 test("an A2UI surface draws its components", async ({ page }) => {
