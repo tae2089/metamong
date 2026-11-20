@@ -155,6 +155,12 @@ export interface ChatMessage {
   context_input_tokens?: number;
   edit?: { file: string; before: string; after: string };
   tasks?: { id: string; text: string; status: string }[];
+  detail?: string;
+  output?: string;
+  exit_code?: number | null;
+  duration_ms?: number;
+  links?: { title: string; url: string }[];
+  change?: { file: string; added: number; removed: number } | null;
   is_error: boolean;
 }
 
@@ -229,7 +235,8 @@ export async function trustWorkFolder(): Promise<void> {
   await SessionService.TrustWorkFolder();
 }
 
-/** Opens a login page from login:changed, which Go limits to Anthropic hosts. */
+/** Opens a page in the default browser: a login page from login:changed,
+ * which Go limits to Anthropic hosts, or a web search link the chat checked. */
 export async function openURL(url: string): Promise<void> {
   await Browser.OpenURL(url);
 }

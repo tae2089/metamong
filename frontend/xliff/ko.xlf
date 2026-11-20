@@ -942,10 +942,6 @@
   <source>Could not load the subagent conversation.</source>
   <target>하위 에이전트 대화를 불러오지 못했습니다.</target>
 </trans-unit>
-<trans-unit id="s74554230d96f122c">
-  <source>File changes <x id="0" equiv-text="${edits.length}"/></source>
-  <target>파일 변경 <x id="0" equiv-text="${edits.length}"/>건</target>
-</trans-unit>
 <trans-unit id="se12e885eec80edcd">
   <source>Conversation summarized</source>
   <target>대화 요약 완료</target>
@@ -1697,6 +1693,26 @@
 <trans-unit id="s78636b92c1a3909c">
   <source>Pending</source>
         <target>대기</target>
+</trans-unit>
+<trans-unit id="sa07c3525c74cf1de">
+  <source>File changes <x id="0" equiv-text="${files.length}"/> · +<x id="1" equiv-text="${added}"/> −<x id="2" equiv-text="${removed}"/></source>
+        <target>파일 변경 <x id="0" equiv-text="${files.length}"/> · +<x id="1" equiv-text="${added}"/> −<x id="2" equiv-text="${removed}"/></target>
+</trans-unit>
+<trans-unit id="s7885f93b90af337c">
+  <source>Exit code <x id="0" equiv-text="${m.exit_code}"/></source>
+        <target>종료 코드 <x id="0" equiv-text="${m.exit_code}"/></target>
+</trans-unit>
+<trans-unit id="s97963918d7c259f5">
+  <source><x id="0" equiv-text="${ms}"/>ms</source>
+        <target><x id="0" equiv-text="${ms}"/>ms</target>
+</trans-unit>
+<trans-unit id="s5643568b7c038f43">
+  <source>Search results</source>
+        <target>검색 결과</target>
+</trans-unit>
+<trans-unit id="s33a82022419b75b2">
+  <source>Could not open the link: <x id="0" equiv-text="${errorText(err)}"/></source>
+        <target>링크를 열 수 없습니다: <x id="0" equiv-text="${errorText(err)}"/></target>
 </trans-unit>
 </body>
 </file>

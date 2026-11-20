@@ -4,6 +4,7 @@ import type { ChatBatch, ChatMessage, SessionStatus } from "./wails";
 type Listener = (sessionId: string, b: ChatBatch) => void;
 const fake = vi.hoisted(() => ({
   interrupt: vi.fn(),
+  openLink: vi.fn(() => Promise.resolve()),
   latestReceipt: "",
   childMessages: vi.fn(),
   listeners: new Set<(sessionId: string, b: ChatBatch) => void>(),
@@ -36,6 +37,7 @@ vi.mock("./wails", () => ({
     fake.saved.push(file.name);
     return fake.save(file.name);
   },
+  openURL: fake.openLink,
   sendMessage: (sessionId: string, text: string, receiptId = "") => {
     fake.latestReceipt = receiptId;
     fake.sent.push({ sessionId, text });
@@ -479,7 +481,7 @@ describe("metamong-chat", () => {
     expect(failed).toContain("실패");
   });
 
-  it("names Metamong tools by what they do and other MCP tools by their tool name", async () => {
+  it("names Metamong tools by what they do and other MCP tools by server and tool", async () => {
     const el = await mount();
 
     emit([
@@ -491,8 +493,62 @@ describe("metamong-chat", () => {
     const [render, input, other] = await shown(el);
     expect(render).toContain("화면 그리기");
     expect(input).toContain("입력 요청");
-    expect(other).toContain("search_docs");
+    expect(other).toContain("other · search_docs");
     expect(other).not.toContain("mcp__");
+  });
+
+  it("shows what a finished command ran on, how long it took, its exit code and its output", async () => {
+    const el = await mount();
+    emit([
+      {
+        ...tool("b1", "Bash", true),
+        completed: true,
+        detail: "go test ./...",
+        output: "FAIL x",
+        exit_code: 1,
+        duration_ms: 2300,
+      },
+    ]);
+    const [line] = await shown(el);
+    expect(line).toContain("go test ./...");
+    expect(line).toContain("2초");
+    expect(line).toContain("종료 코드 1");
+    expect(el.shadowRoot?.querySelector("li.tool pre")?.textContent).toBe("FAIL x");
+  });
+
+  it("opens only web search links in the browser and says when one fails", async () => {
+    const el = await mount();
+    emit([
+      {
+        ...tool("w1", "WebSearch"),
+        completed: true,
+        detail: "lit docs",
+        links: [
+          { title: "Lit", url: "https://lit.dev/" },
+          { title: "Script", url: "javascript:alert(1)" },
+        ],
+      },
+    ]);
+    await el.updateComplete;
+    const results = el.shadowRoot?.querySelector('[aria-label="검색 결과"]');
+    const links = [...(results?.querySelectorAll("button") ?? [])];
+    expect(links.map((b) => b.textContent?.trim())).toEqual(["Lit"]);
+    links[0].click();
+    expect(fake.openLink).toHaveBeenCalledWith("https://lit.dev/");
+
+    fake.openLink.mockRejectedValueOnce(new Error("no browser"));
+    links[0].click();
+    await vi.waitFor(() => expect(el.shadowRoot?.textContent).toContain("링크를 열 수 없습니다"));
+  });
+
+  it("shows sub-second durations and a zero exit code", async () => {
+    const el = await mount();
+    emit([
+      { ...tool("b2", "Bash"), completed: true, detail: "true", exit_code: 0, duration_ms: 350 },
+    ]);
+    const [line] = await shown(el);
+    expect(line).toContain("350ms");
+    expect(line).toContain("종료 코드 0");
   });
 
   it("marks a failed Metamong tool by its meaning", async () => {
@@ -680,6 +736,7 @@ describe("metamong-chat", () => {
       ...tool(id, "Edit"),
       completed: true,
       edit: { file, before: "old", after: "new" },
+      change: { file, added: 2, removed: 1 },
     });
     emit([
       text("u1", "user", "first request"),
@@ -693,9 +750,10 @@ describe("metamong-chat", () => {
     await el.updateComplete;
     const summaries = Array.from(el.shadowRoot?.querySelectorAll(".turn-edits") ?? []);
     expect(summaries.map((item) => item.querySelector("summary")?.textContent?.trim())).toEqual([
-      "파일 변경 3건",
-      "파일 변경 1건",
+      "파일 변경 2 · +6 −3",
+      "파일 변경 1 · +2 −1",
     ]);
+    expect(summaries[0].textContent).toContain("+4 −2");
     expect(summaries[0].textContent).toContain("shipping.txt");
     expect(summaries[0].textContent).not.toContain("invoice.txt");
     expect(summaries[1].textContent).toContain("invoice.txt");

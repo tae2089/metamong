@@ -404,6 +404,15 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
   - `status`는 `pending`, `in_progress`, `completed`만 쓴다. `TodoWrite`에서 다른 값의 항목은 버린다. 항목은 100개, `text`는 500 바이트, `id`는 64 바이트까지다. 결과를 기다리는 `TaskCreate`·`TaskUpdate` 호출은 100개까지만 기억한다. 입력을 해석하지 못한 호출은 목록을 바꾸지 않는다.
   - 목록은 읽기 시작한 transcript에서 다시 만든다. 앞부분을 건너뛴 긴 transcript에서는 보지 못한 항목이 빠질 수 있다.
   - 화면은 완료 수와 전체 수를 제목에 보이고, 항목마다 상태 표시와 글을 보인다. 끝나지 않은 항목이 있으면 펼쳐 두고, 모두 끝나면 접는다. 목록이 비면 숨긴다.
+- 도구 상세: 끝난 도구 메시지는 transcript에 있는 범위에서 아래를 더 담는다. 값을 읽지 못하면 그 필드를 비운다.
+  - `detail`: 무엇에 실행했는지 한 줄. 실행 중인 도구 메시지도 담는다. 입력의 `command`, `file_path`, `notebook_path`, `path`, `pattern`, `query`, `url` 중 처음 있는 문자열이다. 500 바이트까지다.
+  - `output`: 결과 본문. `tool_result`의 문자열이나 `text` 블록을 이은 글이다. `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, 서브에이전트(`Agent`, `Task`), `TodoWrite`·`TaskCreate`·`TaskUpdate`는 담지 않는다. 앞에서부터 4 KiB까지다.
+  - `exit_code`: `Bash`만. 실패한 결과 본문이 `Exit code N`으로 시작하면 N, 성공이면 0이다. 중단된 결과(`toolUseResult.interrupted`)는 비운다. `Exit code N` 줄은 `output`에서 뺀다.
+  - `duration_ms`: `tool_use` 줄과 `tool_result` 줄의 `timestamp` 차이. 둘 중 하나를 읽지 못하거나 음수면 비운다.
+  - `links`: `WebSearch`만. `toolUseResult.results[].content[]`의 `{title, url}` 중 `http`·`https` 주소만 20개까지. `title`은 200 바이트까지다.
+  - `change`: 성공한 `Edit`·`MultiEdit`·`Write`. `{"file", "added", "removed"}`. `file`은 `toolUseResult.filePath`의 파일 이름, 줄 수는 `structuredPatch`의 `+`·`-` 줄 수다. 새로 만든 `Write`(`type: "create"`)는 `content` 줄 수가 `added`다.
+  - 화면은 도구 줄에 `detail`, 걸린 시간, `Bash`의 종료 코드를 보이고, 펼치면 `output`을 고정폭 글로, `links`를 링크로 보인다. 링크는 누르면 기본 브라우저로 연다. 메타몽 MCP가 아닌 MCP 도구는 `서버 · 도구`로 표시한다.
+  - 한 턴의 `change`는 파일 이름별로 모아(다른 폴더의 같은 이름 파일은 하나로 센다) 턴 끝에 **파일 변경 N · +추가 −삭제**로 보이고, 파일마다 줄 수와 미리보기(있으면)를 보인다.
 - 메시지 모양: `{"id", "role", "kind", "text", "tool_name", "is_error"}`. `id`는 transcript 줄의 `uuid`와 블록 순서로 만든다. 작업 목록 메시지만 `kind: "tasks"`, `role: "system"`, 고정 `id: "tasks"`이고 `tasks` 배열(`id`, `text`, `status`)을 담는다.
 - `uuid`가 없는 줄은 건너뛴다.
 - `replace`가 거짓인 묶음에서 이미 받은 `id`의 메시지는 그 자리에서 바꾸고, 새 `id`는 끝에 붙인다. `is_error`가 바뀐 도구 메시지는 같은 `id`로 다시 보낸다.

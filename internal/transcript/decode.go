@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -21,6 +22,9 @@ const (
 	KindThinking  = "thinking"
 	KindTasks     = "tasks"
 )
+
+// maxPendingTools bounds the tool start times kept while results are awaited.
+const maxPendingTools = 1000
 
 // maxThinkingBytes bounds the thinking text sent to the conversation view.
 const maxThinkingBytes = 16 << 10
@@ -46,6 +50,12 @@ type Message struct {
 	ContextInputTokens int          `json:"context_input_tokens,omitempty"`
 	Edit               *EditPreview `json:"edit,omitempty"`
 	Tasks              []Task       `json:"tasks,omitempty"`
+	Detail             string       `json:"detail,omitempty"`
+	Output             string       `json:"output,omitempty"`
+	ExitCode           *int         `json:"exit_code,omitempty"`
+	DurationMS         int          `json:"duration_ms,omitempty"`
+	Links              []SearchLink `json:"links,omitempty"`
+	Change             *FileChange  `json:"change,omitempty"`
 }
 
 // EditPreview contains the replacement text recorded by Claude.
@@ -62,6 +72,7 @@ type entry struct {
 	Type          string          `json:"type"`
 	UUID          string          `json:"uuid"`
 	IsMeta        bool            `json:"isMeta"` //nolint:tagliatelle // Claude Code key
+	Timestamp     string          `json:"timestamp"`
 	Message       struct {
 		Content json.RawMessage `json:"content"`
 		Model   string          `json:"model"`
@@ -85,9 +96,10 @@ type block struct {
 // until their result arrives, so a failed result can mark them, and keeps
 // Claude's task list with the task calls still waiting for a result.
 type decoder struct {
-	tools     map[string]Message  // by tool_use id
-	taskCalls map[string]taskCall // by tool_use id
-	tasks     []Task
+	tools      map[string]Message   // by tool_use id
+	toolStarts map[string]time.Time // by tool_use id
+	taskCalls  map[string]taskCall  // by tool_use id
+	tasks      []Task
 }
 
 // decode returns the messages one line adds or changes. A changed message
@@ -130,6 +142,8 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 			model = e.Message.Model
 		}
 	}
+	// A missing or bad timestamp leaves at zero, and the tool shows no duration (spec §4.6).
+	at, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
 	tasksChanged := false
 	for i, b := range blocks {
 		if d.trackTasks(e.Type, b, e.ToolUseResult) {
@@ -139,8 +153,8 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 		if !ok {
 			continue
 		}
-		if m.ToolName == "Write" && m.Completed && !m.IsError && len(blocks) == 1 {
-			m.Edit = writePreview(e.ToolUseResult)
+		if m.Kind == KindTool {
+			d.decorateTool(&m, b, e, len(blocks) == 1, at)
 		}
 		if m.Kind == KindText && m.Role == RoleAssistant {
 			m.Model = model
@@ -152,6 +166,25 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 		out = append(out, d.tasksMessage())
 	}
 	return out
+}
+
+// decorateTool adds timing, result details and the Write preview to a tool
+// message. The line's toolUseResult belongs to b only when the line has a
+// single block.
+func (d *decoder) decorateTool(m *Message, b block, e entry, single bool, at time.Time) {
+	var result json.RawMessage
+	if single {
+		result = e.ToolUseResult
+	}
+	switch b.Type {
+	case "tool_use":
+		d.startedAt(b.ID, at)
+	case "tool_result":
+		d.finishTool(m, b, result, at)
+	}
+	if m.ToolName == "Write" && m.Completed && !m.IsError && single {
+		m.Edit = writePreview(result)
+	}
 }
 
 func contextInputTokens(raw json.RawMessage) int {
@@ -225,6 +258,19 @@ func shorten(s string, limit int) string {
 	return s[:cut] + mark
 }
 
+// startedAt remembers when a tool started, for its duration. When
+// maxPendingTools starts wait for a result that never came, it forgets them
+// all, so those tools show no duration and later tools still do.
+func (d *decoder) startedAt(id string, at time.Time) {
+	if d.toolStarts == nil {
+		d.toolStarts = make(map[string]time.Time)
+	}
+	if len(d.toolStarts) >= maxPendingTools {
+		clear(d.toolStarts)
+	}
+	d.toolStarts[id] = at
+}
+
 func (d *decoder) startTool(id string, b block, contextTokens int) Message {
 	m := Message{ID: id, Role: RoleAssistant, Kind: KindTool, ToolName: b.Name, ToolUseID: b.ID, ContextInputTokens: contextTokens}
 	var fields map[string]json.RawMessage
@@ -240,6 +286,7 @@ func (d *decoder) startTool(id string, b block, contextTokens int) Message {
 		if b.Name == "Edit" {
 			m.Edit = editPreview(fields)
 		}
+		m.Detail = toolDetail(fields)
 	}
 	if d.tools == nil {
 		d.tools = make(map[string]Message)

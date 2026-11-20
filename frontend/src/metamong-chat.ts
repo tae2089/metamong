@@ -18,6 +18,7 @@ import {
   listPermissions,
   onChatMessages,
   onPermissionsChanged,
+  openURL,
   resolvePermission,
   saveAttachment,
   sendMessage,
@@ -606,6 +607,31 @@ export class MetamongChat extends LitElement {
       }
       li.tool summary {
         cursor: pointer;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      li.tool pre.tool-output {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 240px;
+        overflow: auto;
+        margin: 4px 0;
+        font-family: var(--mm-mono, ui-monospace, monospace);
+      }
+      li.tool ul.web-links {
+        white-space: normal;
+        margin: 4px 0;
+        padding-left: 16px;
+      }
+      li.tool button.web-link {
+        border: 0;
+        background: none;
+        padding: 0;
+        font: inherit;
+        color: var(--mm-accent, inherit);
+        text-decoration: underline;
+        cursor: pointer;
+        text-align: left;
       }
       details.tasks {
         padding: 4px 12px;
@@ -2277,16 +2303,18 @@ export class MetamongChat extends LitElement {
     this.scheduleSubagentRefresh();
   }
 
-  private renderTurnEdits(edits?: EditPreview[]) {
-    if (!edits?.length) return null;
+  private renderTurnEdits(files?: FileEdits[]) {
+    if (!files?.length) return null;
+    const added = files.reduce((sum, f) => sum + f.added, 0);
+    const removed = files.reduce((sum, f) => sum + f.removed, 0);
     return html`<li class="turn-edits">
       <details>
-        <summary>${msg(str`File changes ${edits.length}`)}</summary>
-        ${edits.map(
-          (edit) =>
+        <summary>${msg(str`File changes ${files.length} · +${added} −${removed}`)}</summary>
+        ${files.map(
+          (file) =>
             html` <details>
-              <summary>${edit.file}</summary>
-              ${renderEditText(edit)}
+              <summary>${file.file} · +${file.added} −${file.removed}</summary>
+              ${file.previews.map((edit) => renderEditText(edit))}
             </details>`,
         )}
       </details>
@@ -2374,11 +2402,19 @@ export class MetamongChat extends LitElement {
       const cls = m.is_error ? "tool failed" : "tool";
       const subagent = isSubagentTool(m.tool_name);
       const label = toolLabel(m.tool_name);
-      const line = m.is_error
+      const name = m.is_error
         ? msg(str`${label} (failed)`)
         : subagent && !m.completed
           ? msg(str`${label} running`)
           : label;
+      const line = [
+        name,
+        m.detail,
+        m.duration_ms ? durationText(m.duration_ms) : "",
+        m.exit_code != null ? msg(str`Exit code ${m.exit_code}`) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       const outcome = subagent
         ? m.is_error
           ? msg("Subagent failed")
@@ -2403,6 +2439,28 @@ export class MetamongChat extends LitElement {
             }
             ${m.input_fields?.length ? html`<div>${msg(str`Input fields · ${m.input_fields.join(", ")}`)}</div>` : null}
             ${m.result_bytes ? html`<div>${msg(str`Result size · ${m.result_bytes.toLocaleString()} bytes`)}</div>` : null}
+            ${m.output ? html`<pre class="tool-output">${m.output}</pre>` : null}
+            ${
+              m.links?.some((link) => isWebURL(link.url))
+                ? html`<ul class="web-links" aria-label=${msg("Search results")}>
+                    ${m.links
+                      .filter((link) => isWebURL(link.url))
+                      .map(
+                        (link) =>
+                          html`<li>
+                            <button
+                              type="button"
+                              class="web-link"
+                              title=${link.url}
+                              @click=${() => this.openLink(link.url)}
+                            >
+                              ${link.title || link.url}
+                            </button>
+                          </li>`,
+                      )}
+                  </ul>`
+                : null
+            }
             ${
               m.edit
                 ? html`<div class="code-block">
@@ -2421,6 +2479,13 @@ export class MetamongChat extends LitElement {
       <div class="message-text">${body}</div>
       ${m.role === "assistant" ? this.renderAnswerActions(m, mainConversation) : null}
     </li>`;
+  }
+
+  /** Opens a web search link in the default browser; the app view never navigates. */
+  private openLink(url: string) {
+    openURL(url).catch((err: unknown) => {
+      this.sendError = msg(str`Could not open the link: ${errorText(err)}`);
+    });
   }
 
   private renderAnswerActions(m: ChatMessage, mainConversation: boolean) {
@@ -2650,20 +2715,46 @@ function elapsedText(ms: number) {
   return msg(str`${Math.floor(seconds / 60)}m ${rest}s`);
 }
 
+/** One file's changes in a turn: summed line counts and the previews recorded. */
+interface FileEdits {
+  file: string;
+  added: number;
+  removed: number;
+  previews: EditPreview[];
+}
+
+/** The files each user turn changed, keyed by the turn's last message ID. */
 function turnEdits(messages: ChatMessage[]) {
-  const byEnd = new Map<string, EditPreview[]>();
+  const byEnd = new Map<string, FileEdits[]>();
   let last: string | undefined;
-  let edits: EditPreview[] = [];
+  let files = new Map<string, FileEdits>();
   for (const message of messages) {
     if (message.role === "user" && message.kind === "text") {
-      if (last && edits.length) byEnd.set(last, edits);
-      edits = [];
+      if (last && files.size) byEnd.set(last, [...files.values()]);
+      files = new Map();
     }
-    if (message.completed && !message.is_error && message.edit) edits.push(message.edit);
+    const file = message.change?.file ?? message.edit?.file;
+    if (message.completed && !message.is_error && file) {
+      const entry = files.get(file) ?? { file, added: 0, removed: 0, previews: [] };
+      entry.added += message.change?.added ?? 0;
+      entry.removed += message.change?.removed ?? 0;
+      if (message.edit) entry.previews.push(message.edit);
+      files.set(file, entry);
+    }
     last = message.id;
   }
-  if (last && edits.length) byEnd.set(last, edits);
+  if (last && files.size) byEnd.set(last, [...files.values()]);
   return byEnd;
+}
+
+/** Only http and https links open from the chat (docs/security.md §3). */
+function isWebURL(url: string) {
+  return /^https?:\/\//i.test(url);
+}
+
+/** A tool's run time: "350ms" under a second, else as elapsedText. */
+function durationText(ms: number) {
+  return ms < 1000 ? msg(str`${ms}ms`) : elapsedText(ms);
 }
 
 function groupActivity(messages: ChatMessage[]): ChatMessage[][] {
@@ -2701,13 +2792,13 @@ const ownTools = new Map([
   ["mcp__metamong__request_input", () => msg("Input request")],
 ]);
 
-/** The name a tool message shows: a meaning for Metamong tools, the bare tool for other MCP tools. */
+/** The name a tool message shows: a meaning for Metamong tools, "server · tool" for other MCP tools. */
 function toolLabel(name: string): string {
   if (isSubagentTool(name)) return msg("Subagent");
   const own = ownTools.get(name);
   if (own) return own();
-  const mcp = /^mcp__.+?__(.+)$/.exec(name);
-  return mcp?.[1] ?? name;
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+  return mcp ? `${mcp[1]} · ${mcp[2]}` : name;
 }
 
 function isSubagentTool(name: string) {

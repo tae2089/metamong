@@ -11,6 +11,15 @@ export interface EditPreview {
 }
 
 /**
+ * FileChange counts the lines one successful edit changed (spec §4.6).
+ */
+export interface FileChange {
+    "file": string;
+    "added": number;
+    "removed": number;
+}
+
+/**
  * Message is one chat message shown in the conversation view (spec §4.6).
  * Only successful, supported edits expose a bounded before/after preview.
  */
@@ -30,6 +39,20 @@ export interface Message {
     "context_input_tokens"?: number;
     "edit"?: EditPreview | null;
     "tasks"?: Task[] | null;
+    "detail"?: string;
+    "output"?: string;
+    "exit_code"?: number | null;
+    "duration_ms"?: number;
+    "links"?: SearchLink[] | null;
+    "change"?: FileChange | null;
+}
+
+/**
+ * SearchLink is one web search result link (spec §4.6).
+ */
+export interface SearchLink {
+    "title": string;
+    "url": string;
 }
 
 /**

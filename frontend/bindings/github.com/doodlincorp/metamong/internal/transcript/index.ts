@@ -3,6 +3,8 @@
 
 export type {
     EditPreview,
+    FileChange,
     Message,
+    SearchLink,
     Task
 } from "./models.js";
