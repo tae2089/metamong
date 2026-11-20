@@ -796,6 +796,36 @@ func TestSessions_SubagentRecordsAreScopedToTheParent(t *testing.T) {
 	}
 }
 
+func TestSessions_SubagentsListsTheMostRecentRecordsFirst(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, waitScript)
+	id := e.newSession(t)
+	const parentID = "c0ffee00-0000-4000-8000-000000000013"
+	parent := filepath.Join(projects, parentID+".jsonl")
+	writeTranscript(t, parent, userLine("u1", "parent"))
+	dir := filepath.Join(projects, parentID, "subagents")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Now().Add(-time.Hour)
+	for i := range 257 {
+		name := filepath.Join(dir, fmt.Sprintf("agent-a%03d.jsonl", i))
+		writeTranscript(t, name, userLine("u", "child"))
+		modified := base.Add(time.Duration(i) * time.Second)
+		if err := os.Chtimes(name, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.postPromptHook(t, parent)
+	ids, err := e.ctrl.Sessions().Subagents(id)
+	if err != nil {
+		t.Fatalf("Subagents() error = %v", err)
+	}
+	if len(ids) != 256 || ids[0] != "a256" || ids[255] != "a001" {
+		t.Fatalf("Subagents() got %d ids from %v to %v, want 256 from a256 to a001", len(ids), ids[0], ids[len(ids)-1])
+	}
+}
+
 func TestSessions_UsageIsAuthenticatedAndPublishedOnlyToItsSession(t *testing.T) {
 	e := newEnv(t, waitScript)
 	other := e.newSession(t)

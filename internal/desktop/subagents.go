@@ -10,12 +10,17 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/doodlincorp/metamong/internal/session"
 	"github.com/doodlincorp/metamong/internal/transcript"
 )
 
 var subagentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
+
+// maxSubagents caps the subagent list. Older records past it are not listed
+// (spec §4.6).
+const maxSubagents = 256
 
 func (s *SessionService) subagentRoot(sessionID string) (*os.Root, error) {
 	c := s.c
@@ -66,6 +71,25 @@ func openSubagentDirectory(root *os.Root, name string) (*os.Root, error) {
 	return child, nil
 }
 
+type subagentRecord struct {
+	id       string
+	modified time.Time
+}
+
+// subagentRecordOf returns the record for a regular "agent-<id>.jsonl" entry.
+func subagentRecordOf(entry fs.DirEntry) (subagentRecord, bool) {
+	tail, prefix := strings.CutPrefix(entry.Name(), "agent-")
+	id, suffix := strings.CutSuffix(tail, ".jsonl")
+	if !prefix || !suffix || !entry.Type().IsRegular() || !subagentID.MatchString(id) {
+		return subagentRecord{}, false
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return subagentRecord{}, false // removed while listing
+	}
+	return subagentRecord{id: id, modified: info.ModTime()}, true
+}
+
 // Subagents lists saved subagent conversations belonging to the session.
 func (s *SessionService) Subagents(sessionID string) ([]string, error) {
 	root, err := s.subagentRoot(sessionID)
@@ -78,19 +102,31 @@ func (s *SessionService) Subagents(sessionID string) ([]string, error) {
 		return nil, errors.New("하위 에이전트 목록을 열 수 없습니다")
 	}
 	defer dir.Close()
-	entries, err := dir.ReadDir(256)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, errors.New("하위 에이전트 목록을 읽을 수 없습니다")
-	}
-	var ids []string
-	for _, entry := range entries {
-		tail, prefix := strings.CutPrefix(entry.Name(), "agent-")
-		id, suffix := strings.CutSuffix(tail, ".jsonl")
-		if prefix && suffix && entry.Type().IsRegular() && subagentID.MatchString(id) {
-			ids = append(ids, id)
+	var records []subagentRecord
+	for {
+		entries, err := dir.ReadDir(maxSubagents)
+		for _, entry := range entries {
+			if r, ok := subagentRecordOf(entry); ok {
+				records = append(records, r)
+			}
+		}
+		if errors.Is(err, io.EOF) || (err == nil && len(entries) == 0) {
+			break
+		}
+		if err != nil {
+			return nil, errors.New("하위 에이전트 목록을 읽을 수 없습니다")
 		}
 	}
-	slices.Sort(ids)
+	slices.SortFunc(records, func(a, b subagentRecord) int {
+		if c := b.modified.Compare(a.modified); c != 0 {
+			return c
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	ids := make([]string, 0, min(len(records), maxSubagents))
+	for _, r := range records[:min(len(records), maxSubagents)] {
+		ids = append(ids, r.id)
+	}
 	return ids, nil
 }
 

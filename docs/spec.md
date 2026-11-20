@@ -242,7 +242,7 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.Interrupt(session_id)` | 세션 ID | 세션을 끝내지 않고 Claude의 현재 응답을 중단한다 |
 | `SessionService.SearchFiles(session_id, query)` | 세션 ID, 검색어 | 세션 작업 폴더의 일반 파일 상대 경로를 돌려준다(`@` 멘션, §4.6) |
 | `SessionService.CommandCatalog(session_id)` | 세션 ID | 세션의 Claude 설정 폴더에서 찾은 사용자 명령·스킬 후보를 돌려준다(§4.6) |
-| `SessionService.Subagents(session_id)` | 세션 ID | 그 세션에 저장된 하위 에이전트 대화 ID 목록 |
+| `SessionService.Subagents(session_id)` | 세션 ID | 그 세션에 저장된 하위 에이전트 대화 ID 목록. 최근에 수정한 순서이고 최대 256개다. 더 오래된 대화는 목록에 없다 |
 | `SessionService.SubagentMessages(session_id, id)` | 세션 ID, 하위 에이전트 대화 ID | 그 하위 에이전트 대화의 읽기 전용 메시지 배열(크기 제한) |
 | `SessionService.MCPServers(session_id)` | 세션 ID | 세션 작업 폴더에서 `claude mcp list`로 MCP 서버 이름과 연결 상태를 읽는다(`/mcp`, §4.6) |
 | `TerminalService.Output(session_id)` | 세션 ID | 메모리의 최근 PTY 출력(최대 1 MiB)과 스트림 위치를 돌려준다(§4.7 터미널 복원) |
