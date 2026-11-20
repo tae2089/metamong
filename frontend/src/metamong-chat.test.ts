@@ -1302,6 +1302,58 @@ describe("metamong-chat", () => {
     expect(bold).toContain("Model:");
   });
 
+  describe("usage limit", () => {
+    const limitText = "You've hit your 5-hour limit \u00b7 resets 6:10pm (Asia/Seoul)";
+    const limit = (id: string): ChatMessage => ({
+      ...text(id, "assistant", limitText),
+      kind: "limit",
+    });
+    const continueButton = (el: MetamongChat) =>
+      [...(el.shadowRoot?.querySelectorAll("button") ?? [])].find(
+        (b) => b.textContent?.trim() === "계속",
+      );
+
+    it("shows Claude's limit text as a notice with a continue button", async () => {
+      const el = await mount();
+      emit([text("u1", "user", "hi"), limit("l1:0")]);
+      await el.updateComplete;
+
+      const notice = el.shadowRoot?.querySelector('[data-message][role="status"]');
+      expect(notice?.textContent).toContain("사용량 한도");
+      expect(notice?.textContent).toContain(limitText);
+      expect(continueButton(el)?.disabled).toBe(false);
+    });
+
+    it("sends continue and keeps the draft", async () => {
+      const el = await mount();
+      emit([limit("l1:0")]);
+      await type(el, "half a thought");
+
+      continueButton(el)?.click();
+      await el.updateComplete;
+
+      expect(fake.sent.at(-1)).toEqual({ sessionId: session, text: "continue" });
+      expect(el.shadowRoot?.querySelector("textarea")?.value).toBe("half a thought");
+    });
+
+    it("offers continue only for the last message", async () => {
+      const el = await mount();
+      emit([limit("l1:0"), text("u2", "user", "later")]);
+      await el.updateComplete;
+
+      expect(shadowText(el)).toContain(limitText);
+      expect(continueButton(el)).toBeUndefined();
+    });
+
+    it("cannot continue while Claude is responding", async () => {
+      const el = await mount("working");
+      emit([limit("l1:0")]);
+      await el.updateComplete;
+
+      expect(continueButton(el)?.disabled).toBe(true);
+    });
+  });
+
   it("shows compact completion only after the transcript reports it", async () => {
     const el = await mount();
     const open = vi.fn();

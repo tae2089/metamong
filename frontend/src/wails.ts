@@ -148,7 +148,7 @@ export interface ChatMessage {
   changed_paths?: string[];
   id: string;
   role: "user" | "assistant" | "system";
-  kind: "text" | "tool" | "compact" | "context" | "thinking" | "tasks";
+  kind: "text" | "tool" | "compact" | "context" | "thinking" | "tasks" | "limit";
   text: string;
   tool_name: string;
   completed?: boolean;

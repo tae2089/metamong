@@ -21,6 +21,7 @@ const (
 	KindContext   = "context"
 	KindThinking  = "thinking"
 	KindTasks     = "tasks"
+	KindLimit     = "limit"
 )
 
 // maxPendingTools bounds the tool start times kept while results are awaited.
@@ -74,7 +75,9 @@ type entry struct {
 	ToolUseResult json.RawMessage `json:"toolUseResult"` //nolint:tagliatelle // Claude Code key
 	Type          string          `json:"type"`
 	UUID          string          `json:"uuid"`
-	IsMeta        bool            `json:"isMeta"` //nolint:tagliatelle // Claude Code key
+	IsMeta        bool            `json:"isMeta"`            //nolint:tagliatelle // Claude Code key
+	IsAPIError    bool            `json:"isApiErrorMessage"` //nolint:tagliatelle // Claude Code key
+	Error         string          `json:"error"`
 	Timestamp     string          `json:"timestamp"`
 	Message       struct {
 		Content json.RawMessage `json:"content"`
@@ -132,7 +135,22 @@ func (d *decoder) decode(line []byte) []Message {
 	if json.Unmarshal(e.Message.Content, &blocks) != nil {
 		return nil
 	}
-	return d.decodeBlocks(e, blocks)
+	out := d.decodeBlocks(e, blocks)
+	if usageLimit(e) {
+		for i := range out {
+			if out[i].Kind == KindText {
+				out[i].Kind = KindLimit
+			}
+		}
+	}
+	return out
+}
+
+// usageLimit reports whether e is the line Claude Code records when the
+// account's usage limit stopped a response (spec §4.6). Its text is Claude's
+// own, which names when the limit resets.
+func usageLimit(e entry) bool {
+	return e.Type == RoleAssistant && e.IsAPIError && e.Error == "rate_limit"
 }
 
 func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {

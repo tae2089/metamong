@@ -1794,6 +1794,10 @@
   <source>Desktop notifications are off for this app.</source>
         <target>이 앱의 데스크톱 알림이 꺼져 있습니다.</target>
 </trans-unit>
+<trans-unit id="s6734fe66d826e8ab">
+  <source>Usage limit</source>
+        <target>사용량 한도</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

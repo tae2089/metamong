@@ -1,4 +1,4 @@
-import { LitElement, css, html, type PropertyValues } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { onFirstLine, onLastLine } from "./caret-line";
 import { diffLines } from "diff";
 import { repeat } from "lit/directives/repeat.js";
@@ -722,6 +722,14 @@ export class MetamongChat extends LitElement {
       }
       li.context {
         white-space: normal;
+      }
+      li.limit {
+        white-space: normal;
+        padding: 6px 8px;
+        border-left: 2px solid var(--mm-accent);
+      }
+      li.limit button {
+        margin-top: 6px;
       }
       li.activity {
         /* The group template is indented; only the message items keep white-space. */
@@ -1835,7 +1843,7 @@ export class MetamongChat extends LitElement {
     }
   }
 
-  private async submitText(text: string, queuedReceipt?: string) {
+  private async submitText(text: string, queuedReceipt?: string, keepDraft = !!queuedReceipt) {
     this.sending = true;
     this.sendError = "";
     this.failedDraft = "";
@@ -1850,7 +1858,7 @@ export class MetamongChat extends LitElement {
     this.following = true;
     this.unseenMessages = 0;
     const kept = { draft: this.draft, attachments: this.attachments };
-    if (!queuedReceipt) {
+    if (!keepDraft) {
       this.draft = "";
       this.attachments = [];
       this.recallIndex = -1;
@@ -1872,7 +1880,7 @@ export class MetamongChat extends LitElement {
       return true;
     } catch (err) {
       this.removePending(pending.id);
-      if (!queuedReceipt) {
+      if (!keepDraft) {
         if (!this.draft && !this.attachments.length) {
           this.draft = kept.draft;
           this.attachments = kept.attachments;
@@ -2511,6 +2519,26 @@ export class MetamongChat extends LitElement {
     this.focusComposer();
   }
 
+  // Claude's usage-limit notice. Only the last message of the main chat
+  // offers to continue (spec §4.6); the app does not check the reset time.
+  private renderLimit(m: ChatMessage, mainConversation: boolean) {
+    const last = mainConversation && this.conversation.at(-1)?.id === m.id;
+    return html`<li data-message class="limit" role="status">
+      <strong>${msg("Usage limit")}</strong>
+      <div class="message-text">${m.text}</div>
+      ${
+        last
+          ? html`<button
+              ?disabled=${!this.canSendQueued("continue")}
+              @click=${() => void this.submitText("continue", undefined, true)}
+            >
+              ${msg("Continue")}
+            </button>`
+          : nothing
+      }
+    </li>`;
+  }
+
   private renderMessage(m: ChatMessage, mainConversation = false) {
     if (m.kind === "compact")
       return html`<li data-message class="activity">${msg("Conversation summarized")}</li>`;
@@ -2521,6 +2549,7 @@ export class MetamongChat extends LitElement {
           <div class="message-text">${m.text}</div>
         </details>
       </li>`;
+    if (m.kind === "limit") return this.renderLimit(m, mainConversation);
     if (m.kind === "context")
       return html`<li data-message class="context">
         <strong>${msg("Context usage")}</strong>
