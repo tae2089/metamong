@@ -133,3 +133,49 @@ export function gearIcon(size: number) {
     <circle cx="8" cy="8" r="4.25" />
   </svg>`;
 }
+
+function strokeIcon(size: number, path: string) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <path d=${path} />
+  </svg>`;
+}
+
+/** A plus sign for "attach". */
+export function plusIcon(size: number) {
+  return strokeIcon(size, "M8 3v10M3 8h10");
+}
+
+/** A slash in a rounded square for "commands". */
+export function slashIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M10 4 6 12M4 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5",
+  );
+}
+
+/** A page with a folded corner for "choose file". */
+export function fileIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M9 2H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5L9 2v3.5h3.5",
+  );
+}
+
+/** A list with a plus for "add to queue". */
+export function queueIcon(size: number) {
+  return strokeIcon(size, "M2.5 4h7M2.5 8h7M2.5 12h4M12 9.5v4M10 11.5h4");
+}
+
+/** An upward arrow for "send". */
+export function arrowUpIcon(size: number) {
+  return strokeIcon(size, "M8 13V3M4 7l4-4 4 4");
+}

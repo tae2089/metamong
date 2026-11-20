@@ -195,7 +195,32 @@ describe("metamong-chat", () => {
     expect(await shown(el)).toEqual(["new"]);
   });
 
+  it("shows the composer actions as named icon buttons", async () => {
+    const el = await mount("working");
+
+    for (const label of ["명령어", "파일 선택", "첨부", "대기 목록에 추가", "보내기"]) {
+      const found = button(el, label);
+      expect(found.textContent?.trim(), label).toBe("");
+      expect(found.title, label).toBe(label);
+      expect(found.querySelector("svg"), label).not.toBeNull();
+    }
+  });
+
   describe("attachments", () => {
+    it("opens the file picker from the plus button", async () => {
+      const el = await mount();
+      const picker = el.shadowRoot?.querySelector<HTMLInputElement>("input[type=file]");
+      let opened = 0;
+      picker?.addEventListener("click", (event) => {
+        event.preventDefault();
+        opened++;
+      });
+
+      button(el, "첨부").click();
+
+      expect(opened).toBe(1);
+    });
+
     function paste(el: MetamongChat, data: { files?: File[]; text?: string }) {
       const ev = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(ev, "clipboardData", {
@@ -1932,8 +1957,9 @@ describe("metamong-chat", () => {
   it("preserves a message draft when opening a command from the button", async () => {
     const el = await mount();
     await type(el, "keep this message");
-    el.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
+    button(el, "명령어").click();
     await el.updateComplete;
+    expect(button(el, "명령어").getAttribute("aria-expanded")).toBe("true");
     expect(shadowText(el)).toContain("새 대화");
     pressEnter(el);
     await el.updateComplete;

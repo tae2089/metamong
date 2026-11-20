@@ -5,7 +5,17 @@ import { repeat } from "lit/directives/repeat.js";
 import { keyed } from "lit/directives/keyed.js";
 import { styleMap } from "lit/directives/style-map.js";
 import { highlightCode } from "./chat-code";
-import { checkIcon, copyIcon, newTabIcon, rewindIcon } from "./icons";
+import {
+  arrowUpIcon,
+  checkIcon,
+  copyIcon,
+  fileIcon,
+  newTabIcon,
+  plusIcon,
+  queueIcon,
+  rewindIcon,
+  slashIcon,
+} from "./icons";
 import { controls } from "./styles";
 import {
   chatWidths,
@@ -952,7 +962,7 @@ export class MetamongChat extends LitElement {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: 2px;
         color: var(--mm-muted);
         font-size: 11px;
       }
@@ -960,11 +970,32 @@ export class MetamongChat extends LitElement {
         flex: none;
         border-radius: 9px;
       }
+      .composer-actions button.icon:disabled {
+        background: transparent;
+      }
       .composer-send {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 4px;
         margin-inline-start: auto;
+      }
+      .composer-send button.send {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        color: var(--mm-bg);
+        background: var(--mm-text);
+      }
+      .composer-send button.send:hover:not(:disabled) {
+        background: var(--mm-accent);
+      }
+      .composer-send button.send:disabled {
+        color: var(--mm-muted);
+        background: var(--mm-raised);
       }
       li.assistant code {
         padding: 1px 4px;
@@ -2360,24 +2391,33 @@ export class MetamongChat extends LitElement {
           <div class="composer-actions">
             <button
               type="button"
-              aria-expanded=${matches.length ? "true" : "false"}
-              @click=${this.toggleCommands}
-            >
-              ${msg("Commands")}
-            </button>
-            <button
-              type="button"
-              ?disabled=${this.status === "exited"}
-              @click=${this.openFileSearch}
-            >
-              ${msg("Choose file")}
-            </button>
-            <button
-              type="button"
+              class="icon"
+              aria-label=${msg("Attach")}
+              title=${msg("Attach")}
               ?disabled=${this.status === "exited"}
               @click=${() => this.renderRoot.querySelector<HTMLInputElement>("input[type=file]")?.click()}
             >
-              ${msg("Attach")}
+              ${plusIcon(16)}
+            </button>
+            <button
+              type="button"
+              class="icon"
+              aria-label=${msg("Commands")}
+              title=${msg("Commands")}
+              aria-expanded=${matches.length ? "true" : "false"}
+              @click=${this.toggleCommands}
+            >
+              ${slashIcon(16)}
+            </button>
+            <button
+              type="button"
+              class="icon"
+              aria-label=${msg("Choose file")}
+              title=${msg("Choose file")}
+              ?disabled=${this.status === "exited"}
+              @click=${this.openFileSearch}
+            >
+              ${fileIcon(16)}
             </button>
             <input type="file" multiple hidden @change=${this.onPickFiles} />
             <metamong-usage-ring
@@ -2391,17 +2431,28 @@ export class MetamongChat extends LitElement {
                 this.status === "working"
                   ? html`<button
                       type="button"
+                      class="icon"
+                      aria-label=${msg("Add to queue")}
+                      title=${msg("Add to queue")}
                       ?disabled=${
                         this.savingAttachments > 0 || !isQueueableText(this.composedDraft)
                       }
                       @click=${this.queueDraft}
                     >
-                      ${msg("Add to queue")}
+                      ${queueIcon(16)}
                     </button>`
                   : null
               }
               <slot name="composer-model"></slot>
-              <button type="submit" ?disabled=${!this.canSend}>${msg("Send")}</button>
+              <button
+                type="submit"
+                class="send"
+                aria-label=${msg("Send")}
+                title=${msg("Send")}
+                ?disabled=${!this.canSend}
+              >
+                ${arrowUpIcon(16)}
+              </button>
             </div>
           </div>
         </div>
