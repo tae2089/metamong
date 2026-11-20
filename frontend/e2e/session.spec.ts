@@ -34,6 +34,34 @@ test("shows observed workspace changes only in the matching Bash details", async
   await expect(path).toBeVisible();
 });
 
+test("draws a closed tool activity group as one line", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() => {
+    const tool = {
+      role: "assistant" as const,
+      kind: "tool" as const,
+      text: "",
+      tool_name: "Bash",
+      is_error: false,
+      completed: true,
+    };
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [1, 2, 3, 4].map((n) => ({ ...tool, id: `tool-${String(n)}` })),
+    });
+  });
+  const summary = page.locator("metamong-chat li.activity > details > summary");
+  await expect(summary).toHaveText(/도구 활동 4건/);
+
+  const group = await page.locator("metamong-chat li.activity").boundingBox();
+  const line = await summary.boundingBox();
+
+  expect(line?.height).toBeLessThan(24);
+  expect(group?.height).toBeLessThan(40);
+});
+
 test("opens a new session from a selected assistant answer", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();

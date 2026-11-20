@@ -584,6 +584,8 @@ export class MetamongChat extends LitElement {
         cursor: pointer;
       }
       li.activity {
+        /* The group template is indented; only the message items keep white-space. */
+        white-space: normal;
         padding: 3px 8px;
         border-left: 2px solid var(--mm-accent);
         color: var(--mm-muted);
