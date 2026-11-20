@@ -395,8 +395,16 @@ transcript 한 줄(JSON 객체)에서 아래 필드만 읽는다. 최상위 `typ
 | `type: "assistant"`, 내용이 비어 있지 않은 `thinking` 블록 | `role: "assistant"`, `kind: "thinking"`, `text`는 생각 내용. 16 KiB를 넘으면 글자 경계에서 자르고 `…`를 붙인다. 내용이 빈 블록과 `redacted_thinking`은 버린다 |
 | `type: "assistant"`, `tool_use` 블록 | `role: "assistant"`, `kind: "tool"`, `tool_name`은 블록의 `name` |
 | `type: "user"`, `tool_result` 블록 | 새 메시지를 만들지 않는다. `is_error`가 참이면 `tool_use_id`가 같은 도구 메시지의 `is_error`를 참으로 바꾼다 |
+| `TodoWrite`·`TaskCreate`·`TaskUpdate` 도구 기록 | 도구 메시지와 별도로 `id: "tasks"`, `role: "system"`, `kind: "tasks"` 메시지를 같은 `id`로 갱신한다. `tasks`는 `{"id", "text", "status"}` 목록이다 |
 
-- 메시지 모양: `{"id", "role", "kind", "text", "tool_name", "is_error"}`. `id`는 transcript 줄의 `uuid`와 블록 순서로 만든다.
+- 작업 목록: Claude가 관리하는 할 일을 대화 입력창 위 **작업 목록**에 보인다.
+  - `TodoWrite`는 입력의 `todos`(배열 또는 배열을 담은 JSON 문자열) 전체로 목록을 바꾼다. 항목의 `content`가 `text`, 순서가 `id`가 된다.
+  - `TaskCreate`는 결과가 성공이고 구조화된 결과에 `task.id`가 있을 때 입력의 `subject`로 `pending` 항목을 끝에 붙인다.
+  - `TaskUpdate`는 결과가 성공일 때 입력의 `taskId` 항목에 `status`와 `subject`를 반영한다. `status: "deleted"`는 항목을 지우고, 아래 세 값이 아닌 `status`는 무시한다.
+  - `status`는 `pending`, `in_progress`, `completed`만 쓴다. `TodoWrite`에서 다른 값의 항목은 버린다. 항목은 100개, `text`는 500 바이트, `id`는 64 바이트까지다. 결과를 기다리는 `TaskCreate`·`TaskUpdate` 호출은 100개까지만 기억한다. 입력을 해석하지 못한 호출은 목록을 바꾸지 않는다.
+  - 목록은 읽기 시작한 transcript에서 다시 만든다. 앞부분을 건너뛴 긴 transcript에서는 보지 못한 항목이 빠질 수 있다.
+  - 화면은 완료 수와 전체 수를 제목에 보이고, 항목마다 상태 표시와 글을 보인다. 끝나지 않은 항목이 있으면 펼쳐 두고, 모두 끝나면 접는다. 목록이 비면 숨긴다.
+- 메시지 모양: `{"id", "role", "kind", "text", "tool_name", "is_error"}`. `id`는 transcript 줄의 `uuid`와 블록 순서로 만든다. 작업 목록 메시지만 `kind: "tasks"`, `role: "system"`, 고정 `id: "tasks"`이고 `tasks` 배열(`id`, `text`, `status`)을 담는다.
 - `uuid`가 없는 줄은 건너뛴다.
 - `replace`가 거짓인 묶음에서 이미 받은 `id`의 메시지는 그 자리에서 바꾸고, 새 `id`는 끝에 붙인다. `is_error`가 바뀐 도구 메시지는 같은 `id`로 다시 보낸다.
 - 앱은 탭마다 보낸 묶음을 위 규칙대로 쌓아 둔다. 대화 화면은 붙을 때(WebView 새로 고침 포함) `chat:messages`를 먼저 구독하고 `SessionService.Messages`로 지금 메시지를 받는다. 받는 동안 온 묶음이 더 새롭다. `replace`가 참인 묶음이 왔으면 받은 목록을 버린다. 아니면 받은 목록 순서를 따르되 같은 `id`는 묶음의 메시지를 쓰고, 묶음에만 있는 메시지는 끝에 붙인다.

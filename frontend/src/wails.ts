@@ -146,7 +146,7 @@ export interface ChatMessage {
   changed_paths?: string[];
   id: string;
   role: "user" | "assistant" | "system";
-  kind: "text" | "tool" | "compact" | "context" | "thinking";
+  kind: "text" | "tool" | "compact" | "context" | "thinking" | "tasks";
   text: string;
   tool_name: string;
   completed?: boolean;
@@ -154,6 +154,7 @@ export interface ChatMessage {
   result_bytes?: number;
   context_input_tokens?: number;
   edit?: { file: string; before: string; after: string };
+  tasks?: { id: string; text: string; status: string }[];
   is_error: boolean;
 }
 

@@ -19,6 +19,7 @@ const (
 	KindCompact   = "compact"
 	KindContext   = "context"
 	KindThinking  = "thinking"
+	KindTasks     = "tasks"
 )
 
 // maxThinkingBytes bounds the thinking text sent to the conversation view.
@@ -44,6 +45,7 @@ type Message struct {
 	ResultBytes        int          `json:"result_bytes,omitempty"`
 	ContextInputTokens int          `json:"context_input_tokens,omitempty"`
 	Edit               *EditPreview `json:"edit,omitempty"`
+	Tasks              []Task       `json:"tasks,omitempty"`
 }
 
 // EditPreview contains the replacement text recorded by Claude.
@@ -80,9 +82,12 @@ type block struct {
 }
 
 // decoder turns transcript lines into messages. It remembers tool messages
-// until their result arrives, so a failed result can mark them.
+// until their result arrives, so a failed result can mark them, and keeps
+// Claude's task list with the task calls still waiting for a result.
 type decoder struct {
-	tools map[string]Message // by tool_use id
+	tools     map[string]Message  // by tool_use id
+	taskCalls map[string]taskCall // by tool_use id
+	tasks     []Task
 }
 
 // decode returns the messages one line adds or changes. A changed message
@@ -125,7 +130,11 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 			model = e.Message.Model
 		}
 	}
+	tasksChanged := false
 	for i, b := range blocks {
+		if d.trackTasks(e.Type, b, e.ToolUseResult) {
+			tasksChanged = true
+		}
 		m, ok := d.block(e.Type, messageID(e.UUID, i), b, contextTokens)
 		if !ok {
 			continue
@@ -138,6 +147,9 @@ func (d *decoder) decodeBlocks(e entry, blocks []block) []Message {
 			m.ContextInputTokens = contextTokens
 		}
 		out = append(out, m)
+	}
+	if tasksChanged {
+		out = append(out, d.tasksMessage())
 	}
 	return out
 }

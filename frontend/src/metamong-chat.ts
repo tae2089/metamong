@@ -607,6 +607,33 @@ export class MetamongChat extends LitElement {
       li.tool summary {
         cursor: pointer;
       }
+      details.tasks {
+        padding: 4px 12px;
+        border-bottom: 1px solid var(--mm-border);
+        font-size: 12px;
+      }
+      details.tasks summary {
+        cursor: pointer;
+        color: var(--mm-muted);
+      }
+      details.tasks ul {
+        list-style: none;
+        margin: 4px 0;
+        padding: 0;
+        max-height: 30vh;
+        overflow-y: auto;
+      }
+      details.tasks li {
+        display: flex;
+        gap: 6px;
+      }
+      details.tasks li[data-status="completed"] {
+        color: var(--mm-muted);
+        text-decoration: line-through;
+      }
+      details.tasks li[data-status="in_progress"] {
+        font-weight: 600;
+      }
       li.thinking {
         font-size: 12px;
         color: var(--mm-muted);
@@ -1580,6 +1607,27 @@ export class MetamongChat extends LitElement {
     this.saveQueuedDrafts();
   }
 
+  /** Claude's task list from its newest TodoWrite or Task tool record (spec §4.6). */
+  private renderTasks() {
+    const tasks = this.messages.findLast(({ kind }) => kind === "tasks")?.tasks ?? [];
+    if (tasks.length === 0) return null;
+    const done = tasks.filter(({ status }) => status === "completed").length;
+    return html`<details class="tasks" .open=${done < tasks.length}>
+      <summary>${msg(str`Task list ${done}/${tasks.length}`)}</summary>
+      <ul>
+        ${repeat(
+          tasks,
+          (task) => task.id,
+          (task) =>
+            html`<li data-status=${task.status}>
+              ${taskMark(task.status)}
+              <span>${task.text}</span>
+            </li>`,
+        )}
+      </ul>
+    </details>`;
+  }
+
   private renderQueuedDrafts() {
     if (!this.queuedDrafts.length) return null;
     const awaiting = this.awaitingQueuedCompletion;
@@ -1774,8 +1822,10 @@ export class MetamongChat extends LitElement {
 
   override render() {
     const matches = this.commandMatches;
-    const editsByTurnEnd = turnEdits(this.messages);
-    const latest = this.messages.at(-1);
+    // The task list is shown above the input, not in the conversation.
+    const conversation = this.messages.filter(({ kind }) => kind !== "tasks");
+    const editsByTurnEnd = turnEdits(conversation);
+    const latest = conversation.at(-1);
     const contextTokens = this.messages.findLast(
       (message) => message.context_input_tokens,
     )?.context_input_tokens;
@@ -1875,7 +1925,7 @@ export class MetamongChat extends LitElement {
         }
         <ol @scroll=${this.onTranscriptScroll}>
           ${repeat(
-            groupActivity(this.messages),
+            groupActivity(conversation),
             (group) => group[0].id,
             (group) => html`
               ${
@@ -1944,6 +1994,7 @@ export class MetamongChat extends LitElement {
         </ol>
       </div>
       <form @submit=${this.onSubmit}>
+        ${this.renderTasks()}
         <div class="history-controls">
           ${
             !this.following
@@ -2631,6 +2682,17 @@ function groupActivity(messages: ChatMessage[]): ChatMessage[][] {
     }
   }
   return groups;
+}
+
+/** The status mark each task list item shows (spec §4.6). */
+function taskMark(status: string) {
+  const [glyph, label] =
+    status === "completed"
+      ? ["\u2713", msg("Done")]
+      : status === "in_progress"
+        ? ["\u25cf", msg("In progress")]
+        : ["\u25cb", msg("Pending")];
+  return html`<span role="img" aria-label=${label}>${glyph}</span>`;
 }
 
 /** Metamong's own tools, named by what they do (docs/frontend.md §1). */

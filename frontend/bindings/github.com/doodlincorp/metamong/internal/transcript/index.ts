@@ -3,5 +3,6 @@
 
 export type {
     EditPreview,
-    Message
+    Message,
+    Task
 } from "./models.js";

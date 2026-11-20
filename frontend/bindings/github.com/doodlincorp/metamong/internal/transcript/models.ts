@@ -29,4 +29,14 @@ export interface Message {
     "result_bytes"?: number;
     "context_input_tokens"?: number;
     "edit"?: EditPreview | null;
+    "tasks"?: Task[] | null;
+}
+
+/**
+ * Task is one item of the task list Claude keeps (spec §4.6).
+ */
+export interface Task {
+    "id": string;
+    "text": string;
+    "status": string;
 }

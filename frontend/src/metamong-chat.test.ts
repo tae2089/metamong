@@ -529,6 +529,52 @@ describe("metamong-chat", () => {
     expect(el.shadowRoot?.querySelectorAll(".answer-actions")).toHaveLength(1);
   });
 
+  it("keeps Claude's task list above the input, folded once every task is done", async () => {
+    const el = await mount("working");
+    const tasks = (items: { id: string; text: string; status: string }[]): ChatMessage => ({
+      id: "tasks",
+      role: "system",
+      kind: "tasks",
+      text: "",
+      tool_name: "",
+      is_error: false,
+      tasks: items,
+    });
+    emit([
+      text("u1", "user", "go"),
+      tasks([
+        { id: "1", text: "read the spec", status: "completed" },
+        { id: "2", text: "write tests", status: "in_progress" },
+        { id: "3", text: "ship", status: "pending" },
+      ]),
+    ]);
+    await el.updateComplete;
+
+    const panel = () => el.shadowRoot?.querySelector<HTMLDetailsElement>("form details.tasks");
+    expect(panel()?.open).toBe(true);
+    expect(panel()?.querySelector("summary")?.textContent).toContain("작업 목록 1/3");
+    const items = [...(panel()?.querySelectorAll("li") ?? [])];
+    expect(items.map((li) => li.dataset.status)).toEqual(["completed", "in_progress", "pending"]);
+    expect(items[1].textContent).toContain("write tests");
+    expect(el.shadowRoot?.querySelector("ol li[data-message]:last-of-type")?.textContent).toContain(
+      "go",
+    );
+
+    emit([
+      tasks([
+        { id: "1", text: "read the spec", status: "completed" },
+        { id: "2", text: "write tests", status: "completed" },
+      ]),
+    ]);
+    await el.updateComplete;
+    expect(panel()?.open).toBe(false);
+    expect(panel()?.querySelector("summary")?.textContent).toContain("작업 목록 2/2");
+
+    emit([tasks([])]);
+    await el.updateComplete;
+    expect(panel()).toBeFalsy();
+  });
+
   it("shows how long Claude has been working and restarts for the next turn", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {

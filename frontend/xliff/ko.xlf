@@ -1686,6 +1686,18 @@
   <source><x id="0" equiv-text="${Math.floor(seconds / 60)}"/>m <x id="1" equiv-text="${rest}"/>s</source>
         <target><x id="0" equiv-text="${Math.floor(seconds / 60)}"/>분 <x id="1" equiv-text="${rest}"/>초</target>
 </trans-unit>
+<trans-unit id="sc0a7b6ea74d124d7">
+  <source>Task list <x id="0" equiv-text="${done}"/>/<x id="1" equiv-text="${tasks.length}"/></source>
+        <target>작업 목록 <x id="0" equiv-text="${done}"/>/<x id="1" equiv-text="${tasks.length}"/></target>
+</trans-unit>
+<trans-unit id="s7d7ca36ecef354a5">
+  <source>In progress</source>
+        <target>진행 중</target>
+</trans-unit>
+<trans-unit id="s78636b92c1a3909c">
+  <source>Pending</source>
+        <target>대기</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
