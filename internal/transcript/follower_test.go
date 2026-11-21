@@ -232,7 +232,6 @@ func TestFollower_Run_SkipsLinesThatAreNotChatMessages(t *testing.T) {
 		jsonLine(t, map[string]any{"type": "api-request-blob", "uuid": "b1", "message": map[string]any{"content": "blob"}}),
 		jsonLine(t, map[string]any{"type": "summary", "uuid": "s1", "summary": "x"}),
 		jsonLine(t, map[string]any{"type": "user", "uuid": "m1", "isMeta": true, "message": map[string]any{"content": "meta"}}),
-		userText(t, "c1", "<command-name>/clear</command-name>"),
 		userText(t, "c2", "<local-command-stdout>ok</local-command-stdout>"),
 		jsonLine(t, map[string]any{"type": "user", "message": map[string]any{"content": "no uuid"}}),
 		assistant(t, "th", map[string]any{"type": "thinking", "thinking": "", "signature": "sig"}),

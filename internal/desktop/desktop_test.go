@@ -1250,6 +1250,28 @@ func TestSessions_Transcript_SendsChatAndTitle(t *testing.T) {
 	}
 }
 
+func TestSessions_Transcript_SlashCommandDoesNotTitleTheTab(t *testing.T) {
+	projects := claudeConfigDir(t)
+	e := newEnv(t, "exec cat")
+	id := e.newSession(t)
+	path := filepath.Join(projects, "c0ffee00-0000-4000-8000-000000000001.jsonl")
+	command := userLine("c1", "<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>")
+	writeTranscript(t, path, command, userLine("u1", "why does login loop"), assistantLine("a1", "ok"))
+
+	e.postPromptHook(t, path)
+
+	chat := e.emit.waitFor(t, "chat:messages", func(ev event) bool {
+		m, ok := ev.data.(desktop.ChatMessages)
+		return ev.name == desktop.EventChatMessages && ok && m.SessionID == id && len(m.Messages) > 0
+	}).data.(desktop.ChatMessages)
+	if len(chat.Messages) != 3 || chat.Messages[0].Text != "/context" {
+		t.Errorf("chat:messages = %+v, want the command as the first question", chat.Messages)
+	}
+	e.emit.sessionChanged(t, id, "titled by the first question", func(i desktop.SessionInfo) bool {
+		return i.Title == "why does login loop"
+	})
+}
+
 func TestSessions_Transcript_TitlesTheTabWithClaudesAITitle(t *testing.T) {
 	projects := claudeConfigDir(t)
 	e := newEnv(t, "exec cat")

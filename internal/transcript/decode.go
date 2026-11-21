@@ -174,8 +174,13 @@ func (d *decoder) userText(e entry, s string) []Message {
 	if isTaskNotification(s) {
 		return d.taskNotification(s)
 	}
-	if isCommand(s) {
+	switch {
+	case strings.HasPrefix(s, "<local-command-"):
 		return nil
+	case strings.HasPrefix(s, "<command-"):
+		if s = commandText(s); s == "" {
+			return nil
+		}
 	}
 	return []Message{{ID: messageID(e.UUID, 0), Role: RoleUser, Kind: KindText, Text: s, At: recordedAt(lineTime(e))}}
 }
@@ -440,6 +445,30 @@ func contextUsage(e entry) []Message {
 		return nil
 	}
 	return []Message{{ID: messageID(e.UUID, 0), Role: "system", Kind: KindContext, Text: s}}
+}
+
+// commandText returns the slash command a command record shows as the user's
+// question, such as "/context" or "/self-review again", or "" for any other
+// command record such as local command output.
+func commandText(s string) string {
+	name := strings.TrimSpace(tagText(s, "command-name"))
+	if !strings.HasPrefix(name, "/") {
+		return ""
+	}
+	if args := strings.TrimSpace(tagText(s, "command-args")); args != "" {
+		return name + " " + args
+	}
+	return name
+}
+
+// tagText returns the text between <tag> and </tag> in s, or "".
+func tagText(s, tag string) string {
+	_, rest, ok := strings.Cut(s, "<"+tag+">")
+	if !ok {
+		return ""
+	}
+	text, _, _ := strings.Cut(rest, "</"+tag+">")
+	return text
 }
 
 // isCommand reports whether user text is a slash command record.

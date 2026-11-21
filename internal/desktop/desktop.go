@@ -1225,7 +1225,8 @@ func firstUserText(msgs []transcript.Message) (string, bool) {
 			continue
 		}
 		text := strings.TrimSpace(m.Text)
-		if text == "" {
+		// A slash command such as "/context" says nothing about the conversation.
+		if text == "" || strings.HasPrefix(text, "/") {
 			continue
 		}
 		return clipTitle(text), true
