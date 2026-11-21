@@ -392,6 +392,12 @@ export class MetamongChat extends LitElement {
   declare display: ChatDisplay;
   private following = true;
   private unseenMessages = 0;
+  /** The first message that arrived while I read earlier history; a line marks it. */
+  private newMarkId?: string;
+  /** Whether newMarkId belongs to the current stretch of reading earlier history. */
+  private marking = false;
+  /** The answers whose folded work I opened. */
+  private openTurns = new Set<string>();
   private searchOpen = false;
   private subagentIDs: string[] = [];
   private selectedSubagent = "";
@@ -986,7 +992,8 @@ export class MetamongChat extends LitElement {
         font-variant-numeric: tabular-nums;
       }
       li.tool .chevron,
-      li.activity .chevron {
+      li.activity .chevron,
+      li.turn-done > details > summary > .chevron {
         display: inline-flex;
         flex: none;
         transform: rotate(-90deg);
@@ -1111,11 +1118,45 @@ export class MetamongChat extends LitElement {
       }
       li.turn-done {
         white-space: normal;
-        padding: 4px 0 8px;
+        padding: 0 0 6px;
         border-bottom: 1px solid var(--mm-border);
         border-radius: 0;
+      }
+      li.turn-done > details > summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 0;
+        list-style: none;
+        cursor: pointer;
         color: var(--mm-muted);
         font-size: 12px;
+      }
+      li.turn-done > details > summary::-webkit-details-marker {
+        display: none;
+      }
+      li.turn-done > details > summary:hover {
+        color: var(--mm-text);
+      }
+      li.turn-done > details > ul {
+        display: grid;
+        gap: 8px;
+        margin: 6px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      li.new-mark {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0;
+        color: var(--mm-accent);
+        font-size: 12px;
+      }
+      li.new-mark::after {
+        content: "";
+        flex: 1;
+        border-top: 1px solid var(--mm-accent);
       }
       li.activity {
         /* The group template is indented; only the message items keep white-space. */
@@ -1501,7 +1542,7 @@ export class MetamongChat extends LitElement {
 
   /** Messages shown in the transcript; the task lists show above the input. */
   private get conversation() {
-    return this.messages.filter(({ kind }) => kind !== "tasks" && kind !== "background");
+    return this.messages.filter(isShown);
   }
 
   private async decide(
@@ -1581,6 +1622,9 @@ export class MetamongChat extends LitElement {
     }
     if (batch.replace) {
       this.unseenMessages = 0;
+      this.newMarkId = undefined;
+      this.marking = false;
+      this.openTurns.clear();
       this.replacedDuringLoad = true;
       // The whole conversation arrived, so nothing is missing any more.
       this.loadError = "";
@@ -1592,6 +1636,10 @@ export class MetamongChat extends LitElement {
       const i = next.findIndex((x) => x.id === m.id);
       if (i === -1) {
         next.push(m);
+        if (!this.following && !this.marking && isShown(m)) {
+          this.newMarkId = m.id;
+          this.marking = true;
+        }
         if (!this.following && m.kind === "text") this.unseenMessages++;
       } else next[i] = m;
     }
@@ -1614,6 +1662,7 @@ export class MetamongChat extends LitElement {
   private followLatest() {
     this.following = true;
     this.unseenMessages = 0;
+    this.marking = false;
     this.scrollToLatest();
     this.requestUpdate();
   }
@@ -1623,7 +1672,10 @@ export class MetamongChat extends LitElement {
     const following = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
     if (following === this.following) return;
     this.following = following;
-    if (following) this.unseenMessages = 0;
+    if (following) {
+      this.unseenMessages = 0;
+      this.marking = false;
+    }
     this.requestUpdate();
   }
 
@@ -2404,6 +2456,8 @@ export class MetamongChat extends LitElement {
     this.pendingMessages.push(pending);
     this.following = true;
     this.unseenMessages = 0;
+    this.newMarkId = undefined;
+    this.marking = false;
     const kept = { draft: this.draft, attachments: this.attachments };
     if (!keepDraft) {
       this.draft = "";
@@ -2462,7 +2516,7 @@ export class MetamongChat extends LitElement {
     // The task list is shown above the input, not in the conversation.
     const conversation = this.conversation;
     const editsByTurnEnd = turnEdits(conversation);
-    const doneTurns = finishedTurns(conversation, this.responding);
+    const workOf = finishedTurns(conversation, this.responding);
     const latest = conversation.at(-1);
     const contextTokens = this.messages.findLast(
       (message) => message.context_input_tokens,
@@ -2517,11 +2571,15 @@ export class MetamongChat extends LitElement {
         ${this.renderJumpRail(conversation)}
         <ol style=${column} @scroll=${this.onTranscriptScroll}>
           ${repeat(
-            groupActivity(conversation),
-            (group) => group[0].id,
-            (group) => html`
-              ${this.renderTurnDone(group[0].id, doneTurns)}
-              ${this.renderGroup(group, editsByTurnEnd)}
+            foldTurns(groupActivity(conversation), workOf),
+            (item) => item.id,
+            (item) => html`
+              ${holds(item.groups, this.newMarkId) ? this.renderNewMark() : null}
+              ${
+                item.turn
+                  ? this.renderTurnWork(item.turn, item.groups, editsByTurnEnd)
+                  : this.renderGroup(item.groups[0], editsByTurnEnd)
+              }
             `,
           )}
           ${this.renderDecisions(
@@ -3013,11 +3071,35 @@ export class MetamongChat extends LitElement {
     `;
   }
 
-  private renderTurnDone(answerId: string, doneTurns: Map<string, number | undefined>) {
-    if (!doneTurns.has(answerId)) return null;
-    const ms = doneTurns.get(answerId);
+  /** A finished turn's work, folded under a summary line with a rule below (spec §4.6). */
+  private renderTurnWork(
+    turn: FinishedTurn,
+    groups: ChatMessage[][],
+    editsByTurnEnd: Map<string, FileEdits[]>,
+  ) {
     return html`<li class="turn-done">
-      ${ms === undefined ? msg("Work done") : msg(str`${elapsedText(ms)} work done`)}
+      <details
+        ?open=${this.openTurns.has(turn.answerId)}
+        @toggle=${(event: Event) => {
+          if ((event.currentTarget as HTMLDetailsElement).open) this.openTurns.add(turn.answerId);
+          else this.openTurns.delete(turn.answerId);
+        }}
+      >
+        <summary>
+          ${turn.ms === undefined ? msg("Work done") : msg(str`${elapsedText(turn.ms)} work done`)}
+          <span class="chevron">${chevronIcon(12, true)}</span>
+        </summary>
+        <ul>
+          ${groups.map((group) => this.renderGroup(group, editsByTurnEnd))}
+        </ul>
+      </details>
+    </li>`;
+  }
+
+  /** The line above the first message that arrived while I read earlier history. */
+  private renderNewMark() {
+    return html`<li class="new-mark" role="separator" aria-label=${msg("New messages")}>
+      <span aria-hidden="true">${msg("New messages")}</span>
     </li>`;
   }
 
@@ -3623,31 +3705,65 @@ function durationText(ms: number) {
   return ms < 1000 ? msg(str`${ms}ms`) : elapsedText(ms);
 }
 
+/** A finished turn whose work folds under one summary line above its answer. */
+/** Whether a message shows in the transcript; task lists show above the input instead. */
+function isShown({ kind }: ChatMessage) {
+  return kind !== "tasks" && kind !== "background";
+}
+
+/** Whether any group holds the message with this id. */
+function holds(groups: ChatMessage[][], id: string | undefined) {
+  return id !== undefined && groups.some((group) => group.some((m) => m.id === id));
+}
+
+interface FinishedTurn {
+  answerId: string;
+  /** The turn's run time, if both ends have a time and the answer is not timed first. */
+  ms?: number;
+}
+
 /**
- * The answers that close a finished turn with work before them, keyed by the
- * answer's ID. The value is the turn's run time, if both ends have a time
- * and the answer is not timed before the question.
+ * The finished turns with tool or thinking messages before their answer, keyed
+ * by the ID of each message between the question and the answer.
  */
 function finishedTurns(messages: ChatMessage[], responding: boolean) {
-  const answers = new Map<string, number | undefined>();
+  const workOf = new Map<string, FinishedTurn>();
   let start: ChatMessage | undefined;
-  let worked = false;
+  let work: ChatMessage[] = [];
   const close = (end: ChatMessage | undefined) => {
-    if (!start || !worked || end?.role !== "assistant" || end.kind !== "text") return;
+    if (!start || end?.role !== "assistant" || end.kind !== "text") return;
+    const steps = work.slice(0, -1);
+    if (!steps.some(({ kind }) => kind === "tool" || kind === "thinking")) return;
     const ms = Date.parse(end.at ?? "") - Date.parse(start.at ?? "");
-    answers.set(end.id, ms >= 0 ? ms : undefined);
+    const turn = { answerId: end.id, ms: ms >= 0 ? ms : undefined };
+    for (const step of steps) workOf.set(step.id, turn);
   };
-  messages.forEach((message, index) => {
+  for (const message of messages) {
     if (message.role === "user" && message.kind === "text") {
-      close(messages[index - 1]);
+      close(work.at(-1));
       start = message;
-      worked = false;
-    } else if (message.kind === "tool" || message.kind === "thinking") {
-      worked = true;
+      work = [];
+    } else if (start) {
+      work.push(message);
     }
-  });
-  if (!responding) close(messages.at(-1));
-  return answers;
+  }
+  if (!responding) close(work.at(-1));
+  return workOf;
+}
+
+/**
+ * The conversation's groups, with each finished turn's work groups gathered
+ * into one item under that turn.
+ */
+function foldTurns(groups: ChatMessage[][], workOf: Map<string, FinishedTurn>) {
+  const items: { id: string; groups: ChatMessage[][]; turn?: FinishedTurn }[] = [];
+  for (const group of groups) {
+    const turn = workOf.get(group[0].id);
+    const previous = items.at(-1);
+    if (turn && previous?.turn === turn) previous.groups.push(group);
+    else items.push({ id: turn ? `turn:${turn.answerId}` : group[0].id, groups: [group], turn });
+  }
+  return items;
 }
 
 function groupActivity(messages: ChatMessage[]): ChatMessage[][] {

@@ -62,6 +62,63 @@ test("draws a closed tool activity group as one line", async ({ page }) => {
   expect(group?.height).toBeLessThan(40);
 });
 
+test("folds a finished turn's work under a summary line above the answer", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() => {
+    const base = { tool_name: "", is_error: false };
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        {
+          ...base,
+          id: "q",
+          role: "user",
+          kind: "text",
+          text: "진행해줘.",
+          at: "2026-11-20T01:00:00Z",
+        },
+        {
+          ...base,
+          id: "t",
+          role: "assistant",
+          kind: "tool",
+          text: "",
+          tool_name: "Bash",
+          completed: true,
+          detail: "ls work",
+        },
+        {
+          ...base,
+          id: "a",
+          role: "assistant",
+          kind: "text",
+          text: "final answer",
+          at: "2026-11-20T01:02:14Z",
+        },
+      ],
+    });
+  });
+  const summary = page.locator("metamong-chat li.turn-done > details > summary");
+  await expect(summary).toHaveText("2분 14초 작업 완료");
+  const step = page.locator("metamong-chat li.tool").filter({ hasText: "ls work" });
+  await expect(step).toBeHidden();
+
+  const answer = page.locator("metamong-chat li.assistant").filter({ hasText: "final answer" });
+  const line = await summary.boundingBox();
+  const closed = await answer.boundingBox();
+  if (!line || !closed) throw new Error("missing summary or answer box");
+  expect(closed.y).toBeGreaterThanOrEqual(line.y + line.height);
+
+  await summary.click();
+  await expect(step).toBeVisible();
+  const opened = await answer.boundingBox();
+  const shown = await step.boundingBox();
+  if (!opened || !shown) throw new Error("missing step or answer box");
+  expect(opened.y).toBeGreaterThanOrEqual(shown.y + shown.height);
+});
+
 test("opens a new session from a selected assistant answer", async ({ page }) => {
   await openApp(page);
   await page.getByRole("button", { name: "새 세션" }).first().click();

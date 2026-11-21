@@ -969,10 +969,11 @@ describe("metamong-chat", () => {
     expect(shadowText(el)).toContain("하위 에이전트 실행 완료");
   });
 
-  it("separates a finished turn's work from its answer with a summary line", async () => {
+  it("folds a finished turn's work under a summary line above its answer", async () => {
     const el = await mount("done");
     emit([
       { ...text("u1", "user", "first"), at: "2026-11-20T01:00:00Z" },
+      text("n1", "assistant", "checking the files"),
       { ...tool("t1", "Bash"), completed: true },
       { ...text("a1", "assistant", "first answer"), at: "2026-11-20T01:02:14Z" },
       text("u2", "user", "second"),
@@ -982,11 +983,21 @@ describe("metamong-chat", () => {
       text("a3", "assistant", "third answer"),
     ]);
     await el.updateComplete;
-    const rows = Array.from(el.shadowRoot?.querySelectorAll("ol > li") ?? []);
-    const done = rows.filter((row) => row.classList.contains("turn-done"));
-    expect(done.map((row) => row.textContent?.trim())).toEqual(["2분 14초 작업 완료", "작업 완료"]);
-    expect(rows[rows.indexOf(done[0]) + 1]?.textContent).toContain("first answer");
-    expect(rows[rows.indexOf(done[1]) + 1]?.textContent).toContain("third answer");
+    const done = Array.from(el.shadowRoot?.querySelectorAll<HTMLElement>("li.turn-done") ?? []);
+    expect(done.map((row) => row.querySelector("summary")?.textContent?.trim())).toEqual([
+      "2분 14초 작업 완료",
+      "작업 완료",
+    ]);
+    const work = done[0].querySelector("details");
+    expect(work?.open).toBe(false);
+    expect(work?.textContent).toContain("checking the files");
+    expect(work?.querySelector("li.tool")).not.toBeNull();
+    expect(done[0].previousElementSibling?.textContent).toContain("first");
+    expect(done[0].nextElementSibling?.textContent).toContain("first answer");
+    expect(done[1].nextElementSibling?.textContent).toContain("third answer");
+    done[0].querySelector("summary")?.click();
+    await el.updateComplete;
+    expect(work?.open).toBe(true);
   });
 
   it("shows no summary line while Claude is still answering the turn", async () => {
@@ -1003,6 +1014,126 @@ describe("metamong-chat", () => {
     const done = Array.from(el.shadowRoot?.querySelectorAll(".turn-done") ?? []);
     expect(done).toHaveLength(1);
     expect(done[0].nextElementSibling?.textContent).toContain("first answer");
+    const open = Array.from(el.shadowRoot?.querySelectorAll("li.tool") ?? []).filter(
+      (row) => !row.closest(".turn-done"),
+    );
+    expect(open).toHaveLength(1);
+  });
+
+  it("marks where new messages start while reading earlier history", async () => {
+    const el = await mount();
+    emit([text("u1", "user", "question"), text("a1", "assistant", "old reply")]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".new-mark")).toBeNull();
+    const list = el.shadowRoot?.querySelector("ol");
+    if (!list) throw new Error("missing transcript");
+    Object.defineProperty(list, "scrollHeight", { value: 200 });
+    Object.defineProperty(list, "clientHeight", { value: 50 });
+    list.scrollTop = 0;
+    list.dispatchEvent(new Event("scroll"));
+    emit([text("a2", "assistant", "new reply"), text("a3", "assistant", "another")]);
+    await el.updateComplete;
+    const mark = el.shadowRoot?.querySelector(".new-mark");
+    expect(mark?.textContent?.trim()).toBe("새 메시지");
+    expect(mark?.nextElementSibling?.textContent).toContain("new reply");
+    await type(el, "next question");
+    pressEnter(el);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".new-mark")).toBeNull();
+  });
+
+  const scrollUp = (el: HTMLElement) => {
+    const list = el.shadowRoot?.querySelector("ol");
+    if (!list) throw new Error("missing transcript");
+    Object.defineProperty(list, "scrollHeight", { value: 200, configurable: true });
+    Object.defineProperty(list, "clientHeight", { value: 50, configurable: true });
+    list.scrollTop = 0;
+    list.dispatchEvent(new Event("scroll"));
+    return list;
+  };
+
+  it("marks the first shown message when a task list update arrives first", async () => {
+    const el = await mount();
+    emit([text("u1", "user", "question"), text("a1", "assistant", "old reply")]);
+    await el.updateComplete;
+    scrollUp(el);
+    emit([
+      {
+        id: "tasks",
+        role: "system",
+        kind: "tasks",
+        text: "",
+        tool_name: "",
+        is_error: false,
+        tasks: [{ id: "1", text: "ship", status: "pending" }],
+      },
+      text("a2", "assistant", "new reply"),
+    ]);
+    await el.updateComplete;
+    const mark = el.shadowRoot?.querySelector(".new-mark");
+    expect(mark?.nextElementSibling?.textContent).toContain("new reply");
+  });
+
+  it("keeps the new-message mark after returning to the bottom and moves it on the next arrival", async () => {
+    const el = await mount();
+    emit([text("u1", "user", "question"), text("a1", "assistant", "old reply")]);
+    await el.updateComplete;
+    const list = scrollUp(el);
+    emit([text("a2", "assistant", "first new")]);
+    await el.updateComplete;
+    list.scrollTop = 150;
+    list.dispatchEvent(new Event("scroll"));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".new-mark")?.nextElementSibling?.textContent).toContain(
+      "first new",
+    );
+    list.scrollTop = 0;
+    list.dispatchEvent(new Event("scroll"));
+    emit([text("a3", "assistant", "second new")]);
+    await el.updateComplete;
+    const marks = el.shadowRoot?.querySelectorAll(".new-mark");
+    expect(marks).toHaveLength(1);
+    expect(marks?.[0].nextElementSibling?.textContent).toContain("second new");
+  });
+
+  it("clears the new-message mark when the transcript is replaced", async () => {
+    const el = await mount();
+    emit([text("u1", "user", "question"), text("a1", "assistant", "old reply")]);
+    await el.updateComplete;
+    scrollUp(el);
+    emit([text("a2", "assistant", "new reply")]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".new-mark")).not.toBeNull();
+    emit([text("u9", "user", "other session")], true);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".new-mark")).toBeNull();
+  });
+
+  it("does not fold a turn whose only steps are intermediate text", async () => {
+    const el = await mount("done");
+    emit([
+      text("u1", "user", "question"),
+      text("a1", "assistant", "thinking aloud"),
+      text("a2", "assistant", "answer"),
+    ]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".turn-done")).toBeNull();
+  });
+
+  it("keeps an opened turn open when new messages arrive", async () => {
+    const el = await mount("done");
+    emit([
+      text("u1", "user", "question"),
+      { ...tool("t1", "Bash"), completed: true },
+      text("a1", "assistant", "answer"),
+    ]);
+    await el.updateComplete;
+    const summary = el.shadowRoot?.querySelector<HTMLElement>(".turn-done summary");
+    summary?.click();
+    await el.updateComplete;
+    emit([text("u2", "user", "next")]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector<HTMLDetailsElement>(".turn-done details")?.open).toBe(true);
   });
 
   it("shows only the label when the answer is timed before its question", async () => {
@@ -1013,7 +1144,9 @@ describe("metamong-chat", () => {
       { ...text("a1", "assistant", "answer"), at: "2026-11-20T01:00:00Z" },
     ]);
     await el.updateComplete;
-    expect(el.shadowRoot?.querySelector(".turn-done")?.textContent?.trim()).toBe("작업 완료");
+    expect(el.shadowRoot?.querySelector(".turn-done summary")?.textContent?.trim()).toBe(
+      "작업 완료",
+    );
   });
 
   it("summarizes file changes separately for each user turn", async () => {

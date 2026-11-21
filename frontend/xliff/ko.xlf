@@ -1875,8 +1875,12 @@
         <target>작업 완료</target>
 </trans-unit>
 <trans-unit id="sa0a2ce99d6f69f12">
-  <source><x id="0" equiv-text="${elapsedText(ms)}"/> work done</source>
+  <source><x id="0" equiv-text="${elapsedText(turn.ms)}"/> work done</source>
         <target><x id="0" equiv-text="${elapsedText(ms)}"/> 작업 완료</target>
+</trans-unit>
+<trans-unit id="sd3b60ec2f9fb421b">
+  <source>New messages</source>
+        <target>새 메시지</target>
 </trans-unit>
 </body>
 </file>
