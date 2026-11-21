@@ -912,12 +912,19 @@ export class MetamongChat extends LitElement {
         opacity: 0.72;
         font-style: italic;
       }
+      /* The question is a bordered bubble; its time, actions and receipt sit below it. */
       li.user {
+        display: grid;
+        justify-items: end;
         justify-self: end;
+        max-width: 80%;
+        padding: 0;
+      }
+      li.user > .bubble {
+        padding: 8px 12px;
         background: var(--mm-raised);
         border: 1px solid var(--mm-border);
         border-radius: 12px;
-        max-width: 80%;
       }
       li.assistant {
         justify-self: start;
@@ -2573,7 +2580,8 @@ export class MetamongChat extends LitElement {
           ${this.pendingMessages.map(
             (pending) =>
               html`<li class="user">
-                ${pending.text}<small role="status"
+                <div class="bubble">${pending.text}</div>
+                <small role="status"
                   >${pending.state === "received" ? msg("Claude received") : pending.state === "sending" ? msg("Sending") : pending.state === "waiting" ? msg("Checking receipt") : msg("Receipt unconfirmed")}</small
                 >
               </li>`,
@@ -3221,13 +3229,19 @@ export class MetamongChat extends LitElement {
       class=${m.role}
       tabindex=${m.role === "user" ? "-1" : nothing}
     >
-      <div class=${folded ? "message-text folded" : "message-text"}>${body}</div>
       ${
-        foldable
-          ? html`<button type="button" class="fold" @click=${() => this.toggleFold(m.id)}>
-              ${folded ? msg("Show all") : msg("Fold")}
-            </button>`
-          : null
+        m.role === "user"
+          ? html`<div class="bubble">
+              <div class=${folded ? "message-text folded" : "message-text"}>${body}</div>
+              ${
+                foldable
+                  ? html`<button type="button" class="fold" @click=${() => this.toggleFold(m.id)}>
+                      ${folded ? msg("Show all") : msg("Fold")}
+                    </button>`
+                  : null
+              }
+            </div>`
+          : html`<div class="message-text">${body}</div>`
       }
       ${
         m.role === "assistant"

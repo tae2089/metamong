@@ -1122,6 +1122,9 @@ describe("metamong-chat", () => {
     expect(shadowText(el)).not.toContain("Claude 수신 확인");
     el.receivedPromptId = fake.latestReceipt;
     await vi.waitFor(() => expect(shadowText(el)).toContain("Claude 수신 확인"));
+    const pending = el.shadowRoot?.querySelector("li.user");
+    expect(pending?.querySelector(".bubble")?.textContent).toBe("track this prompt");
+    expect(pending?.querySelector(".bubble [role='status']")).toBeNull();
     emit([text("u1", "user", "track this prompt")]);
     await el.updateComplete;
     expect(el.shadowRoot?.querySelectorAll("li.user")).toHaveLength(1);
@@ -1423,6 +1426,7 @@ describe("metamong-chat", () => {
       ]);
       await el.updateComplete;
       expect(userText(el)?.classList.contains("folded")).toBe(true);
+      expect(button(el, "전체 보기")?.closest(".bubble")).not.toBeNull();
 
       button(el, "전체 보기")?.click();
       await el.updateComplete;

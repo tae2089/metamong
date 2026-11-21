@@ -171,7 +171,15 @@ test("shows message actions only on hover or focus, with a bordered question and
     window.__metamong.chat("s1", {
       replace: false,
       messages: [
-        { id: "you:0", role: "user", kind: "text", text: "질문", tool_name: "", is_error: false },
+        {
+          id: "you:0",
+          role: "user",
+          kind: "text",
+          text: "질문",
+          tool_name: "",
+          is_error: false,
+          at: "2026-11-20T01:02:00Z",
+        },
         {
           id: "answer:0",
           role: "assistant",
@@ -187,7 +195,14 @@ test("shows message actions only on hover or focus, with a bordered question and
   const answer = page.locator('li[data-chat-id="answer:0"]');
   const style = (item: typeof answer, property: string) =>
     item.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
-  expect(await style(question, "border-top-style")).toBe("solid");
+  // The question sits in a bordered bubble; its time and actions sit below the bubble.
+  const bubble = question.locator(".bubble");
+  expect(await style(bubble, "border-top-style")).toBe("solid");
+  expect(await style(question, "border-top-style")).toBe("none");
+  const bubbleBox = await bubble.boundingBox();
+  const questionActions = await question.locator(".message-actions").boundingBox();
+  if (!bubbleBox || !questionActions) throw new Error("question bubble or actions not laid out");
+  expect(questionActions.y).toBeGreaterThanOrEqual(bubbleBox.y + bubbleBox.height);
   expect(await style(answer, "border-left-style")).toBe("none");
   expect(await style(answer, "background-color")).toBe("rgba(0, 0, 0, 0)");
   const actions = answer.locator(".message-actions");
