@@ -148,13 +148,10 @@ func (d *decoder) decodeEntry(e entry) []Message {
 	}
 	var s string
 	if json.Unmarshal(e.Message.Content, &s) == nil {
-		if e.Type == RoleUser && isTaskNotification(s) {
-			return d.taskNotification(s)
-		}
-		if e.Type != RoleUser || isCommand(s) {
+		if e.Type != RoleUser {
 			return nil
 		}
-		return []Message{{ID: messageID(e.UUID, 0), Role: RoleUser, Kind: KindText, Text: s, At: recordedAt(lineTime(e))}}
+		return d.userText(e, s)
 	}
 	var blocks []block
 	if json.Unmarshal(e.Message.Content, &blocks) != nil {
@@ -169,6 +166,18 @@ func (d *decoder) decodeEntry(e entry) []Message {
 		}
 	}
 	return out
+}
+
+// userText decodes a user line whose content is plain text: a task
+// notification, a slash command record, or the user's own message.
+func (d *decoder) userText(e entry, s string) []Message {
+	if isTaskNotification(s) {
+		return d.taskNotification(s)
+	}
+	if isCommand(s) {
+		return nil
+	}
+	return []Message{{ID: messageID(e.UUID, 0), Role: RoleUser, Kind: KindText, Text: s, At: recordedAt(lineTime(e))}}
 }
 
 // usageLimit reports whether e is the line Claude Code records when the
