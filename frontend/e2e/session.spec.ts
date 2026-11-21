@@ -153,6 +153,65 @@ test("shows an answer without extra indentation and copies it from an icon", asy
   await expect(answer.getByRole("button", { name: "복사됨" })).toBeVisible();
 });
 
+test("shows message actions only on hover or focus, with a bordered question and a plain answer", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "새 세션" }).first().click();
+  await page.evaluate(() =>
+    window.__metamong.session({
+      session_id: "s1",
+      title: "메시지 모양",
+      status: "done",
+      warnings: [],
+    }),
+  );
+  await page.getByRole("button", { name: "대화", exact: true }).click();
+  await page.evaluate(() =>
+    window.__metamong.chat("s1", {
+      replace: false,
+      messages: [
+        { id: "you:0", role: "user", kind: "text", text: "질문", tool_name: "", is_error: false },
+        {
+          id: "answer:0",
+          role: "assistant",
+          kind: "text",
+          text: "답",
+          tool_name: "",
+          is_error: false,
+        },
+      ],
+    }),
+  );
+  const question = page.locator('li[data-chat-id="you:0"]');
+  const answer = page.locator('li[data-chat-id="answer:0"]');
+  const style = (item: typeof answer, property: string) =>
+    item.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+  expect(await style(question, "border-top-style")).toBe("solid");
+  expect(await style(answer, "border-left-style")).toBe("none");
+  expect(await style(answer, "background-color")).toBe("rgba(0, 0, 0, 0)");
+  const actions = answer.locator(".message-actions");
+  // Reads the opacity once the fade has finished.
+  const opacity = () =>
+    actions.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((animation) => animation.finished));
+      return getComputedStyle(el).opacity;
+    });
+  await page.mouse.move(0, 0);
+  await expect.poll(opacity).toBe("0");
+  await answer.hover();
+  await expect.poll(opacity).toBe("1");
+  await page.mouse.move(0, 0);
+  await expect.poll(opacity).toBe("0");
+  await answer.getByRole("button", { name: "답변 복사" }).focus();
+  await expect.poll(opacity).toBe("1");
+  await answer.getByRole("button", { name: "답변 복사" }).click();
+  await answer.getByRole("button", { name: /복사/u }).blur();
+  await page.mouse.move(0, 0);
+  // The copy result stays readable after the pointer leaves.
+  await expect.poll(opacity).toBe("1");
+});
+
 test("shows the fast mode request when the session view mounts", async ({ page }) => {
   await openApp(page);
   await page.evaluate(() =>

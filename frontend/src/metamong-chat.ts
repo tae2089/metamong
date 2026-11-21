@@ -690,14 +690,22 @@ export class MetamongChat extends LitElement {
         font: inherit;
         padding: 2px 0;
       }
+      /* Time and actions appear when the pointer or focus is on the message, or after a copy. */
       .message-actions {
         align-items: center;
         display: flex;
         gap: 2px;
         margin-top: 4px;
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+      li:hover > .message-actions,
+      li:focus-within > .message-actions,
+      .message-actions.shown {
+        opacity: 1;
       }
       .message-actions time {
-        color: var(--muted, #6b7280);
+        color: var(--mm-muted);
         font-size: 11px;
         margin-right: 4px;
       }
@@ -853,14 +861,14 @@ export class MetamongChat extends LitElement {
       }
       li.user {
         justify-self: end;
-        background: var(--mm-accent-soft);
+        background: var(--mm-raised);
+        border: 1px solid var(--mm-border);
+        border-radius: 12px;
         max-width: 80%;
       }
       li.assistant {
         justify-self: start;
-        padding: 2px 0 2px 12px;
-        border-left: 2px solid var(--mm-border-strong);
-        border-radius: 0;
+        padding: 2px 0;
       }
       li.tool {
         white-space: nowrap;
@@ -3254,7 +3262,9 @@ export class MetamongChat extends LitElement {
         ? msg("Copied")
         : msg("Copy failed")
       : msg("Copy answer");
-    return html`<div class="message-actions answer-actions">
+    return html`<div
+      class=${copied ? "message-actions answer-actions shown" : "message-actions answer-actions"}
+    >
       ${renderMessageTime(m.at)}
       <button
         type="button"
