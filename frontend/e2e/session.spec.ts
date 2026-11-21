@@ -686,7 +686,16 @@ test("runs app slash commands in the selected session", async ({ page }) => {
   await page.getByRole("button", { name: "대화", exact: true }).click();
   const draft = page.getByRole("textbox", { name: "메시지" });
   const commands = page.getByRole("listbox", { name: "명령어" });
+  const transcript = page.locator(".transcript");
+  const before = await draft.boundingBox();
+  const shownBefore = await transcript.boundingBox();
   await draft.fill("/");
+  await expect(commands).toBeVisible();
+  const after = await draft.boundingBox();
+  const list = await commands.boundingBox();
+  expect(after?.y).toBe(before?.y);
+  expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual(after?.y ?? 0);
+  expect((await transcript.boundingBox())?.height).toBe(shownBefore?.height);
   for (const name of [
     "model",
     "mcp",

@@ -17,13 +17,16 @@ const fake = vi.hoisted(() => ({
   permissions: [] as PermissionRequest[],
   resolved: [] as { requestId: string; decision: string; reason: string }[],
   resolveFails: false,
+  catalogFails: false,
 }));
 
 vi.mock("./wails", () => ({
   listSubagents: () => Promise.resolve(["a1"]),
   listSubagentMessages: fake.childMessages,
   listCommandCatalog: () =>
-    Promise.resolve([{ name: "example-skill", kind: "skill", description: "Example" }]),
+    fake.catalogFails
+      ? Promise.reject(new Error("catalog unavailable"))
+      : Promise.resolve([{ name: "example-skill", kind: "skill", description: "Example" }]),
   searchSessionFiles: () => Promise.resolve(["orders.txt"]),
   interruptSession: fake.interrupt,
   onPermissionsChanged: () => () => undefined,
@@ -177,6 +180,7 @@ describe("metamong-chat", () => {
     fake.permissions = [];
     fake.resolved = [];
     fake.resolveFails = false;
+    fake.catalogFails = false;
   });
   afterEach(() => {
     document.body.replaceChildren();
@@ -1197,6 +1201,19 @@ describe("metamong-chat", () => {
     await vi.waitFor(() => expect(plainCopy && nameOf(plainCopy)).toBe("복사 실패"));
     expect(plainCopy?.classList.contains("copied")).toBe(false);
     expect(writes).toEqual(["const a = 1;"]);
+  });
+
+  it("shows a command list failure inside the open slash menu", async () => {
+    fake.catalogFails = true;
+    const el = await mount("done");
+    await type(el, "/");
+    const menu = el.shadowRoot?.querySelector('[role="listbox"]');
+    await vi.waitFor(() =>
+      expect(menu?.querySelector('[role="status"]')?.textContent).toBe(
+        "Claude 명령 목록을 불러올 수 없습니다.",
+      ),
+    );
+    expect(el.shadowRoot?.querySelectorAll('[role="status"]').length).toBe(1);
   });
 
   it("shows queued messages as a compact card with icon actions", async () => {

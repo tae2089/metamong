@@ -1131,6 +1131,7 @@ export class MetamongChat extends LitElement {
         padding: 8px clamp(12px, 3.5%, 28px) 16px;
       }
       .composer {
+        position: relative;
         display: grid;
         gap: 6px;
         padding: 8px 10px;
@@ -1139,12 +1140,18 @@ export class MetamongChat extends LitElement {
         border-radius: 14px;
       }
       .commands {
-        max-height: 160px;
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 6px);
+        left: 0;
+        z-index: 3;
+        max-height: min(280px, 45vh);
         overflow: auto;
         padding: 4px;
         border: 1px solid var(--mm-border);
-        border-radius: 10px;
+        border-radius: 12px;
         background: var(--mm-pane);
+        box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
       }
       .commands button {
         display: grid;
@@ -2624,38 +2631,41 @@ export class MetamongChat extends LitElement {
                 : this.renderPermission(request),
         )}
         ${this.permissionFeedback ? html`<p class="load" role="status">${this.permissionFeedback}</p>` : null}
-        ${
-          matches.length
-            ? html`<div
-                id="slash-commands"
-                class="commands"
-                role="listbox"
-                aria-label=${msg("Commands")}
-              >
-                ${matches.map(
-                  (command, i) =>
-                    html`${
-                        i === 0 || completionGroup(command) !== completionGroup(matches[i - 1])
-                          ? html`<small role="presentation">${completionGroup(command)}</small>`
-                          : null
-                      }<button
-                        id=${`slash-option-${i}`}
-                        type="button"
-                        role="option"
-                        aria-selected=${i === this.commandIndex ? "true" : "false"}
-                        aria-disabled=${this.commandUnavailable(command) ? "true" : "false"}
-                        @click=${() => this.runCommand(command)}
-                      >
-                        <span><strong>${command.label}</strong> <code>${command.name}</code></span>
-                        <small>${this.commandUnavailable(command) || command.description}</small>
-                      </button>`,
-                )}
-              </div>`
-            : null
-        }
         <slot name="composer-panel"></slot>
-        ${this.completionError && !this.commandsDismissed ? html`<small role="status">${this.completionError}</small>` : null}
+        ${this.completionError && !this.commandsDismissed && !matches.length ? html`<small role="status">${this.completionError}</small>` : null}
         <div class="composer" @dragover=${this.onDragOver} @drop=${this.onDrop}>
+          ${
+            matches.length
+              ? html`<div
+                  id="slash-commands"
+                  class="commands"
+                  role="listbox"
+                  aria-label=${msg("Commands")}
+                >
+                  ${this.completionError ? html`<small role="status" class="error">${this.completionError}</small>` : null}
+                  ${matches.map(
+                    (command, i) =>
+                      html`${
+                          i === 0 || completionGroup(command) !== completionGroup(matches[i - 1])
+                            ? html`<small role="presentation">${completionGroup(command)}</small>`
+                            : null
+                        }<button
+                          id=${`slash-option-${i}`}
+                          type="button"
+                          role="option"
+                          aria-selected=${i === this.commandIndex ? "true" : "false"}
+                          aria-disabled=${this.commandUnavailable(command) ? "true" : "false"}
+                          @click=${() => this.runCommand(command)}
+                        >
+                          <span
+                            ><strong>${command.label}</strong> <code>${command.name}</code></span
+                          >
+                          <small>${this.commandUnavailable(command) || command.description}</small>
+                        </button>`,
+                  )}
+                </div>`
+              : null
+          }
           ${this.renderAttachments()}
           <textarea
             aria-label=${msg("Message")}
