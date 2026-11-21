@@ -2521,31 +2521,7 @@ export class MetamongChat extends LitElement {
             (group) => group[0].id,
             (group) => html`
               ${this.renderTurnDone(group[0].id, doneTurns)}
-              ${
-                group.length === 1
-                  ? this.renderMessage(group[0], true)
-                  : html` <li class="activity">
-                      <details>
-                        <summary>
-                          ${msg(str`Tool activity ${group.length}`)}${group.some((message) => message.is_error) ? msg(" \u00b7 includes failures") : ""}
-                          <span class="chevron">${chevronIcon(12, true)}</span>
-                        </summary>
-                        <ul>
-                          ${repeat(
-                            group,
-                            (message) => message.id,
-                            (message) => this.renderMessage(message, true),
-                          )}
-                        </ul>
-                      </details>
-                    </li>`
-              }
-              ${this.renderTurnEdits(editsByTurnEnd.get(group[group.length - 1].id))}
-              ${this.renderDecisions(
-                this.decisionRecords.filter(({ afterId }) =>
-                  group.some(({ id }) => id === afterId),
-                ),
-              )}
+              ${this.renderGroup(group, editsByTurnEnd)}
             `,
           )}
           ${this.renderDecisions(
@@ -3006,6 +2982,35 @@ export class MetamongChat extends LitElement {
     }
     this.requestUpdate();
     this.scheduleSubagentRefresh();
+  }
+
+  /** One message, or a group of finished tools, with the notes that follow it. */
+  private renderGroup(group: ChatMessage[], editsByTurnEnd: Map<string, FileEdits[]>) {
+    return html`
+      ${
+        group.length === 1
+          ? this.renderMessage(group[0], true)
+          : html` <li class="activity">
+              <details>
+                <summary>
+                  ${msg(str`Tool activity ${group.length}`)}${group.some((message) => message.is_error) ? msg(" \u00b7 includes failures") : ""}
+                  <span class="chevron">${chevronIcon(12, true)}</span>
+                </summary>
+                <ul>
+                  ${repeat(
+                    group,
+                    (message) => message.id,
+                    (message) => this.renderMessage(message, true),
+                  )}
+                </ul>
+              </details>
+            </li>`
+      }
+      ${this.renderTurnEdits(editsByTurnEnd.get(group[group.length - 1].id))}
+      ${this.renderDecisions(
+        this.decisionRecords.filter(({ afterId }) => group.some(({ id }) => id === afterId)),
+      )}
+    `;
   }
 
   private renderTurnDone(answerId: string, doneTurns: Map<string, number | undefined>) {
