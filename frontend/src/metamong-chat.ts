@@ -1109,6 +1109,14 @@ export class MetamongChat extends LitElement {
       li.limit button {
         margin-top: 6px;
       }
+      li.turn-done {
+        white-space: normal;
+        padding: 4px 0 8px;
+        border-bottom: 1px solid var(--mm-border);
+        border-radius: 0;
+        color: var(--mm-muted);
+        font-size: 12px;
+      }
       li.activity {
         /* The group template is indented; only the message items keep white-space. */
         white-space: normal;
@@ -2454,6 +2462,7 @@ export class MetamongChat extends LitElement {
     // The task list is shown above the input, not in the conversation.
     const conversation = this.conversation;
     const editsByTurnEnd = turnEdits(conversation);
+    const doneTurns = finishedTurns(conversation, this.responding);
     const latest = conversation.at(-1);
     const contextTokens = this.messages.findLast(
       (message) => message.context_input_tokens,
@@ -2511,6 +2520,7 @@ export class MetamongChat extends LitElement {
             groupActivity(conversation),
             (group) => group[0].id,
             (group) => html`
+              ${this.renderTurnDone(group[0].id, doneTurns)}
               ${
                 group.length === 1
                   ? this.renderMessage(group[0], true)
@@ -2996,6 +3006,14 @@ export class MetamongChat extends LitElement {
     }
     this.requestUpdate();
     this.scheduleSubagentRefresh();
+  }
+
+  private renderTurnDone(answerId: string, doneTurns: Map<string, number | undefined>) {
+    if (!doneTurns.has(answerId)) return null;
+    const ms = doneTurns.get(answerId);
+    return html`<li class="turn-done">
+      ${ms === undefined ? msg("Work done") : msg(str`${elapsedText(ms)} work done`)}
+    </li>`;
   }
 
   private renderTurnEdits(files?: FileEdits[]) {
@@ -3598,6 +3616,33 @@ function isWebURL(url: string) {
 /** A tool's run time: "350ms" under a second, else as elapsedText. */
 function durationText(ms: number) {
   return ms < 1000 ? msg(str`${ms}ms`) : elapsedText(ms);
+}
+
+/**
+ * The answers that close a finished turn with work before them, keyed by the
+ * answer's ID. The value is the turn's run time, if both ends have a time
+ * and the answer is not timed before the question.
+ */
+function finishedTurns(messages: ChatMessage[], responding: boolean) {
+  const answers = new Map<string, number | undefined>();
+  let start: ChatMessage | undefined;
+  let worked = false;
+  const close = (end: ChatMessage | undefined) => {
+    if (!start || !worked || end?.role !== "assistant" || end.kind !== "text") return;
+    const ms = Date.parse(end.at ?? "") - Date.parse(start.at ?? "");
+    answers.set(end.id, ms >= 0 ? ms : undefined);
+  };
+  messages.forEach((message, index) => {
+    if (message.role === "user" && message.kind === "text") {
+      close(messages[index - 1]);
+      start = message;
+      worked = false;
+    } else if (message.kind === "tool" || message.kind === "thinking") {
+      worked = true;
+    }
+  });
+  if (!responding) close(messages.at(-1));
+  return answers;
 }
 
 function groupActivity(messages: ChatMessage[]): ChatMessage[][] {

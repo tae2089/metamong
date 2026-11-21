@@ -969,6 +969,53 @@ describe("metamong-chat", () => {
     expect(shadowText(el)).toContain("하위 에이전트 실행 완료");
   });
 
+  it("separates a finished turn's work from its answer with a summary line", async () => {
+    const el = await mount("done");
+    emit([
+      { ...text("u1", "user", "first"), at: "2026-11-20T01:00:00Z" },
+      { ...tool("t1", "Bash"), completed: true },
+      { ...text("a1", "assistant", "first answer"), at: "2026-11-20T01:02:14Z" },
+      text("u2", "user", "second"),
+      text("a2", "assistant", "no tools"),
+      text("u3", "user", "third"),
+      { ...tool("t3", "Bash"), completed: true },
+      text("a3", "assistant", "third answer"),
+    ]);
+    await el.updateComplete;
+    const rows = Array.from(el.shadowRoot?.querySelectorAll("ol > li") ?? []);
+    const done = rows.filter((row) => row.classList.contains("turn-done"));
+    expect(done.map((row) => row.textContent?.trim())).toEqual(["2분 14초 작업 완료", "작업 완료"]);
+    expect(rows[rows.indexOf(done[0]) + 1]?.textContent).toContain("first answer");
+    expect(rows[rows.indexOf(done[1]) + 1]?.textContent).toContain("third answer");
+  });
+
+  it("shows no summary line while Claude is still answering the turn", async () => {
+    const el = await mount("working");
+    emit([
+      text("u1", "user", "first"),
+      { ...tool("t1", "Bash"), completed: true },
+      text("a1", "assistant", "first answer"),
+      text("u2", "user", "second"),
+      { ...tool("t2", "Bash"), completed: true },
+      text("a2", "assistant", "so far"),
+    ]);
+    await el.updateComplete;
+    const done = Array.from(el.shadowRoot?.querySelectorAll(".turn-done") ?? []);
+    expect(done).toHaveLength(1);
+    expect(done[0].nextElementSibling?.textContent).toContain("first answer");
+  });
+
+  it("shows only the label when the answer is timed before its question", async () => {
+    const el = await mount("done");
+    emit([
+      { ...text("u1", "user", "first"), at: "2026-11-20T01:02:00Z" },
+      { ...tool("t1", "Bash"), completed: true },
+      { ...text("a1", "assistant", "answer"), at: "2026-11-20T01:00:00Z" },
+    ]);
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".turn-done")?.textContent?.trim()).toBe("작업 완료");
+  });
+
   it("summarizes file changes separately for each user turn", async () => {
     const el = await mount();
     const edit = (id: string, file: string) => ({

@@ -1870,6 +1870,14 @@
   <source>Large</source>
         <target>크게</target>
 </trans-unit>
+<trans-unit id="sdd865605d1b827f0">
+  <source>Work done</source>
+        <target>작업 완료</target>
+</trans-unit>
+<trans-unit id="sa0a2ce99d6f69f12">
+  <source><x id="0" equiv-text="${elapsedText(ms)}"/> work done</source>
+        <target><x id="0" equiv-text="${elapsedText(ms)}"/> 작업 완료</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
