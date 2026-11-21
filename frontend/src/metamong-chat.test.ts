@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ChatBatch, ChatMessage, PermissionRequest, SessionStatus } from "./wails";
 
 type Listener = (sessionId: string, b: ChatBatch) => void;
@@ -1150,6 +1150,54 @@ describe("metamong-chat", () => {
       expect(input(el).value).toBe(value);
     },
   );
+
+  it("shows a code block as a card with its language and icon actions", async () => {
+    const writes: string[] = [];
+    let fail = false;
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (value: string) =>
+          fail ? Promise.reject(new Error("denied")) : (writes.push(value), Promise.resolve()),
+      },
+    });
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+    const el = await mount("done");
+    emit([text("a1", "assistant", "Run:\n```ts\nconst a = 1;\n```\n```\nplain\n```")]);
+    await el.updateComplete;
+    const card = el.shadowRoot?.querySelector(".code-block") ?? null;
+    expect(card?.querySelector(".code-header small")?.textContent).toBe("ts");
+    const actions = [...(card?.querySelectorAll<HTMLButtonElement>(".code-header button") ?? [])];
+    expect(actions.map(nameOf)).toEqual(["코드 복사", "줄바꿈"]);
+    for (const action of actions) {
+      expect(action.querySelector("svg")).not.toBeNull();
+      expect(action.title).toBe(nameOf(action));
+      expect(action.textContent?.trim()).toBe("");
+    }
+    actions[0].click();
+    await vi.waitFor(() => expect(nameOf(actions[0])).toBe("복사됨"));
+    expect(actions[0].title).toBe("복사됨");
+    expect(writes).toEqual(["const a = 1;"]);
+    expect(actions[0].querySelector(".when-copied")).not.toBeNull();
+    expect(actions[0].classList.contains("copied")).toBe(true);
+    actions[1].click();
+    expect(actions[1].getAttribute("aria-pressed")).toBe("true");
+    actions[1].click();
+    expect(actions[1].getAttribute("aria-pressed")).toBe("false");
+
+    const plain = el.shadowRoot?.querySelectorAll(".code-block")[1] ?? null;
+    expect(plain?.querySelector(".code-header small")?.textContent).toBe("");
+    const plainCopy = plain?.querySelector<HTMLButtonElement>(".code-header button");
+    fail = true;
+    plainCopy?.click();
+    await vi.waitFor(() => expect(plainCopy && nameOf(plainCopy)).toBe("복사 실패"));
+    expect(plainCopy?.classList.contains("copied")).toBe(false);
+    expect(writes).toEqual(["const a = 1;"]);
+  });
 
   it("shows queued messages as a compact card with icon actions", async () => {
     const el = await mount("working");

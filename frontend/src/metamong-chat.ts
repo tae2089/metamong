@@ -27,6 +27,7 @@ import {
   stopIcon,
   terminalIcon,
   trashIcon,
+  wrapIcon,
   wrenchIcon,
 } from "./icons";
 import { controls } from "./styles";
@@ -655,8 +656,7 @@ export class MetamongChat extends LitElement {
       .jump-rail button:focus span {
         display: block;
       }
-      .history-controls,
-      .code-actions {
+      .history-controls {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -800,13 +800,66 @@ export class MetamongChat extends LitElement {
         opacity: 0.8;
       }
       .code-block {
+        background: var(--mm-surface);
+        border: 1px solid var(--mm-border);
+        border-radius: var(--mm-radius);
         margin: 8px 0;
         min-width: 0;
+        overflow: hidden;
+      }
+      .code-header {
+        align-items: center;
+        background: var(--mm-raised);
+        border-bottom: 1px solid var(--mm-border);
+        display: flex;
+        gap: 2px;
+        padding: 2px 4px 2px 10px;
+      }
+      .code-block > strong {
+        background: var(--mm-raised);
+        border-bottom: 1px solid var(--mm-border);
+        display: block;
+        font-size: 12px;
+        padding: 4px 10px;
+      }
+      .code-header small {
+        color: var(--mm-muted);
+        font-family: ui-monospace, monospace;
+        margin-right: auto;
+      }
+      .code-header button {
+        align-items: center;
+        background: transparent;
+        border: none;
+        border-radius: 4px;
+        color: var(--mm-muted);
+        cursor: pointer;
+        display: inline-flex;
+        height: 24px;
+        justify-content: center;
+        padding: 0;
+        width: 24px;
+      }
+      .code-header button:hover,
+      .code-header button[aria-pressed="true"] {
+        background: var(--mm-surface);
+        color: var(--mm-text);
+      }
+      .code-header button span {
+        display: inline-flex;
+      }
+      .code-header button .when-copied,
+      .code-header button.copied .when-idle {
+        display: none;
+      }
+      .code-header button.copied .when-copied {
+        display: inline-flex;
       }
       .code-block pre {
         overflow: auto;
         white-space: pre;
-        margin: 4px 0;
+        margin: 0;
+        padding: 8px 10px;
       }
       .code-block pre.wrapped {
         white-space: pre-wrap;
@@ -1190,10 +1243,14 @@ export class MetamongChat extends LitElement {
         background: var(--mm-raised);
       }
       li.assistant code {
+        font-family: ui-monospace, monospace;
+      }
+      li.assistant :not(pre) > code {
         padding: 1px 4px;
         border-radius: 4px;
         background: var(--mm-surface);
-        font-family: ui-monospace, monospace;
+        border: 1px solid var(--mm-border);
+        font-size: 0.9em;
       }
       .error {
         color: var(--mm-danger);
@@ -3307,24 +3364,33 @@ export class MetamongChat extends LitElement {
       if (index % 3 === 0) return renderInlineText(block);
       if (index % 3 === 1) return null;
       return html`<div class="code-block">
-        <div class="code-actions">
-          ${blocks[index - 1] ? html`<small>${blocks[index - 1]}</small>` : null}
+        <div class="code-header">
+          <small>${blocks[index - 1]}</small>
           <button
             type="button"
+            aria-label=${msg("Copy code")}
+            title=${msg("Copy code")}
             @click=${async (event: Event) => {
               const button = event.currentTarget as HTMLButtonElement;
+              let ok = true;
               try {
                 await navigator.clipboard.writeText(block);
-                button.textContent = msg("Copied");
               } catch {
-                button.textContent = msg("Copy failed");
+                ok = false;
               }
+              const label = ok ? msg("Copied") : msg("Copy failed");
+              button.setAttribute("aria-label", label);
+              button.title = label;
+              button.classList.toggle("copied", ok);
             }}
           >
-            ${msg("Copy code")}
+            <span class="when-idle">${copyIcon(14)}</span
+            ><span class="when-copied">${checkIcon(14)}</span>
           </button>
           <button
             type="button"
+            aria-label=${msg("Wrap lines")}
+            title=${msg("Wrap lines")}
             aria-pressed="false"
             @click=${(event: Event) => {
               const button = event.currentTarget as HTMLButtonElement;
@@ -3334,7 +3400,7 @@ export class MetamongChat extends LitElement {
               button.setAttribute("aria-pressed", String(wrapped));
             }}
           >
-            ${msg("Wrap lines")}
+            ${wrapIcon(14)}
           </button>
         </div>
         <pre><code>${highlightCode(blocks[index - 1], block)}</code></pre>
