@@ -1151,6 +1151,35 @@ describe("metamong-chat", () => {
     },
   );
 
+  it("shows queued messages as a compact card with icon actions", async () => {
+    const el = await mount("working");
+    await type(el, "queued request");
+    button(el, "대기 목록에 추가").click();
+    await el.updateComplete;
+    const card = el.shadowRoot?.querySelector(".queued-drafts") ?? null;
+    expect(card).not.toBeNull();
+    const summary = card?.querySelector("summary") ?? null;
+    expect(summary?.querySelector(".queue-icon svg") ?? null).not.toBeNull();
+    expect(summary?.querySelector(".chevron svg") ?? null).not.toBeNull();
+    expect(summary?.textContent?.replace(/\s+/g, " ").trim()).toBe("보낼 메시지 대기 목록 · 1건");
+    const row = card?.querySelector(".queued-item") ?? null;
+    expect(row?.querySelector("textarea")?.getAttribute("rows")).toBe("1");
+    const actions = [...(row?.querySelectorAll<HTMLButtonElement>(".queued-actions button") ?? [])];
+    expect(actions.map(nameOf)).toEqual([
+      "지금 보내기",
+      "응답에 끼워 넣기",
+      "입력창으로",
+      "위로",
+      "아래로",
+      "삭제",
+    ]);
+    for (const action of actions) {
+      expect(action.querySelector("svg")).not.toBeNull();
+      expect(action.title).toBe(nameOf(action));
+      expect(action.textContent?.trim()).toBe("");
+    }
+  });
+
   it("sends a queued message directly while keeping the composer draft", async () => {
     const el = await mount("working");
     await type(el, "queued request");

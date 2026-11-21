@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing, type PropertyValues } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type SVGTemplateResult } from "lit";
 import { onFirstLine, onLastLine } from "./caret-line";
 import { diffLines } from "diff";
 import { repeat } from "lit/directives/repeat.js";
@@ -23,8 +23,10 @@ import {
   shieldIcon,
   slashIcon,
   sparkleIcon,
+  steerIcon,
   stopIcon,
   terminalIcon,
+  trashIcon,
   wrenchIcon,
 } from "./icons";
 import { controls } from "./styles";
@@ -700,13 +702,90 @@ export class MetamongChat extends LitElement {
         margin-right: 4px;
       }
       .queued-drafts {
+        background: var(--mm-surface);
+        border: 1px solid var(--mm-border);
+        border-radius: var(--mm-radius);
+        margin: 0 0 6px;
         max-height: 28vh;
         overflow: auto;
-        padding: 4px 12px;
       }
-      .queued-drafts textarea {
+      .queued-drafts > summary {
+        align-items: center;
+        color: var(--mm-muted);
+        cursor: pointer;
+        display: flex;
+        font-size: 12px;
+        gap: 6px;
+        list-style: none;
+        padding: 6px 10px;
+      }
+      .queued-drafts > summary::-webkit-details-marker {
+        display: none;
+      }
+      .queued-drafts > summary .chevron {
+        display: inline-flex;
+        margin-left: auto;
+        transform: rotate(-90deg);
+        transition: transform 0.15s;
+      }
+      .queued-drafts[open] > summary .chevron {
+        transform: none;
+      }
+      .queued-drafts > summary .queue-icon {
+        display: inline-flex;
+      }
+      .queued-drafts > small {
+        color: var(--mm-muted);
+        display: block;
+        padding: 0 10px 4px;
+      }
+      .queued-item {
+        align-items: center;
+        border-top: 1px solid var(--mm-border);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px 6px 4px 10px;
+      }
+      .queued-item textarea {
+        background: transparent;
+        border: none;
         box-sizing: border-box;
-        width: 100%;
+        color: var(--mm-text);
+        flex: 1 1 0;
+        font: inherit;
+        min-width: 0;
+        resize: none;
+      }
+      .queued-item > small {
+        color: var(--mm-muted);
+        flex-basis: 100%;
+      }
+      .queued-actions {
+        display: flex;
+        flex: none;
+        gap: 2px;
+      }
+      .queued-actions button {
+        align-items: center;
+        background: transparent;
+        border: none;
+        border-radius: 4px;
+        color: var(--mm-muted);
+        cursor: pointer;
+        display: inline-flex;
+        height: 24px;
+        justify-content: center;
+        padding: 0;
+        width: 24px;
+      }
+      .queued-actions button:hover:not(:disabled) {
+        background: var(--mm-raised);
+        color: var(--mm-text);
+      }
+      .queued-actions button:disabled {
+        cursor: default;
+        opacity: 0.4;
       }
       li.user > small {
         display: block;
@@ -2101,7 +2180,11 @@ export class MetamongChat extends LitElement {
       this.canSubmitText &&
       !this.queuedDrafts.some(({ receiptId }) => receiptId === awaiting);
     return html`<details class="queued-drafts">
-      <summary>${msg(str`Queued messages · ${this.queuedDrafts.length}`)}</summary>
+      <summary>
+        <span class="queue-icon">${queueIcon(14)}</span
+        ><span>${msg(str`Queued messages · ${this.queuedDrafts.length}`)}</span
+        ><span class="chevron">${chevronIcon(12, true)}</span>
+      </summary>
       ${this.awaitingQueuedCompletion ? html`<small role="status">${msg("Checking that the response to the earlier queued message ended")}</small>` : null}
       ${
         canStopWaiting
@@ -2129,71 +2212,57 @@ export class MetamongChat extends LitElement {
       ${repeat(
         this.queuedDrafts,
         (draft) => draft.id,
-        (draft, index) => html`
-          <div>
-            <textarea
-              aria-label=${msg(str`Queued message ${index + 1}`)}
-              .value=${draft.text}
-              ?readonly=${!!draft.receiptId}
-              @input=${(event: Event) => {
-                draft.text = (event.target as HTMLTextAreaElement).value;
-                this.saveQueuedDrafts();
-              }}
-            ></textarea>
-            <div class="history-controls">
-              <button
-                type="button"
-                ?disabled=${!!draft.receiptId || !this.canSendQueued(draft.text)}
-                @click=${() => this.sendQueued(draft)}
-              >
-                ${msg("Send now")}
-              </button>
-              ${
-                this.status === "working"
-                  ? html`<button
-                      type="button"
-                      ?disabled=${!!draft.receiptId || !this.canSteerQueued(draft.text)}
-                      @click=${() => this.steerQueued(draft)}
-                    >
-                      ${msg("Steer into response")}
-                    </button>`
-                  : null
-              }
-              <button
-                type="button"
-                ?disabled=${!!draft.receiptId || !!this.draft || !draft.text.trim()}
-                @click=${() => this.restoreQueuedDraft(index)}
-              >
-                ${msg("Move to input")}
-              </button>
-              <button
-                type="button"
-                ?disabled=${index === 0}
-                @click=${() => this.moveQueuedDraft(index, -1)}
-              >
-                ${msg("Up")}
-              </button>
-              <button
-                type="button"
-                ?disabled=${index === this.queuedDrafts.length - 1}
-                @click=${() => this.moveQueuedDraft(index, 1)}
-              >
-                ${msg("Down")}
-              </button>
-              <button
-                type="button"
-                ?disabled=${!!draft.receiptId}
-                @click=${() => this.removeQueuedDraft(index)}
-              >
-                ${msg("Delete")}
-              </button>
-              ${draft.receiptId ? html`<small>${msg("Waiting for receipt \u00b7 Not sent again while unconfirmed.")}</small>` : null}
+        (draft, index) => {
+          const pending = !!draft.receiptId;
+          return html`
+            <div class="queued-item">
+              <textarea
+                rows="1"
+                aria-label=${msg(str`Queued message ${index + 1}`)}
+                .value=${draft.text}
+                ?readonly=${pending}
+                @input=${(event: Event) => {
+                  draft.text = (event.target as HTMLTextAreaElement).value;
+                  this.saveQueuedDrafts();
+                }}
+              ></textarea>
+              <div class="queued-actions">
+                ${this.queuedAction(msg("Send now"), arrowUpIcon(14), pending || !this.canSendQueued(draft.text), () => this.sendQueued(draft))}
+                ${
+                  this.status === "working"
+                    ? this.queuedAction(
+                        msg("Steer into response"),
+                        steerIcon(14),
+                        pending || !this.canSteerQueued(draft.text),
+                        () => this.steerQueued(draft),
+                      )
+                    : null
+                }
+                ${this.queuedAction(msg("Move to input"), pencilIcon(14), pending || !!this.draft || !draft.text.trim(), () => this.restoreQueuedDraft(index))}
+                ${this.queuedAction(msg("Up"), chevronIcon(14, false), index === 0, () => this.moveQueuedDraft(index, -1))}
+                ${this.queuedAction(msg("Down"), chevronIcon(14, true), index === this.queuedDrafts.length - 1, () => this.moveQueuedDraft(index, 1))}
+                ${this.queuedAction(msg("Delete"), trashIcon(14), pending, () => this.removeQueuedDraft(index))}
+              </div>
+              ${pending ? html`<small>${msg("Waiting for receipt \u00b7 Not sent again while unconfirmed.")}</small>` : null}
               ${this.canReleaseQueuedReceipt(draft) ? html`<button type="button" @click=${() => this.releaseQueuedReceipt(draft)}>${msg("Stop waiting for receipt")}</button>` : null}
             </div>
-          </div>
-        `,
+          `;
+        },
       )}
     </details>`;
+  }
+
+  /** An icon-only button in a queued message row, named by its label. */
+  private queuedAction(label: string, icon: SVGTemplateResult, disabled: boolean, run: () => void) {
+    return html`<button
+      type="button"
+      aria-label=${label}
+      title=${label}
+      ?disabled=${disabled}
+      @click=${run}
+    >
+      ${icon}
+    </button>`;
   }
 
   private get selectedCommand() {

@@ -243,3 +243,13 @@ export function shieldIcon(size: number) {
     "M8 1.75 13 3.5v4c0 3.1-2.1 5.6-5 6.75C5.1 13.1 3 10.6 3 7.5v-4zM5.75 8l1.6 1.6L10.5 6.5",
   );
 }
+
+/** A bent arrow for "steer into the response". */
+export function steerIcon(size: number) {
+  return strokeIcon(size, "M3 3.5h4.5a4 4 0 0 1 4 4v5M9 10l2.5 2.5L14 10");
+}
+
+/** A bin for "delete". */
+export function trashIcon(size: number) {
+  return strokeIcon(size, "M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.6 9h6.8l.6-9");
+}
