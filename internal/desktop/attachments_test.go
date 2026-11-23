@@ -158,3 +158,58 @@ func TestAttachmentRoot_Close_RemovesFolder(t *testing.T) {
 
 	assertRemoved(t, r.Dir())
 }
+
+func TestOpenWorkAttachments_PutsRunFolderInWorkDir(t *testing.T) {
+	work := t.TempDir()
+
+	r, err := desktop.OpenWorkAttachments(work)
+	if err != nil {
+		t.Fatalf("OpenWorkAttachments() error = %v", err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+
+	if got := filepath.Dir(r.Dir()); got != filepath.Join(work, ".attachments") {
+		t.Errorf("run folder parent = %q, want %q", got, filepath.Join(work, ".attachments"))
+	}
+}
+
+func TestOpenWorkAttachments_RefusesUnsafeWorkDir(t *testing.T) {
+	target := t.TempDir()
+	work := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(target, work); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := desktop.OpenWorkAttachments(work); err == nil {
+		t.Fatal("OpenWorkAttachments() error = nil, want error")
+	}
+	if n := entryCount(t, target); n != 0 {
+		t.Errorf("link target holds %d entries, want 0", n)
+	}
+}
+
+// The agent can write in its working directory, so it can replace
+// .attachments with a link to a folder outside it.
+func TestOpenWorkAttachments_RefusesLinkLeavingWorkDir(t *testing.T) {
+	work, outside := t.TempDir(), t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(work, ".attachments")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := desktop.OpenWorkAttachments(work); err == nil {
+		t.Fatal("OpenWorkAttachments() error = nil, want error")
+	}
+	if n := entryCount(t, outside); n != 0 {
+		t.Errorf("link target holds %d entries, want 0", n)
+	}
+}
+
+// entryCount returns the number of entries in dir.
+func entryCount(t *testing.T, dir string) int {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s) error = %v", dir, err)
+	}
+	return len(entries)
+}

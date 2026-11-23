@@ -194,6 +194,7 @@ func (l *launcher) last(t *testing.T) session.LaunchConfig {
 
 type env struct {
 	dir      string
+	attach   string
 	emit     *emitter
 	launcher *launcher
 	ctrl     *desktop.Controller
@@ -201,9 +202,10 @@ type env struct {
 
 func newEnv(t *testing.T, script string) *env {
 	t.Helper()
-	e := &env{dir: t.TempDir(), emit: newEmitter(), launcher: &launcher{script: script}}
+	root := openRoot(t, t.TempDir())
+	e := &env{dir: t.TempDir(), attach: root.Dir(), emit: newEmitter(), launcher: &launcher{script: script}}
 	e.ctrl = desktop.NewController(desktop.Config{
-		Launcher: e.launcher, Emitter: e.emit, Dir: e.dir, AttachmentsDir: t.TempDir(),
+		Launcher: e.launcher, Emitter: e.emit, Dir: e.dir, Attachments: root,
 	})
 	t.Cleanup(func() {
 		if err := e.ctrl.Close(closeCtx(t)); err != nil {
@@ -676,14 +678,24 @@ func TestSessions_Close_EndsSessionAndRemovesTab(t *testing.T) {
 	}
 }
 
-func TestSessions_SaveAttachment_StoresFileClaudeCanRead(t *testing.T) {
+func TestSessions_New_LaunchesWithoutAttachmentFolder(t *testing.T) {
 	e := newEnv(t, "echo ready; exec cat")
 	id := e.newSession(t)
 	e.emit.terminalText(t, id, "ready")
-	dir := e.launcher.last(t).AddDir
-	if dir == "" {
-		t.Fatal("launch has no attachment dir")
+
+	if dir := e.launcher.last(t).AddDir; dir != "" {
+		t.Errorf("AddDir = %q, want none", dir)
 	}
+	if n := sessionFolderCount(t, e.attach); n != 0 {
+		t.Errorf("run folder holds %d session folders before any save, want 0", n)
+	}
+}
+
+func TestSessions_SaveAttachment_StoresFileInSessionFolder(t *testing.T) {
+	e := newEnv(t, "echo ready; exec cat")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	dir := filepath.Join(e.attach, id)
 
 	first, err := e.ctrl.Sessions().SaveAttachment(id, "../../shot.png", []byte("png"))
 	if err != nil {
@@ -716,6 +728,22 @@ func assertCode(t *testing.T, err error, want string) {
 	}
 }
 
+// sessionFolderCount returns the number of folders in the run folder dir.
+func sessionFolderCount(t *testing.T, dir string) int {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s) error = %v", dir, err)
+	}
+	n := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			n++
+		}
+	}
+	return n
+}
+
 // attachmentCount returns the number of files in dir.
 func attachmentCount(t *testing.T, dir string) int {
 	t.Helper()
@@ -737,7 +765,7 @@ func TestSessions_SaveAttachment_SizeLimitIsInclusive(t *testing.T) {
 	_, err := e.ctrl.Sessions().SaveAttachment(id, "big.bin", make([]byte, desktop.MaxAttachmentBytes+1))
 
 	assertCode(t, err, "attachment_too_large")
-	if n := attachmentCount(t, e.launcher.last(t).AddDir); n != 1 {
+	if n := attachmentCount(t, filepath.Join(e.attach, id)); n != 1 {
 		t.Errorf("attachment dir holds %d files, want 1", n)
 	}
 }
@@ -755,7 +783,7 @@ func TestSessions_SaveAttachment_RefusesPastSessionCount(t *testing.T) {
 	_, err := e.ctrl.Sessions().SaveAttachment(id, "a.txt", []byte("x"))
 
 	assertCode(t, err, "attachment_limit")
-	if n := attachmentCount(t, e.launcher.last(t).AddDir); n != desktop.MaxSessionAttachments {
+	if n := attachmentCount(t, filepath.Join(e.attach, id)); n != desktop.MaxSessionAttachments {
 		t.Errorf("attachment dir holds %d files, want %d", n, desktop.MaxSessionAttachments)
 	}
 }
@@ -774,6 +802,62 @@ func TestSessions_SaveAttachment_RefusesPastSessionTotal(t *testing.T) {
 	_, err := e.ctrl.Sessions().SaveAttachment(id, "b.bin", []byte("x"))
 
 	assertCode(t, err, "attachment_limit")
+}
+
+func TestSessions_SaveAttachment_UnavailableWhenFolderCannotBeOpened(t *testing.T) {
+	e := newEnv(t, "echo ready; exec cat")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	if err := os.WriteFile(filepath.Join(e.attach, id), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := e.ctrl.Sessions().SaveAttachment(id, "a.txt", []byte("x"))
+
+	assertCode(t, err, "attachments_unavailable")
+}
+
+// Paths under the agent's working directory can be swapped for links, so a
+// save stays in the folder the app opened even after its path changes.
+func TestSessions_SaveAttachment_StaysInOpenedFolderAfterLinkSwap(t *testing.T) {
+	e := newEnv(t, "echo ready; exec cat")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	parent, outside := filepath.Dir(e.attach), t.TempDir()
+	if err := os.Rename(parent, parent+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, filepath.Base(e.attach)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := e.ctrl.Sessions().SaveAttachment(id, "a.txt", []byte("x")); err != nil {
+		t.Fatalf("SaveAttachment() error = %v", err)
+	}
+
+	if n := attachmentCount(t, filepath.Join(outside, filepath.Base(e.attach))); n != 0 {
+		t.Errorf("folder outside holds %d entries, want 0", n)
+	}
+}
+
+func TestSessions_SaveAttachment_RefusesSessionFolderLinkedOutside(t *testing.T) {
+	e := newEnv(t, "echo ready; exec cat")
+	id := e.newSession(t)
+	e.emit.terminalText(t, id, "ready")
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(e.attach, id)); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := e.ctrl.Sessions().SaveAttachment(id, "a.txt", []byte("x"))
+
+	assertCode(t, err, "attachments_unavailable")
+	if n := attachmentCount(t, outside); n != 0 {
+		t.Errorf("folder outside holds %d entries, want 0", n)
+	}
 }
 
 func TestSessions_SaveAttachment_UnknownSession(t *testing.T) {
@@ -803,9 +887,6 @@ func TestSessions_SaveAttachment_OffWithoutFolder(t *testing.T) {
 	_, err = ctrl.Sessions().SaveAttachment(id, "a.txt", []byte("x"))
 
 	assertCode(t, err, "attachments_unavailable")
-	if dir := l.last(t).AddDir; dir != "" {
-		t.Errorf("AddDir = %q, want none", dir)
-	}
 }
 
 func TestController_Close_RemovesAttachments(t *testing.T) {
@@ -824,7 +905,7 @@ func TestController_Close_RemovesAttachments(t *testing.T) {
 	assertRemoved(t, filepath.Dir(path))
 }
 
-func TestSessions_FailedNew_RemovesAttachmentFolder(t *testing.T) {
+func TestSessions_FailedNew_LeavesNoAttachmentFolder(t *testing.T) {
 	e := newEnv(t, "echo ready; exec cat")
 	e.launcher.err = errors.New("no agent")
 
@@ -832,11 +913,9 @@ func TestSessions_FailedNew_RemovesAttachmentFolder(t *testing.T) {
 		t.Fatal("New() succeeded with a failing launcher")
 	}
 
-	dir := e.launcher.last(t).AddDir
-	if dir == "" {
-		t.Fatal("launch has no attachment dir")
+	if n := sessionFolderCount(t, e.attach); n != 0 {
+		t.Errorf("run folder holds %d session folders, want 0", n)
 	}
-	assertRemoved(t, dir)
 }
 
 func TestSessions_Close_RemovesAttachments(t *testing.T) {

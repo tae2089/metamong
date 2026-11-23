@@ -229,9 +229,9 @@ type Config struct {
 	// is read and recorded (spec §4.2.3). Empty asks for no trust and lets
 	// Claude ask in its terminal.
 	ClaudeConfigFile string
-	// AttachmentsDir holds one attachment folder per session (spec §4.6).
-	// Empty turns attachments off.
-	AttachmentsDir string
+	// Attachments holds one attachment folder per session (spec §4.6).
+	// Nil turns attachments off.
+	Attachments *AttachmentRoot
 }
 
 // Saver writes and removes saved sessions. *sessionstore.Dir is one.
@@ -250,8 +250,8 @@ type Controller struct {
 	approvals *mcpapproval.Store
 	// trustFile is Claude's config file for folder trust, or empty.
 	trustFile string
-	// attachments is Config.AttachmentsDir.
-	attachments string
+	// attachments is Config.Attachments.
+	attachments *AttachmentRoot
 	term        *TerminalService
 	sessions    *SessionService
 
@@ -360,7 +360,7 @@ type tab struct {
 func NewController(cfg Config) *Controller {
 	c := &Controller{
 		launcher: cfg.Launcher, emit: cfg.Emitter, dir: cfg.Dir, saver: cfg.Saver,
-		approvals: cfg.MCPApprovals, trustFile: cfg.ClaudeConfigFile, attachments: cfg.AttachmentsDir,
+		approvals: cfg.MCPApprovals, trustFile: cfg.ClaudeConfigFile, attachments: cfg.Attachments,
 		tabs: map[string]*tab{},
 	}
 	c.term = &TerminalService{c: c}
@@ -712,10 +712,6 @@ func (c *Controller) start(t *tab, p startPlan) error {
 		// A server came after requireReady; Claude would ask in its terminal.
 		return ErrMCPApprovalRequired
 	}
-	addDir, err := c.attachmentDir(t.id)
-	if err != nil {
-		return err
-	}
 	s := sinks{c: c, t: t, gen: p.gen}
 	inputs := mcpserver.NewInputs(s)
 	sess, err := session.Start(session.Config{
@@ -736,7 +732,6 @@ func (c *Controller) start(t *tab, p startPlan) error {
 		EnabledMCPServers:  mcp.Enabled,
 		DisabledMCPServers: mcp.Disabled,
 		PermissionMode:     p.permissionMode,
-		AddDir:             addDir,
 		Cols:               p.cols,
 		Rows:               p.rows,
 	})
@@ -762,8 +757,8 @@ func (c *Controller) attach(t *tab, sess *session.Session, inputs *mcpserver.Inp
 		t.resizeMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), abandonedCloseTimeout)
 		defer cancel()
-		// Close or the single-session close removed the folder before
-		// start made it again.
+		// A save while the agent was starting may have made the folder
+		// after Close or the single-session close removed it.
 		defer c.removeAttachments(t.id)
 		if err := sess.Close(ctx); err != nil {
 			return fmt.Errorf("%w: close agent session: %w", closedErr, err)

@@ -42,16 +42,17 @@ func main() {
 	}
 }
 
-// openAttachments opens this run's attachment folder and returns its path
-// and a func that removes it. Without a folder the app still runs; attaching
-// files then fails with attachments_unavailable (spec §4.6).
-func openAttachments() (string, func()) {
-	root, err := desktop.OpenAttachmentRoot(filepath.Join(os.TempDir(), "metamong-attachments"))
+// openAttachments opens this run's attachment folder in the agent's working
+// directory dir and returns it and a func that removes it. Without a folder
+// the app still runs; attaching files then fails with
+// attachments_unavailable (spec §4.6).
+func openAttachments(dir string) (*desktop.AttachmentRoot, func()) {
+	root, err := desktop.OpenWorkAttachments(dir)
 	if err != nil {
 		slog.Warn("open attachment folder", "err", err)
-		return "", func() {}
+		return nil, func() {}
 	}
-	return root.Dir(), func() {
+	return root, func() {
 		if err := root.Close(); err != nil {
 			slog.Warn("remove attachment folder", "err", err)
 		}
@@ -83,7 +84,7 @@ func runApp() error {
 		}
 	}
 	var ctrl *desktop.Controller
-	attachDir, closeAttachments := openAttachments()
+	attachments, closeAttachments := openAttachments(dir)
 
 	app := application.New(application.Options{
 		Name:        "Metamong",
@@ -115,7 +116,7 @@ func runApp() error {
 		Launcher: session.ClaudeCode{}, Emitter: app.Event, Dir: dir, Saver: saved,
 		MCPApprovals:     openMCPApprovals(liveDir),
 		ClaudeConfigFile: claudeTrustFile(liveDir),
-		AttachmentsDir:   attachDir,
+		Attachments:      attachments,
 	})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)

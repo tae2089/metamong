@@ -38,22 +38,15 @@ func (s *SessionService) SaveAttachment(sessionID, name string, data []byte) (st
 	if len(data) > MaxAttachmentBytes {
 		return "", uierr.New("attachment_too_large", fmt.Sprintf("files over %d MiB cannot be attached", MaxAttachmentBytes>>20))
 	}
-	dir, err := s.c.attachmentDir(sessionID)
+	root, dir, err := s.c.attachmentDir(sessionID)
 	if err != nil {
 		return "", err
 	}
-	if dir == "" {
-		return "", uierr.New("attachments_unavailable", "attachments are not available")
-	}
+	defer root.Close()
 	prefix := make([]byte, 4)
 	if _, err := rand.Read(prefix); err != nil {
 		return "", fmt.Errorf("attachment name: %w", err)
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return "", fmt.Errorf("open attachment folder: %w", err)
-	}
-	defer root.Close()
 	if err := checkSessionLimit(root, len(data)); err != nil {
 		return "", err
 	}
@@ -125,28 +118,36 @@ func attachmentName(name string) string {
 	return out
 }
 
-// attachmentDir creates the attachment folder of a session and returns its
-// path, or "" when attachments are off.
-func (c *Controller) attachmentDir(sessionID string) (string, error) {
-	if c.attachments == "" {
-		return "", nil
+// attachmentDir creates the attachment folder of a session if it is
+// missing and returns a handle on it and its path. It fails with
+// attachments_unavailable when attachments are off or the folder cannot be
+// made.
+func (c *Controller) attachmentDir(sessionID string) (*os.Root, string, error) {
+	if c.attachments == nil {
+		return nil, "", attachmentsUnavailable()
 	}
 	if !savedIDPattern.MatchString(sessionID) {
-		return "", fmt.Errorf("attachment folder: bad session id")
+		return nil, "", fmt.Errorf("attachment folder: bad session id")
 	}
-	dir := filepath.Join(c.attachments, sessionID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("create attachment folder: %w", err)
+	root, dir, err := c.attachments.sessionFolder(sessionID)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %w", attachmentsUnavailable(), err)
 	}
-	return dir, nil
+	return root, dir, nil
 }
 
-// removeAttachments deletes the attachment folder of a closed session.
+func attachmentsUnavailable() error {
+	return uierr.New("attachments_unavailable", "attachments are not available")
+}
+
+// removeAttachments deletes the attachment folder of a closed session. It is
+// best effort: the session is already gone, and a folder left behind is
+// removed with its run folder when the app closes or by the next run's sweep.
 func (c *Controller) removeAttachments(sessionID string) {
-	if c.attachments == "" || !savedIDPattern.MatchString(sessionID) {
+	if c.attachments == nil || !savedIDPattern.MatchString(sessionID) {
 		return
 	}
-	if err := os.RemoveAll(filepath.Join(c.attachments, sessionID)); err != nil {
+	if err := c.attachments.removeSession(sessionID); err != nil {
 		slog.Warn("remove attachments failed", "session_id", sessionID, "error", err)
 	}
 }
