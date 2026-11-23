@@ -166,28 +166,6 @@ func TestClaudeCode_Command_ResumeComesBeforeAllowedTools(t *testing.T) {
 	}
 }
 
-func TestClaudeCode_Command_AddsAttachmentDirBeforeAllowedTools(t *testing.T) {
-	path := fakeClaude(t)
-	cmd, err := session.ClaudeCode{Path: path}.Command(session.LaunchConfig{
-		MCPConfigPath: "/tmp/c.json",
-		SettingsPath:  "/tmp/h.json",
-		AddDir:        "/tmp/metamong-attachments/s1",
-	})
-	if err != nil {
-		t.Fatalf("Command() error = %v", err)
-	}
-	wantArgs := []string{
-		path,
-		"--mcp-config", "/tmp/c.json",
-		"--settings", "/tmp/h.json",
-		"--add-dir", "/tmp/metamong-attachments/s1",
-		"--allowedTools", "mcp__metamong__render_ui", "mcp__metamong__request_input",
-	}
-	if !slices.Equal(cmd.Args, wantArgs) {
-		t.Errorf("Command() args = %q, want %q", cmd.Args, wantArgs)
-	}
-}
-
 func TestClaudeCode_Command_SetsChildEnvOnce(t *testing.T) {
 	t.Setenv("METAMONG_MCP_TOKEN", "stale")
 	t.Setenv("TERM", "xterm-ghostty")

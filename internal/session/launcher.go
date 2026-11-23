@@ -84,9 +84,6 @@ type LaunchConfig struct {
 	Effort string
 	// PermissionMode selects the initial mode for a resumed conversation.
 	PermissionMode string
-	// AddDir is a directory Claude may read without asking, such as the
-	// session's attachment folder (spec §4.6). Empty adds none.
-	AddDir string
 }
 
 // AgentLauncher builds the command that starts the agent. The session runs
@@ -143,9 +140,6 @@ func (c ClaudeCode) Command(lc LaunchConfig) (*exec.Cmd, error) {
 			return nil, fmt.Errorf("%w: unknown Claude permission mode", ErrInvalidConfig)
 		}
 		args = append(args, "--permission-mode", lc.PermissionMode)
-	}
-	if lc.AddDir != "" {
-		args = append(args, "--add-dir", lc.AddDir)
 	}
 	args = append(args, "--allowedTools", renderUITool, requestInputTool)
 	//nolint:gosec // G204: path comes from LookPath; args are a list, no shell

@@ -683,9 +683,6 @@ func TestSessions_New_LaunchesWithoutAttachmentFolder(t *testing.T) {
 	id := e.newSession(t)
 	e.emit.terminalText(t, id, "ready")
 
-	if dir := e.launcher.last(t).AddDir; dir != "" {
-		t.Errorf("AddDir = %q, want none", dir)
-	}
 	if n := sessionFolderCount(t, e.attach); n != 0 {
 		t.Errorf("run folder holds %d session folders before any save, want 0", n)
 	}

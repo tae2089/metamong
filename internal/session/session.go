@@ -74,8 +74,6 @@ type Config struct {
 	// Effort is the optional reasoning level for this launch.
 	Effort         string
 	PermissionMode string
-	// AddDir is passed as LaunchConfig.AddDir.
-	AddDir string
 	// FastMode overrides fast mode in this launch's temporary Claude settings.
 	FastMode *bool
 	// EnabledMCPServers and DisabledMCPServers are the user's decisions for
@@ -241,7 +239,6 @@ func (s *Session) startAgent(cfg Config, addr, token string) error {
 		Model:          cfg.Model,
 		Effort:         cfg.Effort,
 		PermissionMode: cfg.PermissionMode,
-		AddDir:         cfg.AddDir,
 	})
 	if err != nil {
 		return fmt.Errorf("build agent command: %w", err)
