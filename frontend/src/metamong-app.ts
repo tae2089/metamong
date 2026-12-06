@@ -3,7 +3,14 @@ import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
 import { errorText, isAppClosing, isNotificationsUnavailable } from "./errors";
-import { closeIcon, reopenIcon } from "./icons";
+import {
+  closeIcon,
+  modsIcon,
+  plugIcon,
+  reopenIcon,
+  sidebarLeftIcon,
+  sidebarRightIcon,
+} from "./icons";
 import "./metamong-api-settings";
 import "./metamong-mods";
 import type { PromoteModTarget } from "./metamong-mods";
@@ -53,7 +60,16 @@ function sessionTitle(title: string): string {
   return title || msg("New session");
 }
 
+const sidebarKey = "metamong.leftSidebar";
 const panelKey = "metamong.agentPanel";
+
+function readSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(sidebarKey) !== "closed";
+  } catch {
+    return true;
+  }
+}
 
 function readPanelOpen(): boolean {
   try {
@@ -68,22 +84,22 @@ export class MetamongApp extends LitElement {
     sessions: { state: true },
     activeId: { state: true },
     starting: { state: true },
+    sidebarOpen: { state: true },
     panelOpen: { state: true },
     showAPISettings: { state: true },
     showMods: { state: true },
     promoteTarget: { state: true },
-    showNotices: { state: true },
     notices: { state: true },
   };
 
   declare private sessions: SessionInfo[];
   declare private activeId: string;
   declare private starting: boolean;
+  declare private sidebarOpen: boolean;
   declare private panelOpen: boolean;
   declare private showAPISettings: boolean;
   declare private showMods: boolean;
   declare private promoteTarget?: PromoteModTarget;
-  declare private showNotices: boolean;
   declare private notices: Notice[];
   private offSession?: () => void;
 
@@ -92,10 +108,10 @@ export class MetamongApp extends LitElement {
     this.sessions = [];
     this.activeId = "";
     this.starting = false;
+    this.sidebarOpen = readSidebarOpen();
     this.panelOpen = readPanelOpen();
     this.showAPISettings = false;
     this.showMods = false;
-    this.showNotices = false;
     this.notices = readNotices();
   }
 
@@ -200,6 +216,15 @@ export class MetamongApp extends LitElement {
     }
   }
 
+  private toggleSidebar(): void {
+    this.sidebarOpen = !this.sidebarOpen;
+    try {
+      localStorage.setItem(sidebarKey, this.sidebarOpen ? "open" : "closed");
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   private togglePanel(): void {
     this.panelOpen = !this.panelOpen;
     try {
@@ -210,134 +235,180 @@ export class MetamongApp extends LitElement {
   }
 
   override render() {
-    const active = this.sessions.find((s) => s.session_id === this.activeId);
-
     return html`
       <div class="shell">
         <header
           class="titlebar"
           @mousedown=${(e: MouseEvent) => {
-            if ((e.target as HTMLElement).closest("button")) return;
+            if ((e.target as HTMLElement).closest("button, metamong-notices")) return;
             startWindowDrag();
           }}
           @dblclick=${(e: MouseEvent) => {
-            if ((e.target as HTMLElement).closest("button")) return;
+            if ((e.target as HTMLElement).closest("button, metamong-notices")) return;
             toggleWindowZoom();
           }}
         >
           <div class="titlebar-left">
+            <button
+              class="tb-icon-btn sidebar-toggle-left ${this.sidebarOpen ? "active" : ""}"
+              type="button"
+              aria-label=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
+              aria-pressed=${this.sidebarOpen ? "true" : "false"}
+              title=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
+              @click=${this.toggleSidebar}
+            >
+              ${sidebarLeftIcon(15)}
+            </button>
             <span class="brand">Metamong</span>
           </div>
           <div class="titlebar-right">
-            <button class="tb-btn" @click=${this.togglePanel}>
-              ${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
-            </button>
             <button
-              class="tb-btn"
+              class="tb-icon-btn ${this.showMods ? "active" : ""}"
+              type="button"
+              aria-label=${msg("Mods")}
+              aria-pressed=${this.showMods ? "true" : "false"}
+              title=${msg("Mods")}
               @click=${() => {
                 this.promoteTarget = undefined;
                 this.showMods = !this.showMods;
               }}
             >
-              ${msg("Mods")}
+              ${modsIcon(15)}
             </button>
             <button
-              class="tb-btn"
+              class="tb-icon-btn ${this.showAPISettings ? "active" : ""}"
+              type="button"
+              aria-label=${msg("Canvas API")}
+              aria-pressed=${this.showAPISettings ? "true" : "false"}
+              title=${msg("Canvas API")}
               @click=${() => {
                 this.showAPISettings = !this.showAPISettings;
               }}
             >
-              ${msg("Canvas API")}
+              ${plugIcon(15)}
             </button>
-            <button
-              class="tb-btn"
-              @click=${() => {
-                this.showNotices = !this.showNotices;
+            <metamong-notices
+              .notices=${this.notices}
+              .sessionIds=${this.sessions.map((s) => s.session_id)}
+              @notice-confirm=${(e: CustomEvent<string>) => {
+                this.notices = this.notices.filter((n) => n.id !== e.detail);
+                writeNotices(this.notices);
               }}
+              @notice-confirm-all=${() => {
+                this.notices = [];
+                writeNotices([]);
+              }}
+              @notice-open=${(e: CustomEvent<string>) => {
+                this.activeId = e.detail;
+              }}
+            ></metamong-notices>
+            <span class="tb-divider" aria-hidden="true"></span>
+            <button
+              class="tb-icon-btn sidebar-toggle-right ${this.panelOpen ? "active" : ""}"
+              type="button"
+              aria-label=${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
+              aria-pressed=${this.panelOpen ? "true" : "false"}
+              title=${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
+              @click=${this.togglePanel}
             >
-              ${msg("Notices")} ${this.notices.length > 0 ? html` (${this.notices.length})` : ""}
+              ${sidebarRightIcon(15)}
             </button>
           </div>
         </header>
 
-        <div class="body">
-          <aside class="sidebar" aria-label=${msg("Sessions")}>
-            <button
-              class="new-btn"
-              ?disabled=${this.starting}
-              @click=${() => void this.handleNewSession()}
-            >
-              + ${msg("New session")}
-            </button>
+        <div class="body ${this.sidebarOpen ? "" : "sidebar-closed"}">
+          ${
+            this.sidebarOpen
+              ? html`
+                  <aside class="sidebar" aria-label=${msg("Sessions")}>
+                    <div class="sidebar-header">
+                      <button
+                        class="new-btn"
+                        type="button"
+                        ?disabled=${this.starting}
+                        @click=${() => void this.handleNewSession()}
+                      >
+                        + ${msg("New session")}
+                      </button>
+                    </div>
 
-            <div class="session-list" role="tablist">
-              ${repeat(
-                this.sessions,
-                (s) => s.session_id,
-                (s) => html`
-                  <div
-                    class="session-item ${s.session_id === this.activeId ? "active" : ""}"
-                    role="tab"
-                    aria-selected=${s.session_id === this.activeId ? "true" : "false"}
-                    @click=${() => {
-                      this.activeId = s.session_id;
-                    }}
-                  >
-                    <span
-                      class="dot dot-${s.status}"
-                      title=${statusLabel(s.status as Exclude<SessionStatus, "closed">)}
-                    ></span>
-                    <span class="s-title">${sessionTitle(s.title)}</span>
-                    ${
-                      s.status === "exited"
-                        ? html`
+                    <div class="session-list" role="tablist">
+                      ${repeat(
+                        this.sessions,
+                        (s) => s.session_id,
+                        (s) => html`
+                          <div
+                            class="session-item ${s.session_id === this.activeId ? "active" : ""}"
+                            role="tab"
+                            aria-selected=${s.session_id === this.activeId ? "true" : "false"}
+                            @click=${() => {
+                              this.activeId = s.session_id;
+                            }}
+                          >
+                            <span
+                              class="dot dot-${s.status}"
+                              title=${statusLabel(s.status as Exclude<SessionStatus, "closed">)}
+                            ></span>
+                            <span class="s-title">${sessionTitle(s.title)}</span>
+                            ${
+                              s.status === "exited"
+                                ? html`
+                                    <button
+                                      class="row-btn"
+                                      title=${msg("Reopen session")}
+                                      aria-label=${msg(str`Reopen ${sessionTitle(s.title)}`)}
+                                      @click=${(e: Event) => {
+                                        e.stopPropagation();
+                                        void this.handleReopen(s.session_id);
+                                      }}
+                                    >
+                                      ${reopenIcon(14)}
+                                    </button>
+                                  `
+                                : ""
+                            }
                             <button
                               class="row-btn"
-                              title=${msg("Reopen session")}
-                              aria-label=${msg(str`Reopen ${sessionTitle(s.title)}`)}
+                              title=${msg("Close session")}
+                              aria-label=${msg(str`Close ${sessionTitle(s.title)}`)}
                               @click=${(e: Event) => {
                                 e.stopPropagation();
-                                void this.handleReopen(s.session_id);
+                                void this.handleClose(s.session_id);
                               }}
                             >
-                              ${reopenIcon}
+                              ${closeIcon(14)}
                             </button>
-                          `
-                        : ""
-                    }
-                    <button
-                      class="row-btn"
-                      title=${msg("Close session")}
-                      aria-label=${msg(str`Close ${sessionTitle(s.title)}`)}
-                      @click=${(e: Event) => {
-                        e.stopPropagation();
-                        void this.handleClose(s.session_id);
-                      }}
-                    >
-                      ${closeIcon}
-                    </button>
-                  </div>
-                `,
-              )}
-            </div>
-          </aside>
+                          </div>
+                        `,
+                      )}
+                    </div>
+                  </aside>
+                `
+              : ""
+          }
 
           <main class="main">
             ${
-              active
-                ? html`
-                    <metamong-session
-                      .sessionId=${active.session_id}
-                      .session=${active}
-                      .status=${active.status}
-                      .panelOpen=${this.panelOpen}
-                      @reopen-session=${() => void this.handleReopen(active.session_id)}
-                      @promote-mod=${(e: CustomEvent<PromoteModTarget>) => {
-                        this.promoteTarget = e.detail;
-                        this.showMods = true;
-                      }}
-                    ></metamong-session>
-                  `
+              this.sessions.length > 0
+                ? repeat(
+                    this.sessions,
+                    (s) => s.session_id,
+                    (s) => html`
+                      <metamong-session
+                        class="session-view"
+                        ?hidden=${s.session_id !== this.activeId}
+                        .sessionId=${s.session_id}
+                        .session=${s}
+                        .status=${s.status}
+                        .panelOpen=${this.panelOpen}
+                        @reopen-session=${() => void this.handleReopen(s.session_id)}
+                        @promote-mod=${(e: CustomEvent<PromoteModTarget>) => {
+                          this.promoteTarget = e.detail;
+                          this.showMods = true;
+                        }}
+                      ></metamong-session>
+                    `,
+                  )
                 : html`
                     <div class="welcome">
                       <h1>Metamong</h1>
@@ -394,24 +465,6 @@ export class MetamongApp extends LitElement {
               `
             : ""
         }
-        ${
-          this.showNotices
-            ? html`
-                <div class="modal-backdrop" @click=${() => (this.showNotices = false)}>
-                  <div class="modal-card" @click=${(e: Event) => e.stopPropagation()}>
-                    <metamong-notices
-                      .notices=${this.notices}
-                      @clear=${() => {
-                        this.notices = [];
-                        writeNotices([]);
-                      }}
-                      @close=${() => (this.showNotices = false)}
-                    ></metamong-notices>
-                  </div>
-                </div>
-              `
-            : ""
-        }
       </div>
     `;
   }
@@ -433,33 +486,62 @@ export class MetamongApp extends LitElement {
         height: 100%;
       }
       .titlebar {
-        height: 38px;
+        height: 54px;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0 12px 0 80px;
+        padding: 0 14px 0 92px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         background: rgba(15, 17, 22, 0.9);
         user-select: none;
       }
+      .titlebar-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
       .brand {
         font-size: 13px;
         font-weight: 600;
+        line-height: 1;
         letter-spacing: 0.02em;
       }
       .titlebar-right {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
       }
-      .tb-btn {
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        color: inherit;
+      .tb-divider {
+        width: 1px;
+        height: 14px;
+        background: rgba(255, 255, 255, 0.12);
+        margin: 0 3px;
+        flex-shrink: 0;
+      }
+      .tb-icon-btn {
+        width: 28px;
+        height: 28px;
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
         border-radius: 6px;
-        padding: 3px 9px;
-        font-size: 11.5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #9aa0a6;
         cursor: pointer;
+        flex-shrink: 0;
+      }
+      .tb-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #e8eaed;
+      }
+      .tb-icon-btn.active {
+        background: rgba(255, 255, 255, 0.1);
+        border-color: rgba(255, 255, 255, 0.12);
+        color: #e8eaed;
       }
       .body {
         flex: 1;
@@ -467,28 +549,47 @@ export class MetamongApp extends LitElement {
         grid-template-columns: 220px minmax(0, 1fr);
         min-height: 0;
       }
+      .body.sidebar-closed {
+        grid-template-columns: minmax(0, 1fr);
+      }
       .sidebar {
         border-right: 1px solid rgba(255, 255, 255, 0.08);
-        padding: 10px;
         display: flex;
         flex-direction: column;
-        gap: 10px;
         background: rgba(13, 15, 19, 0.95);
         min-height: 0;
       }
+      .sidebar-header {
+        height: 44px;
+        box-sizing: border-box;
+        padding: 0 10px;
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        flex-shrink: 0;
+      }
       .new-btn {
+        width: 100%;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         background: #2563eb;
         color: #fff;
         border: none;
-        border-radius: 8px;
-        padding: 8px 10px;
+        border-radius: 7px;
+        padding: 0 10px;
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
       }
+      .new-btn:hover:not(:disabled) {
+        background: #1d4ed8;
+      }
       .session-list {
         flex: 1;
         overflow-y: auto;
+        padding: 8px 10px;
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -546,6 +647,13 @@ export class MetamongApp extends LitElement {
         min-width: 0;
         display: flex;
         flex-direction: column;
+      }
+      .session-view {
+        flex: 1;
+        min-height: 0;
+      }
+      .session-view[hidden] {
+        display: none;
       }
       .welcome {
         margin: auto;

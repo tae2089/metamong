@@ -62,10 +62,129 @@ describe("metamong-app", () => {
     sessionListener?.({
       session_id: "s-new",
       title: "New Pi Session",
-      status: "idle",
+      status: "exited",
       warnings: [],
     });
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector("metamong-session")).not.toBeNull();
+    expect(el.shadowRoot?.textContent).not.toContain("function reopenIcon");
+    expect(el.shadowRoot?.textContent).not.toContain("function closeIcon");
+    expect(el.shadowRoot?.querySelectorAll(".row-btn svg").length).toBe(2);
+  });
+
+  it("mounts one dedicated metamong-session (and canvas) per session and toggles visibility", async () => {
+    listSessions.mockResolvedValue([
+      { session_id: "s1", title: "First", status: "idle", warnings: [] },
+      { session_id: "s2", title: "Second", status: "idle", warnings: [] },
+    ]);
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    const views = el.shadowRoot?.querySelectorAll("metamong-session") ?? [];
+    expect(views.length).toBe(2);
+    expect(views[0].hasAttribute("hidden")).toBe(false);
+    expect(views[1].hasAttribute("hidden")).toBe(true);
+
+    const tabs = el.shadowRoot?.querySelectorAll(".session-item") ?? [];
+    (tabs[1] as HTMLElement).click();
+    await el.updateComplete;
+
+    expect(views[0].hasAttribute("hidden")).toBe(true);
+    expect(views[1].hasAttribute("hidden")).toBe(false);
+  });
+
+  it("toggles left and right sidebars from fixed titlebar buttons without removing or moving controls", async () => {
+    localStorage.clear();
+    listSessions.mockResolvedValue([
+      { session_id: "s1", title: "First", status: "idle", warnings: [] },
+    ]);
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    const leftBtn = el.shadowRoot?.querySelector(
+      ".titlebar-left .sidebar-toggle-left",
+    ) as HTMLButtonElement | null;
+    const rightBtn = el.shadowRoot?.querySelector(
+      ".titlebar-right .sidebar-toggle-right",
+    ) as HTMLButtonElement | null;
+    expect(leftBtn).not.toBeNull();
+    expect(rightBtn).not.toBeNull();
+    expect(leftBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(rightBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(el.shadowRoot?.querySelector(".sidebar")).not.toBeNull();
+
+    // Collapse left sidebar
+    leftBtn?.click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".sidebar")).toBeNull();
+    expect(el.shadowRoot?.querySelector(".body")?.classList.contains("sidebar-closed")).toBe(true);
+    expect(leftBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(el.shadowRoot?.querySelector(".titlebar-left .sidebar-toggle-left")).toBe(leftBtn);
+
+    // Re-open left sidebar
+    leftBtn?.click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".sidebar")).not.toBeNull();
+    expect(leftBtn?.getAttribute("aria-pressed")).toBe("true");
+
+    // Collapse right/chat panel
+    const sessionEl = el.shadowRoot?.querySelector("metamong-session") as
+      (HTMLElement & { panelOpen: boolean }) | null;
+    expect(sessionEl?.panelOpen).toBe(true);
+    rightBtn?.click();
+    await el.updateComplete;
+    expect(sessionEl?.panelOpen).toBe(false);
+    expect(rightBtn?.getAttribute("aria-pressed")).toBe("false");
+    expect(el.shadowRoot?.querySelector(".titlebar-right .sidebar-toggle-right")).toBe(rightBtn);
+  });
+
+  it("opens visible Canvas API settings form and closes it on close button click", async () => {
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+
+    const apiBtn = el.shadowRoot?.querySelector(
+      '.titlebar-right button[aria-label="Canvas API"]',
+    ) as HTMLButtonElement | null;
+    expect(apiBtn).not.toBeNull();
+
+    apiBtn?.click();
+    await el.updateComplete;
+
+    const settings = el.shadowRoot?.querySelector("metamong-api-settings") as HTMLElement | null;
+    expect(settings).not.toBeNull();
+    // Should render a visible panel (not a closed <dialog>)
+    const closedDialog = settings?.shadowRoot?.querySelector("dialog:not([open])");
+    expect(closedDialog).toBeNull();
+    expect(settings?.shadowRoot?.querySelector('input[name="name"]')).not.toBeNull();
+
+    const closeBtn = settings?.shadowRoot?.querySelector(".close-btn") as HTMLButtonElement | null;
+    expect(closeBtn).not.toBeNull();
+    closeBtn?.click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-api-settings")).toBeNull();
+  });
+
+  it("renders notifications bell directly in the titlebar and opens its dropdown", async () => {
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+
+    const notices = el.shadowRoot?.querySelector(".titlebar-right metamong-notices") as
+      (HTMLElement & { updateComplete: Promise<boolean> }) | null;
+    expect(notices).not.toBeNull();
+
+    const bellBtn = notices?.shadowRoot?.querySelector("button.bell") as HTMLButtonElement | null;
+    expect(bellBtn).not.toBeNull();
+
+    bellBtn?.click();
+    await notices?.updateComplete;
+    expect(notices?.shadowRoot?.querySelector(".list[role='dialog']")).not.toBeNull();
   });
 });

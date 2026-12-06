@@ -40,74 +40,157 @@ export class MetamongNotices extends LitElement {
       }
       .bell {
         position: relative;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        color: #9aa0a6;
+        flex-shrink: 0;
+      }
+      .bell:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #e8eaed;
+      }
+      .bell[aria-expanded="true"] {
+        background: rgba(255, 255, 255, 0.12);
+        border-color: rgba(255, 255, 255, 0.14);
+        color: #e8eaed;
       }
       .badge {
         position: absolute;
         top: -2px;
-        right: -4px;
-        min-width: 16px;
-        height: 16px;
+        right: -3px;
+        min-width: 15px;
+        height: 15px;
         padding: 0 4px;
         font-size: 10px;
-        line-height: 16px;
-        color: var(--mm-text);
+        font-weight: 600;
+        line-height: 15px;
+        color: #fff;
         background: var(--mm-danger);
-        border-radius: 8px;
+        border-radius: 999px;
         box-sizing: border-box;
       }
       .list,
       .toasts {
         position: fixed;
-        right: 12px;
-        z-index: 10;
+        right: 14px;
+        z-index: 60;
         color: var(--mm-text);
         user-select: text;
       }
       .list {
-        top: 46px;
+        top: 52px;
         display: flex;
         flex-direction: column;
-        width: 340px;
-        max-height: 60vh;
-        background: var(--mm-surface);
-        border: 1px solid var(--mm-border-strong);
-        border-radius: var(--mm-radius);
+        width: min(380px, calc(100vw - 28px));
+        max-height: 70vh;
+        background: #1c1e24;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
       }
       .list-head {
         display: flex;
         align-items: center;
-        padding: 8px 8px 8px 12px;
+        padding: 12px 14px;
+        font-size: 14px;
         font-weight: 600;
-        border-bottom: 1px solid var(--mm-border);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .list-head button {
+        font-size: 12px;
+        color: var(--mm-muted);
+        padding: 4px 8px;
+      }
+      .list-head button:hover:not(:disabled) {
+        color: var(--mm-text);
+      }
+      .list-head button:disabled {
+        opacity: 0.4;
+        cursor: default;
       }
       .items {
         overflow-y: auto;
       }
       .empty {
-        padding: 16px 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 36px 20px;
         color: var(--mm-muted);
+        font-size: 13px;
+      }
+      .empty svg {
+        opacity: 0.45;
       }
       .toasts {
-        top: 58px;
+        top: 62px;
         display: flex;
         flex-direction: column;
         gap: 8px;
-        width: 320px;
+        width: 340px;
       }
-      .item,
-      .toast {
+      .item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 14px;
+        transition: background 120ms ease;
+      }
+      .item:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .item + .item {
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+      }
+      .unread-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mm-accent);
+        margin-top: 13px;
+        flex-shrink: 0;
+      }
+      .avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: rgba(76, 141, 255, 0.18);
+        border: 1px solid rgba(76, 141, 255, 0.32);
+        color: #93c5fd;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+      .item-content {
+        flex: 1;
+        min-width: 0;
         display: flex;
         flex-direction: column;
         gap: 4px;
-        padding: 10px 12px;
       }
-      .item + .item {
-        border-top: 1px solid var(--mm-border);
+      .notice-msg {
+        font-size: 13px;
+        line-height: 1.4;
+        color: var(--mm-text);
+        overflow-wrap: anywhere;
       }
       .toast {
-        background: var(--mm-raised);
-        border: 1px solid var(--mm-border-strong);
-        border-radius: var(--mm-radius);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 12px 14px;
+        background: #1c1e24;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 10px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       }
       .row {
         display: flex;
@@ -117,14 +200,28 @@ export class MetamongNotices extends LitElement {
       .session {
         font-size: 12px;
         color: var(--mm-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       ul {
-        margin: 0;
-        padding-left: 18px;
+        margin: 2px 0 0;
+        padding-left: 16px;
         font-size: 12px;
+        color: var(--mm-muted);
       }
       .actions {
+        margin-top: 4px;
         justify-content: flex-end;
+      }
+      .actions button {
+        font-size: 11.5px;
+        padding: 3px 8px;
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.08);
+      }
+      .actions button:hover {
+        background: rgba(255, 255, 255, 0.12);
       }
       .spacer {
         flex: 1;
@@ -272,20 +369,40 @@ export class MetamongNotices extends LitElement {
       <div class="items">
         ${
           this.notices.length === 0
-            ? html`<div class="empty">${msg("No notifications")}</div>`
+            ? html`<div class="empty">
+                <svg
+                  viewBox="0 0 16 16"
+                  width="28"
+                  height="28"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  aria-hidden="true"
+                >
+                  <path d="M4 11V7a4 4 0 0 1 8 0v4l1.5 1.5h-11zM6.5 14a1.5 1.5 0 0 0 3 0" />
+                </svg>
+                <span>${msg("No notifications")}</span>
+              </div>`
             : repeat(
                 this.notices,
                 (n) => n.id,
-                (n) =>
-                  html`<div class="item">
-                    ${this.renderNotice(n)}
-                    <div class="row actions">
-                      ${this.renderGoTo(n)}
-                      <button type="button" @click=${() => this.ask("notice-confirm", n.id)}>
-                        ${msg("Dismiss")}
-                      </button>
+                (n) => html`
+                  <div class="item">
+                    <span class="unread-dot" aria-hidden="true"></span>
+                    <span class="avatar" aria-hidden="true"
+                      >${avatarLabel(n.sessionTitle || msg("New session"))}</span
+                    >
+                    <div class="item-content">
+                      ${this.renderNotice(n)}
+                      <div class="row actions">
+                        ${this.renderGoTo(n)}
+                        <button type="button" @click=${() => this.ask("notice-confirm", n.id)}>
+                          ${msg("Dismiss")}
+                        </button>
+                      </div>
                     </div>
-                  </div>`,
+                  </div>
+                `,
               )
         }
       </div>
@@ -294,8 +411,8 @@ export class MetamongNotices extends LitElement {
 
   /** Text only: lines can hold file paths from the agent's folder. */
   private renderNotice(n: Notice) {
-    return html`<span class="session">${n.sessionTitle || msg("New session")}</span>
-      <span>${noticeText(n)}</span>
+    return html`<span class="notice-msg">${noticeText(n)}</span>
+      <span class="session">${n.sessionTitle || msg("New session")}</span>
       ${
         n.lines.length > 0
           ? html`<ul>
@@ -311,6 +428,12 @@ export class MetamongNotices extends LitElement {
       ${msg("Go to session")}
     </button>`;
   }
+}
+
+/** First visible character of a session title for the circular avatar badge. */
+function avatarLabel(title: string): string {
+  const first = [...title.trim()][0];
+  return first ? first.toUpperCase() : "M";
 }
 
 /** Presses inside the list and toasts must not start a window drag. */

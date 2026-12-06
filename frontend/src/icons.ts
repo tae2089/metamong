@@ -258,3 +258,59 @@ export function trashIcon(size: number) {
 export function wrapIcon(size: number) {
   return strokeIcon(size, "M2.5 4h11M2.5 8h9a2 2 0 0 1 0 4H8M9.5 10.5 8 12l1.5 1.5M2.5 12h3");
 }
+
+/** A window with a left sidebar pane for toggling the sessions sidebar. */
+export function sidebarLeftIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="2" y="2.5" width="12" height="11" rx="1.75" />
+    <path d="M6 2.5v11" />
+  </svg>`;
+}
+
+/** A window with a right sidebar pane for toggling the chat panel. */
+export function sidebarRightIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="2" y="2.5" width="12" height="11" rx="1.75" />
+    <path d="M10 2.5v11" />
+  </svg>`;
+}
+
+/** Four modular blocks for "Mods". */
+export function modsIcon(size: number) {
+  return svg`<svg
+    viewBox="0 0 16 16"
+    width=${size}
+    height=${size}
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+    <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+    <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+    <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+  </svg>`;
+}

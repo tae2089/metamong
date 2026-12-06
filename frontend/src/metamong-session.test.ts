@@ -49,7 +49,27 @@ describe("metamong-session", () => {
 
     expect(el.shadowRoot?.querySelector("metamong-chat")).not.toBeNull();
     expect(el.shadowRoot?.querySelector("metamong-canvas")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector(".splitter")).not.toBeNull();
     expect(el.shadowRoot?.querySelector("metamong-terminal")).toBeNull();
+  });
+
+  it("resizes the chat panel via the splitter keyboard controls", async () => {
+    localStorage.removeItem("metamong.chatPanelWidth");
+    const el = new MetamongSession();
+    el.sessionId = "s1";
+    el.session = makeSession();
+    el.status = "idle";
+    el.panelOpen = true;
+    document.body.append(el);
+    await el.updateComplete;
+
+    const splitter = el.shadowRoot?.querySelector(".splitter") as HTMLElement;
+    const before = Number(splitter.getAttribute("aria-valuenow"));
+    splitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await el.updateComplete;
+
+    const after = Number(splitter.getAttribute("aria-valuenow"));
+    expect(after).toBeGreaterThan(before);
   });
 
   it("forwards canvas-agent-request directly to sendMessage", async () => {

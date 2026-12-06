@@ -171,7 +171,11 @@ export class MetamongCanvas extends LitElement {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin-bottom: 12px;
+        height: 44px;
+        box-sizing: border-box;
+        margin: -${padding}px -${padding}px 12px;
+        padding: 0 ${padding}px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
       .canvas-toolbar .tabs {
         min-width: 0;

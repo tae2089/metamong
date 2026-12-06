@@ -8,16 +8,12 @@ export class MetamongAPISettings extends LitElement {
   static override styles = [
     controls,
     css`
-      dialog {
-        width: min(28rem, 85vw);
-        max-height: 85vh;
-        color: var(--mm-text);
-        background: var(--mm-surface);
-        border: 1px solid var(--mm-border-strong);
-        border-radius: var(--mm-radius);
+      :host {
+        display: block;
       }
-      dialog::backdrop {
-        background: rgb(0 0 0 / 55%);
+      .panel {
+        padding: 16px 18px;
+        color: var(--mm-text);
       }
       form,
       label {
@@ -26,6 +22,8 @@ export class MetamongAPISettings extends LitElement {
       }
       form + form {
         margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
       }
       input,
       textarea {
@@ -33,8 +31,8 @@ export class MetamongAPISettings extends LitElement {
         color: inherit;
         background: var(--mm-pane);
         border: 1px solid var(--mm-border-strong);
-        border-radius: 4px;
-        padding: 5px 8px;
+        border-radius: 6px;
+        padding: 6px 8px;
       }
       header {
         display: flex;
@@ -44,7 +42,12 @@ export class MetamongAPISettings extends LitElement {
       }
       h2 {
         margin: 0;
+        font-size: 15px;
+      }
+      .close-btn {
+        padding: 2px 8px;
         font-size: 16px;
+        line-height: 1;
       }
       [role="alert"] {
         color: var(--mm-danger);
@@ -69,8 +72,8 @@ export class MetamongAPISettings extends LitElement {
     this.failed = false;
   }
 
-  open() {
-    this.renderRoot.querySelector("dialog")?.showModal();
+  private handleClose() {
+    this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true }));
   }
 
   private async submit(event: SubmitEvent, check: boolean) {
@@ -110,12 +113,17 @@ export class MetamongAPISettings extends LitElement {
   }
 
   override render() {
-    return html`<dialog aria-labelledby="api-settings-title">
+    return html`<div class="panel" role="dialog" aria-labelledby="api-settings-title">
       <header>
         <h2 id="api-settings-title">${msg("Canvas API settings")}</h2>
-        <form method="dialog">
-          <button type="submit" aria-label=${msg("Close API settings")}>×</button>
-        </form>
+        <button
+          type="button"
+          class="close-btn"
+          aria-label=${msg("Close API settings")}
+          @click=${this.handleClose}
+        >
+          ×
+        </button>
       </header>
       <form @submit=${(event: SubmitEvent) => this.submit(event, false)}>
         <label>${msg("Name")} <input name="name" required placeholder="orders.getDetail" /></label>
@@ -134,7 +142,7 @@ export class MetamongAPISettings extends LitElement {
         <label>${msg("Operation to test")} <input name="name" required /></label>
         <label
           >${msg("Test arguments (JSON)")}
-          <textarea name="arguments" required rows="2">{} </textarea>
+          <textarea name="arguments" required rows="2">{}</textarea>
         </label>
         <button type="submit" class="outline" ?disabled=${this.pending}>
           ${msg("Check connection")}
@@ -142,7 +150,7 @@ export class MetamongAPISettings extends LitElement {
       </form>
       ${this.pending ? html`<p role="status">${msg("Working…")}</p>` : null}
       ${this.message ? html`<p role=${this.failed ? "alert" : "status"}>${this.message}</p>` : null}
-    </dialog>`;
+    </div>`;
   }
 }
 
