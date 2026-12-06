@@ -58,6 +58,12 @@ const PERMISSION_MODES: Array<{ id: string; label: string; desc: string }> = [
 
 type ComposerMenu = "none" | "model" | "effort" | "permission";
 
+const BUILTIN_COMMANDS: ComposerCommand[] = [
+  { name: "compact", kind: "builtin", description: "Summarize conversation to save context" },
+  { name: "clear", kind: "builtin", description: "Clear conversation history in this session" },
+  { name: "fork", kind: "builtin", description: "Branch from an earlier message" },
+];
+
 export class MetamongChat extends LitElement {
   static override properties = {
     sessionId: { attribute: false },
@@ -75,6 +81,8 @@ export class MetamongChat extends LitElement {
     error: { state: true },
     openMenu: { state: true },
     showForkMenu: { state: true },
+    slashIndex: { state: true },
+    slashDismissed: { state: true },
     mentionFiles: { state: true },
     denyReasons: { state: true },
   };
@@ -95,6 +103,8 @@ export class MetamongChat extends LitElement {
   declare private error: string;
   declare private openMenu: ComposerMenu;
   declare private showForkMenu: boolean;
+  declare private slashIndex: number;
+  declare private slashDismissed: boolean;
   declare private mentionFiles: string[];
   declare private denyReasons: Record<string, string>;
 
@@ -117,6 +127,8 @@ export class MetamongChat extends LitElement {
     this.error = "";
     this.openMenu = "none";
     this.showForkMenu = false;
+    this.slashIndex = 0;
+    this.slashDismissed = false;
     this.mentionFiles = [];
     this.denyReasons = {};
   }
@@ -349,6 +361,8 @@ export class MetamongChat extends LitElement {
   private async handleInput(e: Event): Promise<void> {
     const target = e.target as HTMLTextAreaElement;
     this.draft = target.value;
+    this.slashIndex = 0;
+    this.slashDismissed = false;
     this.syncTextareaHeight();
     const match = /(?:^|\s)@([a-zA-Z0-9_./-]*)$/.exec(this.draft);
     if (match && this.status !== "exited") {
@@ -379,7 +393,67 @@ export class MetamongChat extends LitElement {
     }
   }
 
+  private filteredSlashCommands(): ComposerCommand[] {
+    if (this.slashDismissed) return [];
+    const match = /^\/([^\s]*)$/.exec(this.draft);
+    if (!match) return [];
+    const query = match[1].toLowerCase();
+    const seen = new Set<string>();
+    const all: ComposerCommand[] = [];
+    for (const c of [...BUILTIN_COMMANDS, ...this.commands]) {
+      if (!c.name || seen.has(c.name)) continue;
+      seen.add(c.name);
+      all.push(c);
+    }
+    return all.filter(
+      (c) =>
+        c.name.toLowerCase().includes(query) || (c.description ?? "").toLowerCase().includes(query),
+    );
+  }
+
+  private selectSlashCommand(cmd: ComposerCommand): void {
+    this.draft = `/${cmd.name} `;
+    this.slashDismissed = true;
+    this.slashIndex = 0;
+    const ta = this.renderRoot.querySelector("textarea");
+    ta?.focus();
+  }
+
   private handleKeyDown(e: KeyboardEvent): void {
+    const slashItems = this.filteredSlashCommands();
+    if (slashItems.length > 0 && !e.isComposing) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        this.slashIndex = (this.slashIndex + 1) % slashItems.length;
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        this.slashIndex = (this.slashIndex - 1 + slashItems.length) % slashItems.length;
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.slashDismissed = true;
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const chosen = slashItems[this.slashIndex] ?? slashItems[0];
+        if (chosen) this.selectSlashCommand(chosen);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        const chosen = slashItems[this.slashIndex] ?? slashItems[0];
+        const exact = this.draft.trim() === `/${chosen?.name}`;
+        if (chosen && !exact) {
+          e.preventDefault();
+          this.selectSlashCommand(chosen);
+          return;
+        }
+      }
+    }
+
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       void this.handleSend("send");
@@ -485,6 +559,47 @@ export class MetamongChat extends LitElement {
       <span class="bar b2 ${bars >= 2 ? "on" : ""}"></span>
       <span class="bar b3 ${bars >= 3 ? "on" : ""}"></span>
     </span>`;
+  }
+
+  private renderSlashMenu() {
+    const items = this.filteredSlashCommands();
+    if (items.length === 0) return "";
+    const activeIdx = Math.min(this.slashIndex, items.length - 1);
+
+    return html`
+      <div class="slash-popover" role="listbox" aria-label=${msg("Slash commands")}>
+        <div class="slash-head">
+          <span class="slash-title">${msg("Commands")}</span>
+          <span class="slash-kbd">↑↓ · Tab · ↵ · Esc</span>
+        </div>
+        <div class="slash-list">
+          ${items.map(
+            (c, i) => html`
+              <button
+                type="button"
+                role="option"
+                class="slash-item ${i === activeIdx ? "active" : ""}"
+                data-slash-name=${c.name}
+                aria-selected=${i === activeIdx ? "true" : "false"}
+                @mouseenter=${() => {
+                  this.slashIndex = i;
+                }}
+                @mousedown=${(e: MouseEvent) => {
+                  e.preventDefault();
+                  this.selectSlashCommand(c);
+                }}
+              >
+                <span class="slash-main">
+                  <span class="slash-name">/${c.name}</span>
+                  ${c.description ? html`<span class="slash-desc">${c.description}</span>` : ""}
+                </span>
+                ${c.kind ? html`<span class="slash-kind slash-kind-${c.kind}">${c.kind}</span>` : ""}
+              </button>
+            `,
+          )}
+        </div>
+      </div>
+    `;
   }
 
   private renderComposerPopover() {
@@ -698,30 +813,7 @@ export class MetamongChat extends LitElement {
         }
 
         <div class="composer">
-          ${
-            this.commands.length > 0 && this.draft.startsWith("/")
-              ? html`
-                  <div class="cmd-hints">
-                    ${this.commands
-                      .filter((c) => `/${c.name}`.startsWith(this.draft.trim()))
-                      .slice(0, 6)
-                      .map(
-                        (c) => html`
-                          <button
-                            type="button"
-                            class="hint-pill"
-                            @click=${() => {
-                              this.draft = `/${c.name} `;
-                            }}
-                          >
-                            /${c.name}
-                          </button>
-                        `,
-                      )}
-                  </div>
-                `
-              : ""
-          }
+          ${this.renderSlashMenu()}
           <div class="composer-box">
             ${
               this.attachments.length > 0
@@ -1261,20 +1353,107 @@ export class MetamongChat extends LitElement {
         cursor: pointer;
         font-size: 12px;
       }
-      .mentions,
-      .cmd-hints {
+      .mentions {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
-        padding: 0 2px 6px;
+        padding: 0 14px 6px;
       }
-      .hint-pill {
+      .slash-popover {
+        border-radius: 12px;
+        background: #181a22;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+        margin-bottom: 4px;
+      }
+      .slash-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        font-size: 11px;
+      }
+      .slash-title {
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #8b8d96;
+      }
+      .slash-kbd {
+        color: #6b7280;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+      }
+      .slash-list {
+        max-height: 240px;
+        overflow-y: auto;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .slash-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #d8dce4;
+        text-align: left;
+        cursor: pointer;
+      }
+      .slash-item:hover,
+      .slash-item.active {
+        background: rgba(37, 99, 235, 0.2);
+        border-color: rgba(59, 130, 246, 0.4);
+        color: #fff;
+      }
+      .slash-main {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+      }
+      .slash-name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12.5px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .slash-desc {
         font-size: 11.5px;
-        padding: 3px 8px;
-        border-radius: 6px;
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.09);
-        color: #c4c7ce;
+        color: #8b8d96;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .slash-item.active .slash-desc {
+        color: #b4c6e7;
+      }
+      .slash-kind {
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.07);
+        color: #9aa0a6;
+        flex-shrink: 0;
+      }
+      .slash-kind-skill {
+        background: rgba(167, 139, 250, 0.16);
+        color: #c4b5fd;
+      }
+      .slash-kind-builtin {
+        background: rgba(52, 211, 153, 0.14);
+        color: #6ee7b7;
       }
       .composer {
         padding: 10px 14px 14px;

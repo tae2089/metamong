@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatBatch, ChatMessage, ModelOption, PermissionRequest, SessionInfo } from "./wails";
+import type {
+  ChatBatch,
+  ChatMessage,
+  ComposerCommand,
+  ModelOption,
+  PermissionRequest,
+  SessionInfo,
+} from "./wails";
 
 let chatListener: ((sid: string, batch: ChatBatch) => void) | undefined;
 let permListener: ((sid: string) => void) | undefined;
@@ -7,7 +14,7 @@ let permListener: ((sid: string) => void) | undefined;
 const listMessages = vi.fn<() => Promise<ChatMessage[]>>();
 const listPermissions = vi.fn<() => Promise<PermissionRequest[]>>();
 const listAvailableModels = vi.fn<() => Promise<ModelOption[]>>();
-const listCommandCatalog = vi.fn(async () => []);
+const listCommandCatalog = vi.fn<() => Promise<ComposerCommand[]>>(async () => []);
 const sendMessage = vi.fn(async () => {});
 const steerSession = vi.fn(async () => {});
 const interruptSession = vi.fn(async () => {});
@@ -238,5 +245,33 @@ describe("metamong-chat (Pi RPC)", () => {
     manualOpt.click();
     await Promise.resolve();
     expect(changePermissionMode).toHaveBeenCalledWith("s1", "manual");
+  });
+
+  it("opens slash command palette on / and supports keyboard navigation and Tab completion", async () => {
+    listCommandCatalog.mockResolvedValue([
+      { name: "skill:codebase-design", kind: "skill", description: "Design discipline" },
+    ]);
+    const el = await mount();
+    const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    textarea.value = "/";
+    textarea.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const palette = el.shadowRoot?.querySelector(".slash-popover");
+    expect(palette).not.toBeNull();
+    expect(
+      el.shadowRoot?.querySelector('[data-slash-name="skill:codebase-design"]'),
+    ).not.toBeNull();
+
+    // Filter to skill and Tab-complete
+    textarea.value = "/skill";
+    textarea.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    await el.updateComplete;
+    expect(textarea.value).toBe("/skill:codebase-design ");
+    expect(el.shadowRoot?.querySelector(".slash-popover")).toBeNull();
   });
 });
