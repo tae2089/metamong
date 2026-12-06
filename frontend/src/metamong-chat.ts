@@ -1,7 +1,7 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { errorText } from "./errors";
-import { arrowUpIcon, checkIcon, chevronIcon, plusIcon, stopIcon } from "./icons";
+import { arrowUpIcon, checkIcon, chevronIcon, plusIcon, shieldIcon, stopIcon } from "./icons";
 import "./metamong-usage-ring";
 import { controls } from "./styles";
 import {
@@ -34,8 +34,29 @@ import {
   type ToolCallItem,
 } from "./wails";
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-const PERMISSION_MODES = ["auto", "manual", "plan"] as const;
+const THINKING_LEVELS: Array<{
+  id: string;
+  label: string;
+  short: string;
+  desc: string;
+  bars: number;
+}> = [
+  { id: "off", label: "Off", short: "Off", desc: "Direct response, no thinking", bars: 0 },
+  { id: "minimal", label: "Minimal", short: "Min", desc: "Quick sanity check", bars: 1 },
+  { id: "low", label: "Low", short: "Low", desc: "Light reasoning", bars: 1 },
+  { id: "medium", label: "Medium", short: "Med", desc: "Balanced speed & depth", bars: 2 },
+  { id: "high", label: "High", short: "High", desc: "Deep multi-step reasoning", bars: 3 },
+  { id: "xhigh", label: "Extra High", short: "XHigh", desc: "Extended deep analysis", bars: 3 },
+  { id: "max", label: "Max", short: "Max", desc: "Maximum reasoning budget", bars: 3 },
+];
+
+const PERMISSION_MODES: Array<{ id: string; label: string; desc: string }> = [
+  { id: "auto", label: "Auto", desc: "Run tools automatically without prompting" },
+  { id: "manual", label: "Manual", desc: "Ask for approval before running tools" },
+  { id: "plan", label: "Plan", desc: "Plan first without mutating files or state" },
+];
+
+type ComposerMenu = "none" | "model" | "effort" | "permission";
 
 export class MetamongChat extends LitElement {
   static override properties = {
@@ -52,7 +73,7 @@ export class MetamongChat extends LitElement {
     attachments: { state: true },
     sending: { state: true },
     error: { state: true },
-    showModelMenu: { state: true },
+    openMenu: { state: true },
     showForkMenu: { state: true },
     mentionFiles: { state: true },
     denyReasons: { state: true },
@@ -72,7 +93,7 @@ export class MetamongChat extends LitElement {
   declare private attachments: { name: string; path: string }[];
   declare private sending: boolean;
   declare private error: string;
-  declare private showModelMenu: boolean;
+  declare private openMenu: ComposerMenu;
   declare private showForkMenu: boolean;
   declare private mentionFiles: string[];
   declare private denyReasons: Record<string, string>;
@@ -94,7 +115,7 @@ export class MetamongChat extends LitElement {
     this.attachments = [];
     this.sending = false;
     this.error = "";
-    this.showModelMenu = false;
+    this.openMenu = "none";
     this.showForkMenu = false;
     this.mentionFiles = [];
     this.denyReasons = {};
@@ -127,16 +148,16 @@ export class MetamongChat extends LitElement {
   }
 
   private handleOutsidePointerDown = (e: PointerEvent): void => {
-    if (!this.showModelMenu && !this.showForkMenu) return;
+    if (this.openMenu === "none" && !this.showForkMenu) return;
     if (!e.composedPath().includes(this)) {
-      this.showModelMenu = false;
+      this.openMenu = "none";
       this.showForkMenu = false;
     }
   };
 
   private handleWindowKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === "Escape" && (this.showModelMenu || this.showForkMenu)) {
-      this.showModelMenu = false;
+    if (e.key === "Escape" && (this.openMenu !== "none" || this.showForkMenu)) {
+      this.openMenu = "none";
       this.showForkMenu = false;
     }
   };
@@ -146,7 +167,7 @@ export class MetamongChat extends LitElement {
       this.messages = [];
       this.permissions = [];
       this.error = "";
-      this.showModelMenu = false;
+      this.openMenu = "none";
       this.showForkMenu = false;
       void this.loadSessionData();
     }
@@ -458,85 +479,131 @@ export class MetamongChat extends LitElement {
     return filtered.length > 0 ? filtered : this.models;
   }
 
-  private renderModelPanel() {
-    if (!this.showModelMenu) return "";
+  private renderEffortBars(bars: number) {
+    return html`<span class="effort-bars" aria-hidden="true">
+      <span class="bar b1 ${bars >= 1 ? "on" : ""}"></span>
+      <span class="bar b2 ${bars >= 2 ? "on" : ""}"></span>
+      <span class="bar b3 ${bars >= 3 ? "on" : ""}"></span>
+    </span>`;
+  }
+
+  private renderComposerPopover() {
+    if (this.openMenu === "none") return "";
     const curProvider = this.session?.provider ?? "";
     const curModel = this.session?.model_id ?? "";
-    const curThinking = this.session?.thinking_level ?? "medium";
-    const curPerm = this.session?.permission_mode ?? "auto";
-    const modelOptions = this.visibleModels();
+    const curThinking = this.session?.thinking_level || "medium";
+    const curPerm = this.session?.permission_mode || "auto";
+
+    if (this.openMenu === "model") {
+      const modelOptions = this.visibleModels();
+      return html`
+        <div class="popover model-popover" role="dialog" aria-label=${msg("Model settings")}>
+          <div class="pop-section">
+            <div class="pop-label">${msg("Model")}</div>
+            <div class="model-option-list" role="listbox" aria-label=${msg("Model")}>
+              ${
+                modelOptions.length === 0
+                  ? html`<div class="model-opt active" role="option" aria-selected="true">
+                      <span class="model-opt-main">
+                        <span class="model-opt-name">
+                          ${this.session?.model_name || curModel || msg("Default")}
+                        </span>
+                        ${curProvider ? html`<span class="model-opt-prov">${curProvider}</span>` : ""}
+                      </span>
+                      <span class="model-opt-check">${checkIcon(13)}</span>
+                    </div>`
+                  : modelOptions.map((m) => {
+                      const selected = m.provider === curProvider && m.id === curModel;
+                      return html`
+                        <button
+                          type="button"
+                          role="option"
+                          class="model-opt ${selected ? "active" : ""}"
+                          data-model-value="${m.provider}/${m.id}"
+                          aria-selected=${selected ? "true" : "false"}
+                          @click=${() => {
+                            void this.handleSelectModel(m.provider, m.id);
+                            this.openMenu = "none";
+                          }}
+                        >
+                          <span class="model-opt-main">
+                            <span class="model-opt-name">${m.name || m.id}</span>
+                            <span class="model-opt-prov">${m.provider}</span>
+                          </span>
+                          ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
+                        </button>
+                      `;
+                    })
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.openMenu === "effort") {
+      return html`
+        <div class="popover effort-popover" role="dialog" aria-label=${msg("Thinking effort")}>
+          <div class="pop-section">
+            <div class="pop-label">${msg("Thinking effort")}</div>
+            <div class="choice-list" role="listbox" aria-label=${msg("Thinking effort")}>
+              ${THINKING_LEVELS.map((lvl) => {
+                const selected = curThinking === lvl.id;
+                return html`
+                  <button
+                    type="button"
+                    role="option"
+                    class="choice-opt ${selected ? "active" : ""}"
+                    data-effort-value=${lvl.id}
+                    aria-selected=${selected ? "true" : "false"}
+                    @click=${() => {
+                      void this.handleSelectThinking(lvl.id);
+                      this.openMenu = "none";
+                    }}
+                  >
+                    ${this.renderEffortBars(lvl.bars)}
+                    <span class="choice-text">
+                      <span class="choice-title">${lvl.label}</span>
+                      <span class="choice-desc">${lvl.desc}</span>
+                    </span>
+                    ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
+                  </button>
+                `;
+              })}
+            </div>
+          </div>
+        </div>
+      `;
+    }
 
     return html`
-      <div class="popover model-popover" role="dialog" aria-label=${msg("Model settings")}>
-        <div class="pop-section">
-          <div class="pop-label">${msg("Model")}</div>
-          <div class="model-option-list" role="listbox" aria-label=${msg("Model")}>
-            ${
-              modelOptions.length === 0
-                ? html`<div class="model-opt active" role="option" aria-selected="true">
-                    <span class="model-opt-main">
-                      <span class="model-opt-name">
-                        ${this.session?.model_name || curModel || msg("Default")}
-                      </span>
-                      ${curProvider ? html`<span class="model-opt-prov">${curProvider}</span>` : ""}
-                    </span>
-                    <span class="model-opt-check">${checkIcon(13)}</span>
-                  </div>`
-                : modelOptions.map((m) => {
-                    const selected = m.provider === curProvider && m.id === curModel;
-                    return html`
-                      <button
-                        type="button"
-                        role="option"
-                        class="model-opt ${selected ? "active" : ""}"
-                        data-model-value="${m.provider}/${m.id}"
-                        aria-selected=${selected ? "true" : "false"}
-                        @click=${() => {
-                          void this.handleSelectModel(m.provider, m.id);
-                          this.showModelMenu = false;
-                        }}
-                      >
-                        <span class="model-opt-main">
-                          <span class="model-opt-name">${m.name || m.id}</span>
-                          <span class="model-opt-prov">${m.provider}</span>
-                        </span>
-                        ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
-                      </button>
-                    `;
-                  })
-            }
-          </div>
-        </div>
-        <div class="pop-section">
-          <div class="pop-label">${msg("Thinking")}</div>
-          <div class="chip-row">
-            ${THINKING_LEVELS.map(
-              (lvl) => html`
-                <button
-                  type="button"
-                  class="chip ${curThinking === lvl ? "active" : ""}"
-                  @click=${() => void this.handleSelectThinking(lvl)}
-                >
-                  ${lvl}
-                </button>
-              `,
-            )}
-          </div>
-        </div>
+      <div class="popover perm-popover" role="dialog" aria-label=${msg("Permission mode")}>
         <div class="pop-section">
           <div class="pop-label">${msg("Permission mode")}</div>
-          <div class="chip-row">
-            ${PERMISSION_MODES.map(
-              (mode) => html`
+          <div class="choice-list" role="listbox" aria-label=${msg("Permission mode")}>
+            ${PERMISSION_MODES.map((mode) => {
+              const selected = curPerm === mode.id;
+              return html`
                 <button
                   type="button"
-                  class="chip ${curPerm === mode ? "active" : ""}"
-                  @click=${() => void this.handleSelectPermissionMode(mode)}
+                  role="option"
+                  class="choice-opt ${selected ? "active" : ""}"
+                  data-perm-value=${mode.id}
+                  aria-selected=${selected ? "true" : "false"}
+                  @click=${() => {
+                    void this.handleSelectPermissionMode(mode.id);
+                    this.openMenu = "none";
+                  }}
                 >
-                  ${mode}
+                  <span class="perm-dot perm-dot-${mode.id}" aria-hidden="true"></span>
+                  <span class="choice-text">
+                    <span class="choice-title">${mode.label}</span>
+                    <span class="choice-desc">${mode.desc}</span>
+                  </span>
+                  ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
                 </button>
-              `,
-            )}
+              `;
+            })}
           </div>
         </div>
       </div>
@@ -617,7 +684,7 @@ export class MetamongChat extends LitElement {
               `
             : ""
         }
-        ${this.renderModelPanel()}
+        ${this.renderComposerPopover()}
         ${
           this.mentionFiles.length > 0
             ? html`
@@ -713,22 +780,58 @@ export class MetamongChat extends LitElement {
                 </label>
                 <button
                   type="button"
-                  class="model-btn"
+                  class="pill-btn model-btn ${this.openMenu === "model" ? "active" : ""}"
                   ?disabled=${exited}
                   @click=${() => {
-                    this.showModelMenu = !this.showModelMenu;
-                    if (this.showModelMenu && this.models.length === 0) {
+                    this.openMenu = this.openMenu === "model" ? "none" : "model";
+                    if (this.openMenu === "model" && this.models.length === 0) {
                       void this.refreshCatalogs(this.sessionId);
                     }
                   }}
                 >
                   <span class="model-name">${modelLabel}</span>
-                  ${
-                    this.session?.thinking_level
-                      ? html`<span class="model-think">${this.session.thinking_level}</span>`
-                      : ""
-                  }
-                  <span class="model-chev">${chevronIcon(12, !this.showModelMenu)}</span>
+                  <span class="model-chev">${chevronIcon(11, this.openMenu !== "model")}</span>
+                </button>
+                <button
+                  type="button"
+                  class="pill-btn effort-btn ${this.openMenu === "effort" ? "active" : ""}"
+                  title=${msg("Thinking effort")}
+                  aria-label=${msg("Thinking effort")}
+                  ?disabled=${exited}
+                  @click=${() => {
+                    this.openMenu = this.openMenu === "effort" ? "none" : "effort";
+                  }}
+                >
+                  ${this.renderEffortBars(
+                    THINKING_LEVELS.find((l) => l.id === (this.session?.thinking_level || "medium"))
+                      ?.bars ?? 2,
+                  )}
+                  <span>
+                    ${
+                      THINKING_LEVELS.find(
+                        (l) => l.id === (this.session?.thinking_level || "medium"),
+                      )?.short ?? "Med"
+                    }
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="pill-btn perm-btn perm-mode-${this.session?.permission_mode || "auto"} ${this.openMenu === "permission" ? "active" : ""}"
+                  title=${msg("Permission mode")}
+                  aria-label=${msg("Permission mode")}
+                  ?disabled=${exited}
+                  @click=${() => {
+                    this.openMenu = this.openMenu === "permission" ? "none" : "permission";
+                  }}
+                >
+                  ${shieldIcon(12)}
+                  <span>
+                    ${
+                      PERMISSION_MODES.find(
+                        (p) => p.id === (this.session?.permission_mode || "auto"),
+                      )?.label ?? msg("Auto")
+                    }
+                  </span>
                 </button>
                 ${
                   this.session?.usage
@@ -1259,40 +1362,128 @@ export class MetamongChat extends LitElement {
         background: rgba(255, 255, 255, 0.08);
         color: #e8eaed;
       }
-      .model-btn {
+      .choice-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .choice-opt {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: rgba(255, 255, 255, 0.025);
+        color: #d8dce4;
+        text-align: left;
+        cursor: pointer;
+      }
+      .choice-opt:hover {
+        background: rgba(255, 255, 255, 0.07);
+      }
+      .choice-opt.active {
+        background: rgba(37, 99, 235, 0.2);
+        border-color: rgba(59, 130, 246, 0.45);
+        color: #fff;
+      }
+      .choice-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1;
+        min-width: 0;
+      }
+      .choice-title {
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .choice-desc {
+        font-size: 11px;
+        color: #8b8d96;
+      }
+      .effort-bars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 11px;
+        flex-shrink: 0;
+      }
+      .effort-bars .bar {
+        width: 2.5px;
+        border-radius: 1px;
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .effort-bars .b1 {
+        height: 4px;
+      }
+      .effort-bars .b2 {
+        height: 7px;
+      }
+      .effort-bars .b3 {
+        height: 11px;
+      }
+      .effort-bars .bar.on {
+        background: #60a5fa;
+      }
+      .perm-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .perm-dot-auto {
+        background: #34d399;
+      }
+      .perm-dot-manual {
+        background: #fbbf24;
+      }
+      .perm-dot-plan {
+        background: #a78bfa;
+      }
+      .pill-btn {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        max-width: 200px;
-        font-size: 12px;
-        padding: 4px 9px;
-        border-radius: 8px;
+        gap: 5px;
+        height: 26px;
+        box-sizing: border-box;
+        font-size: 11.5px;
+        padding: 0 8px;
+        border-radius: 7px;
         background: transparent;
         border: 1px solid transparent;
         color: #b4b7c0;
         cursor: pointer;
+        flex-shrink: 0;
       }
-      .model-btn:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.07);
+      .pill-btn:hover:not(:disabled),
+      .pill-btn.active {
+        background: rgba(255, 255, 255, 0.08);
+        border-color: rgba(255, 255, 255, 0.1);
         color: #e8eaed;
+      }
+      .model-btn {
+        max-width: 155px;
       }
       .model-name {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .model-think {
-        font-size: 10.5px;
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: rgba(76, 141, 255, 0.16);
-        color: #93c5fd;
-        flex-shrink: 0;
-      }
       .model-chev {
         display: inline-flex;
         opacity: 0.7;
         flex-shrink: 0;
+      }
+      .perm-mode-auto {
+        color: #6ee7b7;
+      }
+      .perm-mode-manual {
+        color: #fcd34d;
+      }
+      .perm-mode-plan {
+        color: #c4b5fd;
       }
       .btn-primary {
         background: #2563eb;

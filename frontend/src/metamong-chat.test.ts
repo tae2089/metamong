@@ -215,4 +215,28 @@ describe("metamong-chat (Pi RPC)", () => {
     );
     expect(options).toEqual(["openai/gpt-5"]);
   });
+
+  it("changes effort level and permission mode from dedicated composer popovers", async () => {
+    const el = await mount();
+
+    const effortBtn = el.shadowRoot?.querySelector(".effort-btn") as HTMLButtonElement;
+    effortBtn.click();
+    await el.updateComplete;
+    const highOpt = el.shadowRoot?.querySelector('[data-effort-value="high"]') as HTMLButtonElement;
+    expect(highOpt).not.toBeNull();
+    highOpt.click();
+    await Promise.resolve();
+    expect(changeModel).toHaveBeenCalledWith("s1", "anthropic", "claude-sonnet-4", "high");
+
+    const permBtn = el.shadowRoot?.querySelector(".perm-btn") as HTMLButtonElement;
+    permBtn.click();
+    await el.updateComplete;
+    const manualOpt = el.shadowRoot?.querySelector(
+      '[data-perm-value="manual"]',
+    ) as HTMLButtonElement;
+    expect(manualOpt).not.toBeNull();
+    manualOpt.click();
+    await Promise.resolve();
+    expect(changePermissionMode).toHaveBeenCalledWith("s1", "manual");
+  });
 });
