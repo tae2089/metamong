@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/surface"
 )
 
 func vegaLite(t *testing.T, title string) surface.Surface {

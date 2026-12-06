@@ -10,13 +10,13 @@
     <Installer
         Path="metamong"
         Arguments=""
-        InstallLocation="C:\Program Files\Doodlin\Metamong">
+        InstallLocation="C:\Program Files\tae2089\Metamong">
     </Installer>
     <PackageInformation
         PackageName="Metamong"
         PackageDisplayName="Metamong"
-        PublisherName="CN=Doodlin"
-        PublisherDisplayName="Doodlin"
+        PublisherName="CN=tae2089"
+        PublisherDisplayName="tae2089"
         Version="0.1.0.0"
         PackageDescription="Live UI canvas for AI coding agents">
         <Capabilities>
@@ -25,7 +25,7 @@
         </Capabilities>
         <Applications>
             <Application
-                Id="kr.co.doodlin.metamong"
+                Id="kr.println.tae2089"
                 Description="Live UI canvas for AI coding agents"
                 DisplayName="Metamong"
                 ExecutableName="metamong"
@@ -42,7 +42,7 @@
         <Properties>
             <Framework>false</Framework>
             <DisplayName>Metamong</DisplayName>
-            <PublisherDisplayName>Doodlin</PublisherDisplayName>
+            <PublisherDisplayName>tae2089</PublisherDisplayName>
             <Description>Live UI canvas for AI coding agents</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>

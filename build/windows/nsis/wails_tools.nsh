@@ -8,7 +8,7 @@
     !define INFO_PROJECTNAME "metamong"
 !endif
 !ifndef INFO_COMPANYNAME
-    !define INFO_COMPANYNAME "Doodlin"
+    !define INFO_COMPANYNAME "tae2089"
 !endif
 !ifndef INFO_PRODUCTNAME
     !define INFO_PRODUCTNAME "Metamong"
@@ -17,7 +17,7 @@
     !define INFO_PRODUCTVERSION "0.1.0"
 !endif
 !ifndef INFO_COPYRIGHT
-    !define INFO_COPYRIGHT "(c) 2026, Doodlin"
+    !define INFO_COPYRIGHT "(c) 2026, tae2089"
 !endif
 !ifndef PRODUCT_EXECUTABLE
     !define PRODUCT_EXECUTABLE "${INFO_PROJECTNAME}.exe"

@@ -8,7 +8,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
-	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/tae2089/metamong/internal/desktop"
 )
 
 // osNotifier adapts the Wails notification service to

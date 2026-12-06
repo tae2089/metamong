@@ -16,7 +16,7 @@
 
 ## 기존 코드와 변경 지점
 
-- 현재 훅은 이벤트를 세션 상태로 바꾼 뒤 HTTP 204를 반환한다. 제안은 인증된 Bash 권한 요청에만 응답을 보류할 핸들러를 둔다. 본문을 한 번 읽어 기존 transcript 경로 검증과 권한 요청 검증에 전달한다. [status.go](../internal/session/status.go) · [transcript.go](../internal/session/transcript.go)
+- (참고: Pi RPC 전환 이전 Claude Code HTTP 훅 설계 기록. 현재 세션/채팅 상태는 [session.go](../internal/pisession/session.go) · [chat_state.go](../internal/desktop/chat_state.go)가 담당한다.)
 - 현재 채팅은 메시지 목록 조회와 이벤트 구독을 조합하고, `blocked`이면 터미널 이동을 표시한다. 같은 방식으로 권한 목록을 조회하되, 변경 이벤트는 목록 재조회의 신호로 쓴다. 탭 전환·WebView 리로드 때 구독을 먼저 연결하고 현재 목록으로 복원한다. 늦게 도착한 조회가 최신 목록을 덮지 않도록 세션과 목록 버전을 대조한다. [metamong-chat.ts](../frontend/src/metamong-chat.ts)
 - Claude의 `PermissionRequest`는 `tool_name`과 `tool_input`을 보내며 `tool_use_id`는 제공하지 않는다. Go가 각 HTTP 요청에 새 ID를 발급한다. 세션 ID는 인증된 서버 인스턴스에서 얻는다. JSONL 메시지 순서나 명령 문자열로 요청을 짝짓지 않는다. [공식 훅 계약](https://code.claude.com/docs/en/hooks#permissionrequest)
 

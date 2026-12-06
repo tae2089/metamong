@@ -62,10 +62,10 @@ describe("binding error codes", () => {
     for (const file of goFiles(root)) {
       const source = readFileSync(file, "utf8");
       for (const m of source.matchAll(/uierr\.New\("([a-z_]+)"/g)) codes.add(m[1]);
-      for (const m of source.matchAll(/\{[\w.]+, "([a-z_]+)"\}/g)) codes.add(m[1]);
+      for (const m of source.matchAll(/uierr\.CodeCause\("([a-z_]+)"/g)) codes.add(m[1]);
     }
     codes.delete("closed"); // The app is closing; callers show nothing.
-    expect(codes.size).toBeGreaterThan(40);
+    expect(codes.size).toBeGreaterThan(15);
     const missing = [...codes].filter((code) => errorText(bindingError({ code }), "") === "");
     expect(missing).toEqual([]);
   });

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/doodlincorp/metamong/internal/uierr"
+	"github.com/tae2089/metamong/internal/uierr"
 )
 
 // MaxAttachmentBytes is the largest file SaveAttachment stores (spec §4.6).

@@ -7,10 +7,10 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as canvas$0 from "../../../../doodlincorp/metamong/internal/canvas/models.js";
+import type * as canvas$0 from "../../../../tae2089/metamong/internal/canvas/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as desktop$0 from "../../../../doodlincorp/metamong/internal/desktop/models.js";
+import type * as desktop$0 from "../../../../tae2089/metamong/internal/desktop/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -21,11 +21,9 @@ declare module "@wailsio/runtime" {
             "form:rejected": desktop$0.FormRejected;
             "form:submit": desktop$0.FormSubmit;
             "input:closed": desktop$0.InputClosed;
-            "login:changed": desktop$0.LoginChanged;
             "permission:changed": string;
             "session:changed": desktop$0.SessionInfo;
             "surface:changed": canvas$0.SurfaceChanged;
-            "terminal:output": desktop$0.TerminalOutput;
         }
     }
 }

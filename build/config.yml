@@ -5,11 +5,11 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "Doodlin" # The name of the company
+  companyName: "tae2089" # The name of the company
   productName: "Metamong" # The name of the application
-  productIdentifier: "kr.co.doodlin.metamong" # The unique product identifier
+  productIdentifier: "kr.println.tae2089" # The unique product identifier
   description: "Live UI canvas for AI coding agents" # The application description
-  copyright: "(c) 2026, Doodlin" # Copyright text
+  copyright: "(c) 2026, tae2089" # Copyright text
   comments: "" # Comments
   version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)

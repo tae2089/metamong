@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/tae2089/metamong/internal/desktop"
 )
 
 func openRoot(t *testing.T, parent string) *desktop.AttachmentRoot {
@@ -17,6 +17,13 @@ func openRoot(t *testing.T, parent string) *desktop.AttachmentRoot {
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return r
+}
+
+func assertRemoved(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("%s still exists (err=%v)", path, err)
+	}
 }
 
 func TestOpenAttachmentRoot_RemovesFoldersOfEndedRuns(t *testing.T) {

@@ -9,5 +9,5 @@ test("shows the UI in English when the system language is English", async ({ pag
   await openApp(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("button", { name: "New session" }).first().click();
-  await expect(page.getByRole("button", { name: "Terminal" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
 });

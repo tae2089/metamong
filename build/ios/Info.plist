@@ -9,7 +9,7 @@
 		<key>CFBundleGetInfoString</key>
 		<string>This is a comment</string>
 		<key>CFBundleIdentifier</key>
-		<string>kr.co.doodlin.metamong</string>
+		<string>kr.println.tae2089</string>
 		<key>CFBundleName</key>
 		<string>Metamong</string>
 		<key>CFBundlePackageType</key>
@@ -30,7 +30,7 @@
 			<true/>
 		</dict>
 		<key>NSHumanReadableCopyright</key>
-		<string>(c) 2026, Doodlin</string>
+		<string>(c) 2026, tae2089</string>
 		<key>UILaunchStoryboardName</key>
 		<string>LaunchScreen</string>
 		<key>UIRequiredDeviceCapabilities</key>

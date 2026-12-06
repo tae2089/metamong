@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/doodlincorp/metamong/internal/canvas"
-	"github.com/doodlincorp/metamong/internal/surface"
-	"github.com/doodlincorp/metamong/internal/uierr"
+	"github.com/tae2089/metamong/internal/canvas"
+	"github.com/tae2089/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/uierr"
 )
 
 type apiSession struct {

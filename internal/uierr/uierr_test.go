@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/doodlincorp/metamong/internal/uierr"
+	"github.com/tae2089/metamong/internal/uierr"
 )
 
 func TestCause_CodeAndParamsSurviveWrapping(t *testing.T) {

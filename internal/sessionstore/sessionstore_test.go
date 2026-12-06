@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/doodlincorp/metamong/internal/sessionstore"
-	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/sessionstore"
+	"github.com/tae2089/metamong/internal/surface"
 )
 
 const (

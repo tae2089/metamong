@@ -18,8 +18,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/doodlincorp/metamong/internal/surface"
-	"github.com/doodlincorp/metamong/internal/uierr"
+	"github.com/tae2089/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/uierr"
 )
 
 const (

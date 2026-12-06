@@ -139,6 +139,8 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   },
   api_response_invalid: () => msg("Could not read the API response, or it is over the size limit."),
   api_response_mismatch: () => msg("The API response does not match the operation's result shape."),
+  invalid_permission_mode: () => msg("Permission mode must be auto, manual, or plan."),
+  unknown_permission: () => msg("This permission request is no longer pending."),
 };
 
 /**

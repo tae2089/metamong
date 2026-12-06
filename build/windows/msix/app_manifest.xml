@@ -8,14 +8,14 @@
   IgnorableNamespaces="uap3">
   
   <Identity 
-    Name="kr.co.doodlin.metamong"
-    Publisher="CN=Doodlin"
+    Name="kr.println.tae2089"
+    Publisher="CN=tae2089"
     Version="0.1.0.0"
     ProcessorArchitecture="arm64" />
   
   <Properties>
     <DisplayName>Metamong</DisplayName>
-    <PublisherDisplayName>Doodlin</PublisherDisplayName>
+    <PublisherDisplayName>tae2089</PublisherDisplayName>
     <Description>Live UI canvas for AI coding agents</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -29,7 +29,7 @@
   </Resources>
   
   <Applications>
-    <Application Id="kr.co.doodlin.metamong" Executable="metamong" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="kr.println.tae2089" Executable="metamong" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Metamong"
         Description="Live UI canvas for AI coding agents"

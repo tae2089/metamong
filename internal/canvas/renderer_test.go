@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/doodlincorp/metamong/internal/canvas"
-	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/canvas"
+	"github.com/tae2089/metamong/internal/surface"
 )
 
 // stores maps session IDs to their surface stores.

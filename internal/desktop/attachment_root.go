@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/doodlincorp/metamong/internal/workdir"
+	"github.com/tae2089/metamong/internal/workdir"
 )
 
 // attachmentsName is the folder in the agent's working directory that holds

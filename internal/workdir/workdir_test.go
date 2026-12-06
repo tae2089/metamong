@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/doodlincorp/metamong/internal/workdir"
+	"github.com/tae2089/metamong/internal/workdir"
 )
 
 func TestPrepare_CreatesMissingDirPrivate(t *testing.T) {

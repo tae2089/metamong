@@ -132,7 +132,7 @@ def main():
         with (binary.parent.parent / "Info.plist").open("wb") as plist:
             plistlib.dump({
                 "CFBundleName": "Metamong Live Check",
-                "CFBundleIdentifier": "kr.co.doodlin.metamong.livecheck",
+                "CFBundleIdentifier": "kr.println.tae2089.livecheck",
                 "CFBundleExecutable": binary.name,
                 "CFBundlePackageType": "APPL",
             }, plist)

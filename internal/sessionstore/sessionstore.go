@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/surface"
 )
 
 var (
@@ -36,19 +36,20 @@ const ext = ".json"
 
 // Record is what one session file holds.
 type Record struct {
-	SessionID string    `json:"session_id"`
-	Title     string    `json:"title"`
-	Created   time.Time `json:"created"`
-	// Transcript is the last transcript path the session admitted. Restoring
-	// it must check it again (spec §4.6).
-	Transcript string            `json:"transcript,omitempty"`
-	Surfaces   []surface.Surface `json:"surfaces"`
-	Model      string            `json:"model,omitempty"`
-	Effort     string            `json:"effort,omitempty"`
-	FastMode   *bool             `json:"fast_mode,omitempty"`
-	// Interrupted means the app quit while Claude was mid-reply in this
-	// session (spec §4.8).
-	Interrupted bool `json:"interrupted,omitempty"`
+	SessionID      string            `json:"session_id"`
+	Title          string            `json:"title"`
+	Created        time.Time         `json:"created"`
+	SessionFile    string            `json:"session_file,omitempty"`
+	Provider       string            `json:"provider,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	ThinkingLevel  string            `json:"thinking_level,omitempty"`
+	PermissionMode string            `json:"permission_mode,omitempty"`
+	Surfaces       []surface.Surface `json:"surfaces"`
+	// Legacy fields kept for backwards compatibility when decoding older records.
+	Transcript  string `json:"transcript,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	FastMode    *bool  `json:"fast_mode,omitempty"`
+	Interrupted bool   `json:"interrupted,omitempty"`
 }
 
 // DefaultPath returns <user config dir>/metamong/sessions.

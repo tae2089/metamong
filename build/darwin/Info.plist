@@ -11,7 +11,7 @@
 		<key>CFBundleIconName</key>
 		<string>appicon</string>
 		<key>CFBundleIdentifier</key>
-		<string>kr.co.doodlin.metamong</string>
+		<string>kr.println.tae2089</string>
 		<key>CFBundleName</key>
 		<string>Metamong</string>
 		<key>CFBundlePackageType</key>
@@ -25,6 +25,6 @@
 		<key>NSHighResolutionCapable</key>
 		<string>true</string>
 		<key>NSHumanReadableCopyright</key>
-		<string>(c) 2026, Doodlin</string>
+		<string>(c) 2026, tae2089</string>
 	</dict>
 </plist>

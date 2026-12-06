@@ -80,11 +80,11 @@ linters:
       rules:
         no-grab-bag-packages:
           deny:
-            - pkg: github.com/doodlincorp/metamong/internal/util
+            - pkg: github.com/tae2089/metamong/internal/util
               desc: "no grab-bag packages; put helpers next to their caller"
-            - pkg: github.com/doodlincorp/metamong/internal/common
+            - pkg: github.com/tae2089/metamong/internal/common
               desc: "no grab-bag packages"
-            - pkg: github.com/doodlincorp/metamong/internal/helper
+            - pkg: github.com/tae2089/metamong/internal/helper
               desc: "no grab-bag packages"
         no-predictable-rand:
           files:
@@ -112,6 +112,9 @@ linters:
         linters:
           - forcetypeassert
           - gosec
+      - path: ^internal/(pirpc|pisession)/|internal/desktop/chat_state\.go$
+        linters:
+          - tagliatelle
 
 formatters:
   exclusions:
@@ -124,4 +127,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/doodlincorp/metamong
+        - github.com/tae2089/metamong

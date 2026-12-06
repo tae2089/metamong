@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/doodlincorp/metamong/internal/workdir"
+	"github.com/tae2089/metamong/internal/workdir"
 )
 
 func TestWorkspaceChangesReportOnlyVisibleFiles(t *testing.T) {

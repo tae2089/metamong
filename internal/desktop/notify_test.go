@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/doodlincorp/metamong/internal/desktop"
+	"github.com/tae2089/metamong/internal/desktop"
 )
 
 type sent struct{ id, title, body string }

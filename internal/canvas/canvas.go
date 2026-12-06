@@ -11,7 +11,7 @@ package canvas
 import (
 	"fmt"
 
-	"github.com/doodlincorp/metamong/internal/surface"
+	"github.com/tae2089/metamong/internal/surface"
 )
 
 // EventSurfaceChanged is emitted with SurfaceChanged after each successful
