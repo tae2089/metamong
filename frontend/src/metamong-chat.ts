@@ -41,6 +41,7 @@ export class MetamongChat extends LitElement {
     sessionId: { attribute: false },
     session: { attribute: false },
     status: { attribute: false },
+    enabledModels: { attribute: false },
     messages: { state: true },
     permissions: { state: true },
     models: { state: true },
@@ -59,6 +60,7 @@ export class MetamongChat extends LitElement {
   declare sessionId: string;
   declare session?: SessionInfo;
   declare status: SessionStatus;
+  declare enabledModels: string[];
 
   declare private messages: ChatMessage[];
   declare private permissions: PermissionRequest[];
@@ -81,6 +83,7 @@ export class MetamongChat extends LitElement {
     super();
     this.sessionId = "";
     this.status = "idle";
+    this.enabledModels = [];
     this.messages = [];
     this.permissions = [];
     this.models = [];
@@ -403,12 +406,26 @@ export class MetamongChat extends LitElement {
     `;
   }
 
+  private visibleModels(): ModelOption[] {
+    const allowed = this.enabledModels ?? [];
+    if (allowed.length === 0) return this.models;
+    const allowSet = new Set(allowed);
+    const curProvider = this.session?.provider ?? "";
+    const curModel = this.session?.model_id ?? "";
+    const filtered = this.models.filter(
+      (m) =>
+        allowSet.has(`${m.provider}/${m.id}`) || (m.provider === curProvider && m.id === curModel),
+    );
+    return filtered.length > 0 ? filtered : this.models;
+  }
+
   private renderModelPanel() {
     if (!this.showModelMenu) return "";
     const curProvider = this.session?.provider ?? "";
     const curModel = this.session?.model_id ?? "";
     const curThinking = this.session?.thinking_level ?? "medium";
     const curPerm = this.session?.permission_mode ?? "auto";
+    const modelOptions = this.visibleModels();
 
     return html`
       <div class="popover">
@@ -425,11 +442,11 @@ export class MetamongChat extends LitElement {
             }}
           >
             ${
-              this.models.length === 0
+              modelOptions.length === 0
                 ? html`<option value="${curProvider}/${curModel}">
                     ${this.session?.model_name || curModel || msg("Default")}
                   </option>`
-                : this.models.map(
+                : modelOptions.map(
                     (m) => html`
                       <option
                         value="${m.provider}/${m.id}"

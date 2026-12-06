@@ -62,6 +62,13 @@ type Saver interface {
 	Delete(sessionID string) error
 }
 
+// SettingsProvider supplies user defaults and provider credentials for new Pi sessions.
+type SettingsProvider interface {
+	Defaults() (provider, model, thinking, permMode string)
+	WorkDir() string
+	ExtraEnv() []string
+}
+
 // Config configures NewController.
 type Config struct {
 	Launcher    pisession.AgentLauncher
@@ -70,6 +77,7 @@ type Config struct {
 	SessionDir  string
 	Saver       Saver
 	Attachments *AttachmentRoot
+	Settings    SettingsProvider
 }
 
 // AgentStatus is the agent:status payload.

@@ -189,7 +189,8 @@ export function SearchFiles(sessionID: string, query: string): $CancellablePromi
 }
 
 /**
- * Send submits a user prompt to Pi. If Pi is streaming, it queues a follow-up.
+ * Send submits a user prompt to Pi. If the session is exited, it automatically
+ * reopens using its saved session file first. If Pi is streaming, it queues a follow-up.
  */
 export function Send(sessionID: string, text: string): $CancellablePromise<void> {
     return $Call.ByID(1416684416, sessionID, text);

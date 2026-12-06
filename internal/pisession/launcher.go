@@ -25,6 +25,7 @@ type LaunchConfig struct {
 	Model          string
 	ThinkingLevel  string
 	PermissionMode string
+	ExtraEnv       []string
 }
 
 // AgentLauncher builds the exec.Cmd that starts Pi in RPC mode.
@@ -78,5 +79,6 @@ func (p PiCLI) Command(cfg LaunchConfig) (*exec.Cmd, error) {
 		"METAMONG_API_TOKEN="+cfg.APIToken,
 		"METAMONG_PERMISSION_MODE="+mode,
 	)
+	cmd.Env = append(cmd.Env, cfg.ExtraEnv...)
 	return cmd, nil
 }

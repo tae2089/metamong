@@ -198,4 +198,19 @@ describe("metamong-chat (Pi RPC)", () => {
     await Promise.resolve();
     expect(sendMessage).toHaveBeenCalledWith("s1", "Resume work");
   });
+
+  it("filters chat model selector to enabledModels when configured", async () => {
+    const el = await mount(makeSession({ provider: "openai", model_id: "gpt-5" }));
+    el.enabledModels = ["openai/gpt-5"];
+    await el.updateComplete;
+
+    const modelBtn = el.shadowRoot?.querySelector(".model-btn") as HTMLButtonElement;
+    modelBtn.click();
+    await el.updateComplete;
+
+    const options = Array.from(el.shadowRoot?.querySelectorAll("select option") ?? []).map(
+      (o) => (o as HTMLOptionElement).value,
+    );
+    expect(options).toEqual(["openai/gpt-5"]);
+  });
 });

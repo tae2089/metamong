@@ -18,11 +18,15 @@ import (
 	"github.com/tae2089/metamong/internal/mod"
 	"github.com/tae2089/metamong/internal/pisession"
 	"github.com/tae2089/metamong/internal/sessionstore"
+	"github.com/tae2089/metamong/internal/settings"
 	"github.com/tae2089/metamong/internal/workdir"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+//go:embed build/appicon.png
+var appIcon []byte
 
 const shutdownTimeout = 15 * time.Second
 
@@ -74,6 +78,7 @@ func runApp() error {
 	app := application.New(application.Options{
 		Name:        "Metamong",
 		Description: "Live UI canvas for Pi AI agents",
+		Icon:        appIcon,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -96,15 +101,24 @@ func runApp() error {
 	configDir, configErr := os.UserConfigDir()
 	piSessionDir := ""
 	apiPath := ""
+	settingsPath := ""
 	switch {
 	case liveDir != "":
 		piSessionDir = filepath.Join(liveDir, "pi-sessions")
 		apiPath = filepath.Join(liveDir, "canvas-api.json")
+		settingsPath = filepath.Join(liveDir, "settings.json")
 	case configErr == nil:
 		piSessionDir = filepath.Join(configDir, "metamong", "pi-sessions")
 		apiPath = filepath.Join(configDir, "metamong", "canvas-api.json")
+		settingsPath = filepath.Join(configDir, "metamong", "settings.json")
 	default:
 		slog.Warn("user config directory unavailable")
+	}
+
+	settingsStore, err := settings.Open(settingsPath, dir)
+	if err != nil {
+		slog.Warn("load settings", "err", err)
+		settingsStore, _ = settings.Open("", dir)
 	}
 
 	var saved desktop.Saver
@@ -120,6 +134,7 @@ func runApp() error {
 		SessionDir:  piSessionDir,
 		Saver:       saved,
 		Attachments: attachments,
+		Settings:    settingsStore,
 	})
 	if err := ctrl.Restore(records); err != nil {
 		slog.Warn("restore saved sessions", "err", err)
@@ -141,6 +156,9 @@ func runApp() error {
 
 	modMgr = openMods(liveDir, configDir, configErr, api, ctrl, app.Event)
 	app.RegisterService(application.NewServiceWithOptions(modMgr.Service(), application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
+	app.RegisterService(application.NewServiceWithOptions(settingsStore.Service(), application.ServiceOptions{
 		MarshalError: desktop.MarshalError,
 	}))
 

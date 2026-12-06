@@ -35,6 +35,7 @@ export class MetamongSession extends LitElement {
     session: { attribute: false },
     status: { attribute: false },
     panelOpen: { attribute: false },
+    enabledModels: { attribute: false },
     panelWidth: { state: true },
     resizing: { state: true },
     waitingForms: { state: true },
@@ -44,6 +45,7 @@ export class MetamongSession extends LitElement {
   declare session?: SessionInfo;
   declare status: SessionStatus;
   declare panelOpen: boolean;
+  declare enabledModels: string[];
 
   declare private panelWidth: number;
   declare private resizing: boolean;
@@ -57,6 +59,7 @@ export class MetamongSession extends LitElement {
     this.sessionId = "";
     this.status = "idle";
     this.panelOpen = true;
+    this.enabledModels = [];
     this.panelWidth = readPanelWidth();
     this.resizing = false;
     this.waitingForms = [];
@@ -82,7 +85,8 @@ export class MetamongSession extends LitElement {
 
   private handleSplitterMove(e: PointerEvent): void {
     if (!this.resizing) return;
-    const delta = e.clientX - this.dragStartX;
+    // Chat pane sits on the right, so dragging left expands its width.
+    const delta = this.dragStartX - e.clientX;
     const hostWidth = this.getBoundingClientRect().width;
     this.panelWidth = clampWidth(this.dragStartWidth + delta, hostWidth);
   }
@@ -101,7 +105,7 @@ export class MetamongSession extends LitElement {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     const step = e.shiftKey ? 40 : 16;
-    const delta = e.key === "ArrowRight" ? step : -step;
+    const delta = e.key === "ArrowLeft" ? step : -step;
     const hostWidth = this.getBoundingClientRect().width;
     this.panelWidth = clampWidth(this.panelWidth + delta, hostWidth);
     this.savePanelWidth(this.panelWidth);
@@ -125,7 +129,7 @@ export class MetamongSession extends LitElement {
 
   override render() {
     const gridStyle = this.panelOpen
-      ? `grid-template-columns: ${this.panelWidth}px 6px minmax(0, 1fr);`
+      ? `grid-template-columns: minmax(0, 1fr) 6px ${this.panelWidth}px;`
       : `grid-template-columns: minmax(0, 1fr);`;
 
     return html`
@@ -133,39 +137,6 @@ export class MetamongSession extends LitElement {
         class="workspace ${this.panelOpen ? "" : "panel-closed"} ${this.resizing ? "resizing" : ""}"
         style=${gridStyle}
       >
-        ${
-          this.panelOpen
-            ? html`
-                <section class="chat-pane" aria-label=${msg("Chat")}>
-                  <header class="pane-header">
-                    <span class="pane-title">${this.session?.title || msg("New session")}</span>
-                  </header>
-                  <metamong-chat
-                    .sessionId=${this.sessionId}
-                    .session=${this.session}
-                    .status=${this.status}
-                  ></metamong-chat>
-                </section>
-                <div
-                  class="splitter"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label=${msg("Resize chat panel")}
-                  aria-valuemin=${minPanelWidth}
-                  aria-valuemax=${maxPanelWidth}
-                  aria-valuenow=${this.panelWidth}
-                  tabindex="0"
-                  @pointerdown=${this.handleSplitterDown}
-                  @pointermove=${this.handleSplitterMove}
-                  @pointerup=${this.handleSplitterUp}
-                  @pointercancel=${this.handleSplitterUp}
-                  @keydown=${this.handleSplitterKeyDown}
-                  @dblclick=${this.handleSplitterDoubleClick}
-                ></div>
-              `
-            : ""
-        }
-
         <section class="canvas-pane" aria-label=${msg("Canvas")}>
           ${
             this.waitingForms.length > 0
@@ -191,6 +162,40 @@ export class MetamongSession extends LitElement {
             @canvas-agent-request=${this.handleCanvasAgentRequest}
           ></metamong-canvas>
         </section>
+
+        ${
+          this.panelOpen
+            ? html`
+                <div
+                  class="splitter"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label=${msg("Resize chat panel")}
+                  aria-valuemin=${minPanelWidth}
+                  aria-valuemax=${maxPanelWidth}
+                  aria-valuenow=${this.panelWidth}
+                  tabindex="0"
+                  @pointerdown=${this.handleSplitterDown}
+                  @pointermove=${this.handleSplitterMove}
+                  @pointerup=${this.handleSplitterUp}
+                  @pointercancel=${this.handleSplitterUp}
+                  @keydown=${this.handleSplitterKeyDown}
+                  @dblclick=${this.handleSplitterDoubleClick}
+                ></div>
+                <section class="chat-pane" aria-label=${msg("Chat")}>
+                  <header class="pane-header">
+                    <span class="pane-title">${this.session?.title || msg("New session")}</span>
+                  </header>
+                  <metamong-chat
+                    .sessionId=${this.sessionId}
+                    .session=${this.session}
+                    .status=${this.status}
+                    .enabledModels=${this.enabledModels}
+                  ></metamong-chat>
+                </section>
+              `
+            : ""
+        }
       </div>
     `;
   }

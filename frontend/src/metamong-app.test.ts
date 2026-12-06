@@ -32,6 +32,48 @@ vi.mock("./wails", () => ({
   onSurfaceChanged: vi.fn(() => () => {}),
   onInputClosed: vi.fn(() => () => {}),
   onFormRejected: vi.fn(() => () => {}),
+  getSettings: vi.fn(async () => ({
+    settings: {
+      locale: "",
+      work_dir: "",
+      notify_finished: true,
+      notify_waiting: true,
+      notify_ended: true,
+      default_provider: "",
+      default_model: "",
+      default_thinking: "",
+      default_permission_mode: "auto",
+      enabled_models: [],
+    },
+    providers: [],
+    runtime: {
+      pi_available: true,
+      pi_path: "/usr/local/bin/pi",
+      pi_version: "1.7.0",
+      work_dir: "",
+    },
+  })),
+  listPiModels: vi.fn(async () => []),
+  updateSettings: vi.fn(async (next: unknown) => ({
+    settings: next,
+    providers: [],
+    runtime: {
+      pi_available: true,
+      pi_path: "/usr/local/bin/pi",
+      pi_version: "1.7.0",
+      work_dir: "",
+    },
+  })),
+  setProviderAPIKey: vi.fn(async () => ({
+    settings: {},
+    providers: [],
+    runtime: { pi_available: true, pi_path: "", pi_version: "", work_dir: "" },
+  })),
+  deleteProviderAPIKey: vi.fn(async () => ({
+    settings: {},
+    providers: [],
+    runtime: { pi_available: true, pi_path: "", pi_version: "", work_dir: "" },
+  })),
 }));
 
 const { MetamongApp } = await import("./metamong-app");
@@ -185,5 +227,20 @@ describe("metamong-app", () => {
     bellBtn?.click();
     await notices?.updateComplete;
     expect(notices?.shadowRoot?.querySelector(".list[role='dialog']")).not.toBeNull();
+  });
+
+  it("opens and closes Settings modal with Cmd+, and Escape", async () => {
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector("metamong-settings")).toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: ",", metaKey: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-settings")).not.toBeNull();
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-settings")).toBeNull();
   });
 });

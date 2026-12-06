@@ -307,6 +307,43 @@ export async function copyCanvasRequest(): Promise<void> {}
 export async function openURL(): Promise<void> {}
 export async function showError(): Promise<void> {}
 
+export async function getSettings() {
+  return {
+    settings: {
+      locale: "",
+      work_dir: "",
+      notify_finished: true,
+      notify_waiting: true,
+      notify_ended: true,
+      default_provider: "",
+      default_model: "",
+      default_thinking: "",
+      default_permission_mode: "auto",
+      enabled_models: [],
+    },
+    providers: [],
+    runtime: {
+      pi_available: true,
+      pi_path: "/usr/local/bin/pi",
+      pi_version: "1.7.0",
+      work_dir: "",
+    },
+  };
+}
+export async function updateSettings(next: unknown) {
+  const cur = await getSettings();
+  return { ...cur, settings: next };
+}
+export async function setProviderAPIKey() {
+  return getSettings();
+}
+export async function deleteProviderAPIKey() {
+  return getSettings();
+}
+export async function listPiModels() {
+  return [];
+}
+
 export function onSessionChanged(cb: (s: SessionInfo) => void): () => void {
   sessionListeners.add(cb);
   return () => sessionListeners.delete(cb);

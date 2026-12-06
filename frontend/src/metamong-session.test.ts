@@ -47,9 +47,12 @@ describe("metamong-session", () => {
     document.body.append(el);
     await el.updateComplete;
 
+    const children = Array.from(el.shadowRoot?.querySelector(".workspace")?.children ?? []);
+    expect(children[0]?.classList.contains("canvas-pane")).toBe(true);
+    expect(children[1]?.classList.contains("splitter")).toBe(true);
+    expect(children[2]?.classList.contains("chat-pane")).toBe(true);
     expect(el.shadowRoot?.querySelector("metamong-chat")).not.toBeNull();
     expect(el.shadowRoot?.querySelector("metamong-canvas")).not.toBeNull();
-    expect(el.shadowRoot?.querySelector(".splitter")).not.toBeNull();
     expect(el.shadowRoot?.querySelector("metamong-terminal")).toBeNull();
   });
 
@@ -65,7 +68,7 @@ describe("metamong-session", () => {
 
     const splitter = el.shadowRoot?.querySelector(".splitter") as HTMLElement;
     const before = Number(splitter.getAttribute("aria-valuenow"));
-    splitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    splitter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     await el.updateComplete;
 
     const after = Number(splitter.getAttribute("aria-valuenow"));

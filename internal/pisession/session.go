@@ -49,6 +49,7 @@ type Config struct {
 	Model          string
 	ThinkingLevel  string
 	PermissionMode string
+	ExtraEnv       []string
 	Renderer       toolapi.Renderer
 	Inputs         *toolapi.Inputs
 	Launcher       AgentLauncher
@@ -125,6 +126,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		Model:          cfg.Model,
 		ThinkingLevel:  cfg.ThinkingLevel,
 		PermissionMode: cfg.PermissionMode,
+		ExtraEnv:       cfg.ExtraEnv,
 	})
 	if err != nil {
 		_ = os.Remove(extPath)

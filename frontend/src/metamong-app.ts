@@ -3,12 +3,21 @@ import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
 import { errorText, isAppClosing, isNotificationsUnavailable } from "./errors";
-import { closeIcon, modsIcon, plugIcon, sidebarLeftIcon, sidebarRightIcon } from "./icons";
+import { setLocale } from "./i18n";
+import {
+  closeIcon,
+  gearIcon,
+  modsIcon,
+  plugIcon,
+  sidebarLeftIcon,
+  sidebarRightIcon,
+} from "./icons";
 import "./metamong-api-settings";
 import "./metamong-mods";
 import type { PromoteModTarget } from "./metamong-mods";
 import "./metamong-notices";
 import "./metamong-session";
+import "./metamong-settings";
 import {
   addNotice,
   alertFor,
@@ -22,6 +31,7 @@ import {
 import { controls } from "./styles";
 import {
   closeSession,
+  getSettings,
   listSessions,
   newSession,
   notifyDesktop,
@@ -29,8 +39,10 @@ import {
   showError,
   startWindowDrag,
   toggleWindowZoom,
+  type AppSettings,
   type SessionInfo,
   type SessionStatus,
+  type SettingsView,
 } from "./wails";
 
 function statusLabel(status: Exclude<SessionStatus, "closed">): string {
@@ -80,6 +92,8 @@ export class MetamongApp extends LitElement {
     panelOpen: { state: true },
     showAPISettings: { state: true },
     showMods: { state: true },
+    showSettings: { state: true },
+    appSettings: { state: true },
     promoteTarget: { state: true },
     notices: { state: true },
   };
@@ -91,6 +105,8 @@ export class MetamongApp extends LitElement {
   declare private panelOpen: boolean;
   declare private showAPISettings: boolean;
   declare private showMods: boolean;
+  declare private showSettings: boolean;
+  declare private appSettings?: AppSettings;
   declare private promoteTarget?: PromoteModTarget;
   declare private notices: Notice[];
   private offSession?: () => void;
@@ -104,18 +120,52 @@ export class MetamongApp extends LitElement {
     this.panelOpen = readPanelOpen();
     this.showAPISettings = false;
     this.showMods = false;
+    this.showSettings = false;
     this.notices = readNotices();
   }
 
   override connectedCallback(): void {
     super.connectedCallback();
     this.offSession = onSessionChanged((next) => this.applySessionChange(next));
+    window.addEventListener("keydown", this.handleGlobalKeyDown);
     void this.loadSessions();
+    void this.loadSettings();
   }
 
   override disconnectedCallback(): void {
+    window.removeEventListener("keydown", this.handleGlobalKeyDown);
     this.offSession?.();
     super.disconnectedCallback();
+  }
+
+  private handleGlobalKeyDown = (e: KeyboardEvent): void => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ",") {
+      e.preventDefault();
+      this.showSettings = !this.showSettings;
+      if (this.showSettings) {
+        this.showMods = false;
+        this.showAPISettings = false;
+      }
+      return;
+    }
+    if (e.key === "Escape" && (this.showSettings || this.showMods || this.showAPISettings)) {
+      this.showSettings = false;
+      this.showMods = false;
+      this.showAPISettings = false;
+      this.promoteTarget = undefined;
+    }
+  };
+
+  private async loadSettings(): Promise<void> {
+    try {
+      const view = await getSettings();
+      this.appSettings = view.settings;
+      if (view.settings.locale === "ko" || view.settings.locale === "en") {
+        await setLocale(view.settings.locale);
+      }
+    } catch {
+      // ignore non-critical settings bootstrap errors
+    }
   }
 
   private async loadSessions(): Promise<void> {
@@ -163,13 +213,25 @@ export class MetamongApp extends LitElement {
 
     if (document.hidden) {
       const kind = alertFor(prev, next);
-      if (kind) {
+      if (kind && this.shouldNotify(kind)) {
         void notifyDesktop(alertTitle(next.title), alertText(kind)).catch((err) => {
           if (!isNotificationsUnavailable(err)) {
             // ignore non-critical notification failures
           }
         });
       }
+    }
+  }
+
+  private shouldNotify(kind: "finished" | "waiting" | "ended"): boolean {
+    if (!this.appSettings) return true;
+    switch (kind) {
+      case "finished":
+        return this.appSettings.notify_finished;
+      case "waiting":
+        return this.appSettings.notify_waiting;
+      case "ended":
+        return this.appSettings.notify_ended;
     }
   }
 
@@ -241,6 +303,7 @@ export class MetamongApp extends LitElement {
             >
               ${sidebarLeftIcon(15)}
             </button>
+            <img class="brand-logo" src="/logo.png" alt="" width="18" height="18" />
             <span class="brand">Metamong</span>
           </div>
           <div class="titlebar-right">
@@ -268,6 +331,18 @@ export class MetamongApp extends LitElement {
               }}
             >
               ${plugIcon(15)}
+            </button>
+            <button
+              class="tb-icon-btn ${this.showSettings ? "active" : ""}"
+              type="button"
+              aria-label=${msg("Settings")}
+              aria-pressed=${this.showSettings ? "true" : "false"}
+              title="${msg("Settings")} (⌘,)"
+              @click=${() => {
+                this.showSettings = !this.showSettings;
+              }}
+            >
+              ${gearIcon(15)}
             </button>
             <metamong-notices
               .notices=${this.notices}
@@ -366,6 +441,7 @@ export class MetamongApp extends LitElement {
                         .session=${s}
                         .status=${s.status}
                         .panelOpen=${this.panelOpen}
+                        .enabledModels=${this.appSettings?.enabled_models ?? []}
                         @promote-mod=${(e: CustomEvent<PromoteModTarget>) => {
                           this.promoteTarget = e.detail;
                           this.showMods = true;
@@ -375,6 +451,13 @@ export class MetamongApp extends LitElement {
                   )
                 : html`
                     <div class="welcome">
+                      <img
+                        class="welcome-logo"
+                        src="/logo.png"
+                        alt="Metamong"
+                        width="64"
+                        height="64"
+                      />
                       <h1>Metamong</h1>
                       <p>
                         ${msg("Start a Pi session to chat and render live A2UI & Vega-Lite canvases.")}
@@ -429,6 +512,25 @@ export class MetamongApp extends LitElement {
               `
             : ""
         }
+        ${
+          this.showSettings
+            ? html`
+                <div class="modal-backdrop" @click=${() => (this.showSettings = false)}>
+                  <div
+                    class="modal-card modal-card-wide"
+                    @click=${(e: Event) => e.stopPropagation()}
+                  >
+                    <metamong-settings
+                      @settings-updated=${(e: CustomEvent<SettingsView>) => {
+                        this.appSettings = e.detail.settings;
+                      }}
+                      @close=${() => (this.showSettings = false)}
+                    ></metamong-settings>
+                  </div>
+                </div>
+              `
+            : ""
+        }
       </div>
     `;
   }
@@ -464,6 +566,14 @@ export class MetamongApp extends LitElement {
         display: flex;
         align-items: center;
         gap: 8px;
+      }
+      .brand-logo {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        object-fit: cover;
+        flex-shrink: 0;
+        pointer-events: none;
       }
       .brand {
         font-size: 13px;
@@ -627,6 +737,12 @@ export class MetamongApp extends LitElement {
         align-items: center;
         gap: 10px;
       }
+      .welcome-logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      }
       .welcome h1 {
         margin: 0;
         font-size: 22px;
@@ -663,6 +779,12 @@ export class MetamongApp extends LitElement {
         width: 90%;
         max-height: 80vh;
         overflow: auto;
+      }
+      .modal-card-wide {
+        max-width: 820px;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
       }
     `,
   ];

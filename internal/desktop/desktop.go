@@ -63,6 +63,7 @@ type Controller struct {
 	sessionDir  string
 	saver       Saver
 	attachments *AttachmentRoot
+	settings    SettingsProvider
 
 	mu       sync.Mutex
 	order    []string
@@ -83,6 +84,7 @@ func NewController(cfg Config) *Controller {
 		sessionDir:  cfg.SessionDir,
 		saver:       cfg.Saver,
 		attachments: cfg.Attachments,
+		settings:    cfg.Settings,
 		sessions:    make(map[string]*managedSession),
 	}
 }
@@ -420,8 +422,21 @@ func (c *Controller) saveLocked(m *managedSession) {
 	}
 }
 
+func (c *Controller) processEnv() (string, []string) {
+	workDir := c.dir
+	if c.settings == nil {
+		return workDir, nil
+	}
+	if configuredDir := c.settings.WorkDir(); configuredDir != "" {
+		workDir = configuredDir
+	}
+	return workDir, c.settings.ExtraEnv()
+}
+
 func (c *Controller) startProcess(ctx context.Context, m *managedSession, resumeFile string) error {
-	warnings, err := workdir.Prepare(c.dir)
+	workDir, extraEnv := c.processEnv()
+
+	warnings, err := workdir.Prepare(workDir)
 	if err != nil {
 		return fmt.Errorf("prepare workdir: %w", err)
 	}
@@ -441,12 +456,13 @@ func (c *Controller) startProcess(ctx context.Context, m *managedSession, resume
 
 	proc, err := pisession.Start(ctx, pisession.Config{
 		ID:             m.id,
-		Dir:            c.dir,
+		Dir:            workDir,
 		SessionDir:     c.sessionDir,
 		ResumeFile:     resumeFile,
 		Model:          modelArg,
 		ThinkingLevel:  m.thinkingLevel,
 		PermissionMode: m.permissionMode,
+		ExtraEnv:       extraEnv,
 		Renderer:       renderer,
 		Inputs:         inputs,
 		Launcher:       c.launcher,
@@ -649,6 +665,26 @@ func (s *SessionService) New() (string, error) {
 
 // NewWithModel starts a new Pi session with an optional provider/model/thinking level.
 func (s *SessionService) NewWithModel(provider, modelID, thinkingLevel string) (string, error) {
+	provider = strings.TrimSpace(provider)
+	modelID = strings.TrimSpace(modelID)
+	thinkingLevel = strings.TrimSpace(thinkingLevel)
+	permMode := "auto"
+	if s.c.settings != nil {
+		defProv, defModel, defThinking, defPerm := s.c.settings.Defaults()
+		if provider == "" {
+			provider = defProv
+		}
+		if modelID == "" {
+			modelID = defModel
+		}
+		if thinkingLevel == "" {
+			thinkingLevel = defThinking
+		}
+		if defPerm != "" {
+			permMode = defPerm
+		}
+	}
+
 	s.c.mu.Lock()
 	if s.c.closed {
 		s.c.mu.Unlock()
@@ -670,10 +706,10 @@ func (s *SessionService) NewWithModel(provider, modelID, thinkingLevel string) (
 		status:         pisession.StatusIdle,
 		store:          surface.NewStore(),
 		chat:           newChatState(),
-		provider:       strings.TrimSpace(provider),
-		modelID:        strings.TrimSpace(modelID),
-		thinkingLevel:  strings.TrimSpace(thinkingLevel),
-		permissionMode: "auto",
+		provider:       provider,
+		modelID:        modelID,
+		thinkingLevel:  thinkingLevel,
+		permissionMode: permMode,
 		warnings:       []string{},
 	}
 	s.c.order = append(s.c.order, id)

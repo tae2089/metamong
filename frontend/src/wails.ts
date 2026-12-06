@@ -20,6 +20,7 @@ import {
   type UsageInfo,
 } from "../bindings/github.com/tae2089/metamong/internal/desktop";
 import { Service as ModService } from "../bindings/github.com/tae2089/metamong/internal/mod";
+import { Service as SettingsService } from "../bindings/github.com/tae2089/metamong/internal/settings";
 import type { ForkMessage } from "../bindings/github.com/tae2089/metamong/internal/pirpc";
 import {
   ChatMessages,
@@ -482,6 +483,70 @@ export async function deleteMod(modId: string): Promise<void> {
 
 export function onModChanged(cb: (mods: ModStatusView[]) => void): () => void {
   return Events.On(ModChanged, (ev) => cb((ev.data as ModStatusView[]) ?? []));
+}
+
+export interface AppSettings {
+  locale: string;
+  work_dir: string;
+  notify_finished: boolean;
+  notify_waiting: boolean;
+  notify_ended: boolean;
+  default_provider: string;
+  default_model: string;
+  default_thinking: string;
+  default_permission_mode: string;
+  enabled_models: string[];
+}
+
+export interface PiModelOption {
+  provider: string;
+  id: string;
+  context: string;
+  max_out: string;
+  thinking: boolean;
+  images: boolean;
+}
+
+export interface ProviderStatus {
+  id: string;
+  name: string;
+  env_var: string;
+  configured: boolean;
+  source: "saved" | "env" | "none";
+  masked_hint: string;
+}
+
+export interface RuntimeInfo {
+  pi_available: boolean;
+  pi_path: string;
+  pi_version: string;
+  work_dir: string;
+}
+
+export interface SettingsView {
+  settings: AppSettings;
+  providers: ProviderStatus[];
+  runtime: RuntimeInfo;
+}
+
+export async function getSettings(): Promise<SettingsView> {
+  return (await SettingsService.Get()) as unknown as SettingsView;
+}
+
+export async function updateSettings(next: AppSettings): Promise<SettingsView> {
+  return (await SettingsService.Update(next)) as unknown as SettingsView;
+}
+
+export async function setProviderAPIKey(provider: string, key: string): Promise<SettingsView> {
+  return (await SettingsService.SetAPIKey(provider, key)) as unknown as SettingsView;
+}
+
+export async function deleteProviderAPIKey(provider: string): Promise<SettingsView> {
+  return (await SettingsService.DeleteAPIKey(provider)) as unknown as SettingsView;
+}
+
+export async function listPiModels(): Promise<PiModelOption[]> {
+  return ((await SettingsService.ListModels()) ?? []) as unknown as PiModelOption[];
 }
 
 export function startWindowDrag(): void {
