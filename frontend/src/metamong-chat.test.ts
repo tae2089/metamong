@@ -301,4 +301,25 @@ describe("metamong-chat (Pi RPC)", () => {
     expect(runBash).toHaveBeenCalledWith("s1", "git status");
     expect(sendMessage).not.toHaveBeenCalled();
   });
+
+  it("refreshes slash command skills automatically when an exited session resumes", async () => {
+    listCommandCatalog.mockResolvedValue([
+      { name: "skill:golang-testing", kind: "skill", description: "Go tests" },
+    ]);
+    const el = await mount(makeSession({ status: "exited" }));
+    expect(listCommandCatalog).not.toHaveBeenCalled();
+
+    el.status = "idle";
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    textarea.value = "/";
+    textarea.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    expect(listCommandCatalog).toHaveBeenCalledTimes(1);
+    expect(el.shadowRoot?.querySelector('[data-slash-name="skill:golang-testing"]')).not.toBeNull();
+  });
 });

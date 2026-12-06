@@ -204,10 +204,20 @@ export class MetamongChat extends LitElement {
     if (changed.has("sessionId") && this.sessionId) {
       this.messages = [];
       this.permissions = [];
+      this.commands = [];
+      this.models = [];
       this.error = "";
       this.openMenu = "none";
       this.showForkMenu = false;
       void this.loadSessionData();
+    } else if (
+      changed.has("status") &&
+      this.sessionId &&
+      this.status !== "exited" &&
+      this.status !== "closed" &&
+      (this.commands.length === 0 || this.models.length === 0)
+    ) {
+      void this.refreshCatalogs(this.sessionId);
     }
     if (changed.has("draft")) {
       this.syncTextareaHeight();
@@ -406,6 +416,15 @@ export class MetamongChat extends LitElement {
     this.slashIndex = 0;
     this.slashDismissed = false;
     this.syncTextareaHeight();
+    if (
+      this.draft.startsWith("/") &&
+      this.commands.length === 0 &&
+      this.sessionId &&
+      this.status !== "exited" &&
+      this.status !== "closed"
+    ) {
+      void this.refreshCatalogs(this.sessionId);
+    }
     const match = /(?:^|\s)@([a-zA-Z0-9_./-]*)$/.exec(this.draft);
     if (match && this.status !== "exited") {
       try {
