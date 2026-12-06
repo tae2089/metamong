@@ -24,6 +24,7 @@ import {
 import "./metamong-find-bar";
 import type { MetamongFindBar } from "./metamong-find-bar";
 import "./metamong-usage-ring";
+import { TooltipController, tooltipStyles } from "./tooltip";
 import { controls } from "./styles";
 import { findTextRanges } from "./text-find";
 import {
@@ -159,6 +160,7 @@ export class MetamongChat extends LitElement {
   private promptHistory: string[] = [];
   private historyIndex = -1;
   private historySavedDraft = "";
+  private readonly tooltip = new TooltipController(this);
 
   constructor() {
     super();
@@ -979,7 +981,7 @@ export class MetamongChat extends LitElement {
                   type="button"
                   class="msg-icon-btn"
                   aria-label=${msg("Copy message")}
-                  title=${isCopied ? msg("Copied") : msg("Copy message")}
+                  data-tooltip=${isCopied ? msg("Copied") : msg("Copy message")}
                   @click=${() => void this.copyText(copyKey, m.text)}
                 >
                   ${isCopied ? checkIcon(13) : copyIcon(13)}
@@ -989,7 +991,7 @@ export class MetamongChat extends LitElement {
                   type="button"
                   class="msg-icon-btn"
                   aria-label=${msg("Rewind to this message")}
-                  title=${msg("Rewind to this message")}
+                  data-tooltip=${msg("Rewind to this message. Restores the conversation to this point.")}
                   @click=${() => void this.openForkMenu()}
                 >
                   ${rewindIcon(13)}
@@ -1004,7 +1006,7 @@ export class MetamongChat extends LitElement {
                   type="button"
                   class="msg-icon-btn"
                   aria-label=${msg("Copy message")}
-                  title=${isCopied ? msg("Copied") : msg("Copy message")}
+                  data-tooltip=${isCopied ? msg("Copied") : msg("Copy response")}
                   @click=${() => void this.copyText(copyKey, m.text)}
                 >
                   ${isCopied ? checkIcon(13) : copyIcon(13)}
@@ -1013,7 +1015,7 @@ export class MetamongChat extends LitElement {
                   type="button"
                   class="msg-icon-btn"
                   aria-label=${msg("Fork conversation")}
-                  title=${msg("Fork conversation")}
+                  data-tooltip=${msg("Fork from this response. The new chat includes the full response through the end of this turn.")}
                   @click=${() => void this.openForkMenu()}
                 >
                   ${forkIcon(13)}
@@ -1022,7 +1024,7 @@ export class MetamongChat extends LitElement {
                   type="button"
                   class="msg-icon-btn"
                   aria-label=${msg("Scroll to top")}
-                  title=${msg("Scroll to top")}
+                  data-tooltip=${msg("Scroll to the top of this conversation.")}
                   @click=${() => {
                     const scroller = this.renderRoot.querySelector(".messages");
                     scroller?.scrollTo({ top: 0, behavior: "smooth" });
@@ -1343,7 +1345,7 @@ export class MetamongChat extends LitElement {
                 type="button"
                 class="scroll-bottom-btn"
                 aria-label=${msg("Scroll to bottom")}
-                title=${msg("Scroll to bottom")}
+                data-tooltip=${msg("Scroll to the latest message.")}
                 @click=${() => this.scrollToBottom(true)}
               >
                 ${chevronIcon(15, true)}
@@ -1465,7 +1467,11 @@ export class MetamongChat extends LitElement {
             ></textarea>
             <div class="toolbar">
               <div class="toolbar-left">
-                <label class="file-btn" title=${msg("Attach file")}>
+                <label
+                  class="file-btn"
+                  aria-label=${msg("Attach file")}
+                  data-tooltip=${msg("Attach files or images. You can also drag and drop or paste with ⌘V.")}
+                >
                   ${plusIcon(14)}
                   <input
                     type="file"
@@ -1496,7 +1502,7 @@ export class MetamongChat extends LitElement {
                 <button
                   type="button"
                   class="pill-btn effort-btn ${this.openMenu === "effort" ? "active" : ""}"
-                  title=${msg("Thinking effort")}
+                  data-tooltip=${msg("Adjust the model's reasoning effort level.")}
                   aria-label=${msg("Thinking effort")}
                   ?disabled=${exited}
                   @click=${() => {
@@ -1518,7 +1524,7 @@ export class MetamongChat extends LitElement {
                 <button
                   type="button"
                   class="pill-btn perm-btn perm-mode-${this.session?.permission_mode || "auto"} ${this.openMenu === "permission" ? "active" : ""}"
-                  title=${msg("Permission mode")}
+                  data-tooltip=${msg("Choose how tool and shell execution permissions are approved.")}
                   aria-label=${msg("Permission mode")}
                   ?disabled=${exited}
                   @click=${() => {
@@ -1556,7 +1562,7 @@ export class MetamongChat extends LitElement {
                           type="button"
                           class="btn-danger stop-btn"
                           aria-label=${msg("Stop")}
-                          title=${msg("Stop")}
+                          data-tooltip=${msg("Stop the current response.")}
                           @click=${() => void this.runAction(() => interruptSession(this.sessionId))}
                         >
                           ${stopIcon(12)}
@@ -1567,7 +1573,7 @@ export class MetamongChat extends LitElement {
                           type="button"
                           class="btn-primary send-btn"
                           aria-label=${msg("Send")}
-                          title=${msg("Send")}
+                          data-tooltip=${msg("Send message (Enter). Use Shift+Enter for a new line.")}
                           ?disabled=${closed || this.sending || (!this.draft.trim() && this.attachments.length === 0)}
                           @click=${() => void this.handleSend("send")}
                         >
@@ -1579,12 +1585,14 @@ export class MetamongChat extends LitElement {
             </div>
           </div>
         </div>
+        ${this.tooltip.render()}
       </div>
     `;
   }
 
   static override styles = [
     controls,
+    tooltipStyles,
     css`
       :host {
         display: flex;

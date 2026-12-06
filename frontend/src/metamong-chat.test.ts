@@ -125,6 +125,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("renders streamed messages, thinking, and tool calls", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     chatListener?.("s1", {
       replace: true,
       messages: [
@@ -172,6 +174,8 @@ describe("metamong-chat (Pi RPC)", () => {
       { id: "perm-1", tool: "bash", detail: "ls -la", title: "Allow bash?", method: "select" },
     ]);
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     permListener?.("s1");
     await Promise.resolve();
     await el.updateComplete;
@@ -189,6 +193,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("switches model and thinking level from model menu", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const modelBtn = el.shadowRoot?.querySelector(".model-btn") as HTMLButtonElement;
     modelBtn.click();
     await el.updateComplete;
@@ -235,6 +241,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("changes effort level and permission mode from dedicated composer popovers", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
 
     const effortBtn = el.shadowRoot?.querySelector(".effort-btn") as HTMLButtonElement;
     effortBtn.click();
@@ -262,6 +270,8 @@ describe("metamong-chat (Pi RPC)", () => {
       { name: "skill:codebase-design", kind: "skill", description: "Design discipline" },
     ]);
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
 
     textarea.value = "/";
@@ -287,6 +297,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("activates shell mode on ! prefix and calls runBash directly", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
 
     textarea.value = "!git status";
@@ -326,6 +338,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("opens find bar with Cmd+F, counts matches across messages, and closes", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     chatListener?.("s1", {
       replace: true,
       messages: [
@@ -353,6 +367,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("attaches pasted clipboard image files via saveAttachment", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
     const file = new File(["img"], "shot.png", { type: "image/png" });
     const pasteEv = new Event("paste", { bubbles: true, cancelable: true }) as Event & {
@@ -393,6 +409,8 @@ describe("metamong-chat (Pi RPC)", () => {
       { id: "u2", role: "user", text: "Second prompt" },
     ]);
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
 
     ta.value = "Unsent draft";
@@ -426,6 +444,8 @@ describe("metamong-chat (Pi RPC)", () => {
   it("does not override multiline caret navigation or slash command palette", async () => {
     listMessages.mockResolvedValue([{ id: "u1", role: "user", text: "Previous prompt" }]);
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
 
     ta.value = "line 1\nline 2";
@@ -450,6 +470,8 @@ describe("metamong-chat (Pi RPC)", () => {
 
   it("records newly sent prompts in session history and deduplicates consecutive repeats", async () => {
     const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
     const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
 
     for (const text of ["Alpha", "Beta", "Beta"]) {
@@ -469,5 +491,39 @@ describe("metamong-chat (Pi RPC)", () => {
     ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     await el.updateComplete;
     expect(ta.value).toBe("Alpha");
+  });
+
+  it("shows rich hover tooltip on assistant fork button and hides on pointerout", async () => {
+    listMessages.mockResolvedValue([
+      { id: "u1", role: "user", text: "Hello" },
+      { id: "a1", role: "assistant", text: "World", streaming: false },
+    ]);
+    const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    const forkBtn = el.shadowRoot?.querySelector(
+      ".msg-footer-assistant .msg-icon-btn:nth-child(2)",
+    ) as HTMLButtonElement | null;
+    expect(forkBtn).not.toBeNull();
+    expect(forkBtn?.getAttribute("data-tooltip")).toContain("이 응답에서 분기합니다");
+
+    vi.useFakeTimers();
+    try {
+      forkBtn?.dispatchEvent(new Event("pointerover", { bubbles: true }));
+      await el.updateComplete;
+      expect(el.shadowRoot?.querySelector('[role="tooltip"]')).toBeNull();
+
+      vi.advanceTimersByTime(1000);
+      await el.updateComplete;
+      const tip = el.shadowRoot?.querySelector('[role="tooltip"]');
+      expect(tip?.textContent).toContain("이 응답에서 분기합니다");
+
+      forkBtn?.dispatchEvent(new Event("pointerout", { bubbles: true }));
+      await el.updateComplete;
+      expect(el.shadowRoot?.querySelector('[role="tooltip"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

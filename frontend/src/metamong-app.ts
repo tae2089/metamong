@@ -18,6 +18,7 @@ import type { PromoteModTarget } from "./metamong-mods";
 import "./metamong-notices";
 import "./metamong-session";
 import "./metamong-settings";
+import { TooltipController, tooltipStyles } from "./tooltip";
 import {
   addNotice,
   alertFor,
@@ -84,6 +85,8 @@ function readPanelOpen(): boolean {
 }
 
 export class MetamongApp extends LitElement {
+  private readonly tooltip = new TooltipController(this);
+
   static override properties = {
     sessions: { state: true },
     activeId: { state: true },
@@ -298,7 +301,7 @@ export class MetamongApp extends LitElement {
               type="button"
               aria-label=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
               aria-pressed=${this.sidebarOpen ? "true" : "false"}
-              title=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
+              data-tooltip=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
               @click=${this.toggleSidebar}
             >
               ${sidebarLeftIcon(15)}
@@ -312,7 +315,7 @@ export class MetamongApp extends LitElement {
               type="button"
               aria-label=${msg("Mods")}
               aria-pressed=${this.showMods ? "true" : "false"}
-              title=${msg("Mods")}
+              data-tooltip=${msg("Manage custom canvas mods")}
               @click=${() => {
                 this.promoteTarget = undefined;
                 this.showMods = !this.showMods;
@@ -325,7 +328,7 @@ export class MetamongApp extends LitElement {
               type="button"
               aria-label=${msg("Canvas API")}
               aria-pressed=${this.showAPISettings ? "true" : "false"}
-              title=${msg("Canvas API")}
+              data-tooltip=${msg("Canvas API settings")}
               @click=${() => {
                 this.showAPISettings = !this.showAPISettings;
               }}
@@ -337,7 +340,7 @@ export class MetamongApp extends LitElement {
               type="button"
               aria-label=${msg("Settings")}
               aria-pressed=${this.showSettings ? "true" : "false"}
-              title="${msg("Settings")} (⌘,)"
+              data-tooltip=${msg("Settings (⌘,)")}
               @click=${() => {
                 this.showSettings = !this.showSettings;
               }}
@@ -365,7 +368,7 @@ export class MetamongApp extends LitElement {
               type="button"
               aria-label=${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
               aria-pressed=${this.panelOpen ? "true" : "false"}
-              title=${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
+              data-tooltip=${this.panelOpen ? msg("Hide chat panel") : msg("Show chat panel")}
               @click=${this.togglePanel}
             >
               ${sidebarRightIcon(15)}
@@ -409,7 +412,7 @@ export class MetamongApp extends LitElement {
                             <span class="s-title">${sessionTitle(s.title)}</span>
                             <button
                               class="row-btn"
-                              title=${msg("Close session")}
+                              data-tooltip=${msg("Close session")}
                               aria-label=${msg(str`Close ${sessionTitle(s.title)}`)}
                               @click=${(e: Event) => {
                                 e.stopPropagation();
@@ -531,12 +534,14 @@ export class MetamongApp extends LitElement {
               `
             : ""
         }
+        ${this.tooltip.render()}
       </div>
     `;
   }
 
   static override styles = [
     controls,
+    tooltipStyles,
     css`
       :host {
         display: block;
