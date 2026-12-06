@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { marked, type Token, type Tokens } from "marked";
 import { highlightCode } from "./chat-code";
 import { checkIcon, copyIcon } from "./icons";
 
@@ -8,7 +9,25 @@ export interface MarkdownCallbacks {
   onOpenURL?: (url: string) => void;
 }
 
-type InlineToken = string | TemplateResult;
+type RenderNode = string | TemplateResult | typeof nothing;
+
+interface RenderContext {
+  keyPrefix: string;
+  codeIndex: number;
+  cb?: MarkdownCallbacks;
+}
+
+const ENTITY_MAP: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+};
+
+function unescapeMarkedEntities(s: string): string {
+  return s.replace(/&(amp|lt|gt|quot|#39);/g, (m) => ENTITY_MAP[m] ?? m);
+}
 
 function isSafeURL(raw: string): boolean {
   try {
@@ -19,319 +38,238 @@ function isSafeURL(raw: string): boolean {
   }
 }
 
-/** Parses inline code, bold, italic, and safe http(s) links into Lit nodes. */
-export function renderInline(text: string, cb?: MarkdownCallbacks): InlineToken[] {
-  const out: InlineToken[] = [];
-  const pattern =
-    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?:^|\s)_[^_\n]+_(?=\s|$|[.,!?])|\[([^\]\n]+)\]\(([^)\s]+)\))/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-
-  while ((m = pattern.exec(text)) !== null) {
-    if (m.index > last) {
-      out.push(text.slice(last, m.index));
-    }
-    const token = m[0];
-    if (token.startsWith("`")) {
-      out.push(html`<code class="inline-code">${token.slice(1, -1)}</code>`);
-    } else if (token.startsWith("**")) {
-      out.push(html`<strong>${token.slice(2, -2)}</strong>`);
-    } else if (token.startsWith("*")) {
-      out.push(html`<em>${token.slice(1, -1)}</em>`);
-    } else if (token.trimStart().startsWith("_") && token.endsWith("_")) {
-      const lead = token.slice(0, token.indexOf("_"));
-      if (lead) out.push(lead);
-      out.push(html`<em>${token.slice(lead.length + 1, -1)}</em>`);
-    } else if (m[2] && m[3] && isSafeURL(m[3])) {
-      const href = m[3];
-      const label = m[2];
-      out.push(
-        html`<a
-          class="md-link"
-          href=${href}
-          @click=${(e: Event) => {
-            e.preventDefault();
-            cb?.onOpenURL?.(href);
-          }}
-          >${label}</a
-        >`,
-      );
-    } else {
-      out.push(token);
-    }
-    last = pattern.lastIndex;
+function renderLink(
+  href: string,
+  label: RenderNode | RenderNode[],
+  raw: string,
+  cb?: MarkdownCallbacks,
+): RenderNode {
+  if (!isSafeURL(href)) {
+    return raw;
   }
-  if (last < text.length) {
-    out.push(text.slice(last));
-  }
-  return out;
+  return html`<a
+    class="md-link"
+    href=${href}
+    @click=${(e: Event) => {
+      e.preventDefault();
+      cb?.onOpenURL?.(href);
+    }}
+    >${label}</a
+  >`;
 }
 
-interface TextSegment {
-  kind: "text";
-  body: string;
-}
-interface CodeSegment {
-  kind: "code";
-  lang: string;
-  code: string;
-}
-type Segment = TextSegment | CodeSegment;
-
-function stripLeadingIndent(line: string, count: number): string {
-  let start = 0;
-  while (start < count && start < line.length && (line[start] === " " || line[start] === "\t")) {
-    start++;
-  }
-  return start === 0 ? line : line.slice(start);
-}
-
-function splitFences(src: string): Segment[] {
-  const segments: Segment[] = [];
-  const lines = src.replace(/\r\n/g, "\n").split("\n");
-  let inCode = false;
-  let lang = "";
-  let fenceChar = "";
-  let fenceLen = 0;
-  let fenceIndent = 0;
-  let buf: string[] = [];
-
-  const flushText = () => {
-    if (buf.length > 0) {
-      segments.push({ kind: "text", body: buf.join("\n") });
-      buf = [];
+function renderInlineToken(token: Token, ctx: RenderContext): RenderNode {
+  switch (token.type) {
+    case "text": {
+      const t = token as Tokens.Text;
+      if (t.tokens && t.tokens.length > 0) {
+        return html`${renderInlineTokens(t.tokens, ctx)}`;
+      }
+      return unescapeMarkedEntities(t.text);
     }
-  };
-  const flushCode = () => {
-    segments.push({ kind: "code", lang, code: buf.join("\n") });
-    buf = [];
-    lang = "";
-  };
+    case "escape":
+      return unescapeMarkedEntities((token as Tokens.Escape).text);
+    case "codespan": {
+      const code = unescapeMarkedEntities((token as Tokens.Codespan).text);
+      return html`<code class="inline-code">${code}</code>`;
+    }
+    case "strong": {
+      const content = renderInlineTokens((token as Tokens.Strong).tokens, ctx);
+      return html`<strong>${content}</strong>`;
+    }
+    case "em": {
+      const content = renderInlineTokens((token as Tokens.Em).tokens, ctx);
+      return html`<em>${content}</em>`;
+    }
+    case "del": {
+      const content = renderInlineTokens((token as Tokens.Del).tokens, ctx);
+      return html`<del class="md-del">${content}</del>`;
+    }
+    case "checkbox":
+      return nothing;
+    case "br":
+      return html`<br />`;
+    case "link": {
+      const link = token as Tokens.Link;
+      const label =
+        link.tokens && link.tokens.length > 0
+          ? renderInlineTokens(link.tokens, ctx)
+          : unescapeMarkedEntities(link.text);
+      return renderLink(link.href, label, link.raw, ctx.cb);
+    }
+    case "image": {
+      const img = token as Tokens.Image;
+      return renderLink(img.href, unescapeMarkedEntities(img.text) || img.href, img.raw, ctx.cb);
+    }
+    case "html":
+      return (token as Tokens.HTML).raw;
+    default:
+      return "raw" in token && typeof token.raw === "string" ? token.raw : "";
+  }
+}
 
-  for (const line of lines) {
-    if (!inCode) {
-      const open = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line);
-      if (open) {
-        const [, indentStr, marker, info] = open;
-        if (!(marker[0] === "`" && info.includes("`"))) {
-          flushText();
-          inCode = true;
-          fenceChar = marker[0];
-          fenceLen = marker.length;
-          fenceIndent = indentStr.length;
-          lang = info.trim().split(/\s+/)[0] ?? "";
-          continue;
+function renderInlineTokens(tokens: Token[], ctx: RenderContext): RenderNode[] {
+  return tokens.map((token) => renderInlineToken(token, ctx));
+}
+
+function renderHeading(token: Tokens.Heading, ctx: RenderContext): TemplateResult {
+  const content = renderInlineTokens(token.tokens, ctx);
+  switch (token.depth) {
+    case 1:
+      return html`<h1 class="md-h1">${content}</h1>`;
+    case 2:
+      return html`<h2 class="md-h2">${content}</h2>`;
+    case 3:
+      return html`<h3 class="md-h3">${content}</h3>`;
+    case 4:
+      return html`<h4 class="md-h4">${content}</h4>`;
+    case 5:
+      return html`<h5 class="md-h5">${content}</h5>`;
+    default:
+      return html`<h6 class="md-h6">${content}</h6>`;
+  }
+}
+
+function renderCodeBlock(token: Tokens.Code, ctx: RenderContext): TemplateResult {
+  ctx.codeIndex += 1;
+  const copyKey = `${ctx.keyPrefix}-code-${ctx.codeIndex}`;
+  const isCopied = ctx.cb?.copiedKey === copyKey;
+  const lang = (token.lang ?? "").trim().split(/\s+/)[0] ?? "";
+  return html`
+    <div class="md-code-block">
+      <div class="md-code-head">
+        <span class="md-code-lang">${lang || "text"}</span>
+        ${
+          ctx.cb?.onCopyCode
+            ? html`<button
+                type="button"
+                class="md-copy-btn"
+                aria-label="Copy code"
+                @click=${() => ctx.cb?.onCopyCode?.(copyKey, token.text)}
+              >
+                ${isCopied ? checkIcon(12) : copyIcon(12)}
+                <span>${isCopied ? "Copied" : "Copy"}</span>
+              </button>`
+            : nothing
         }
-      }
-      buf.push(line);
-      continue;
-    }
+      </div>
+      <pre class="md-pre"><code>${highlightCode(lang, token.text)}</code></pre>
+    </div>
+  `;
+}
 
-    const close = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line);
-    if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
-      flushCode();
-      inCode = false;
-      fenceChar = "";
-      fenceLen = 0;
-      fenceIndent = 0;
-      continue;
-    }
-    buf.push(fenceIndent > 0 ? stripLeadingIndent(line, fenceIndent) : line);
+function renderTable(token: Tokens.Table, ctx: RenderContext): TemplateResult {
+  const aligns = token.align;
+  return html`<div class="md-table-wrap">
+    <table class="md-table">
+      <thead>
+        <tr>
+          ${token.header.map(
+            (cell, ci) =>
+              html`<th style=${aligns[ci] ? `text-align:${aligns[ci]}` : ""}>
+                ${renderInlineTokens(cell.tokens, ctx)}
+              </th>`,
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        ${token.rows.map(
+          (row) => html`
+            <tr>
+              ${token.header.map((_, ci) => {
+                const cell = row[ci];
+                return html`<td style=${aligns[ci] ? `text-align:${aligns[ci]}` : ""}>
+                  ${cell ? renderInlineTokens(cell.tokens, ctx) : ""}
+                </td>`;
+              })}
+            </tr>
+          `,
+        )}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function renderListItem(item: Tokens.ListItem, ctx: RenderContext): TemplateResult {
+  const body = renderBlockTokens(item.tokens, ctx);
+  if (item.task) {
+    return html`<li class="md-task-item">
+      <input class="md-task-check" type="checkbox" ?checked=${Boolean(item.checked)} disabled />
+      <span>${body}</span>
+    </li>`;
   }
-  if (inCode) {
-    flushCode();
-  } else {
-    flushText();
+  return html`<li>${body}</li>`;
+}
+
+function renderList(token: Tokens.List, ctx: RenderContext): TemplateResult {
+  const items = token.items.map((item) => renderListItem(item, ctx));
+  if (token.ordered) {
+    const startAttr = typeof token.start === "number" && token.start !== 1 ? token.start : nothing;
+    return html`<ol class="md-list" start=${startAttr}>
+      ${items}
+    </ol>`;
   }
-  return segments;
+  return html`<ul class="md-list">
+    ${items}
+  </ul>`;
 }
 
-function splitTableCells(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return trimmed.split("|").map((c) => c.trim());
-}
-
-function isTableSeparator(line: string): boolean {
-  const cells = splitTableCells(line);
-  return cells.length > 0 && cells.every((c) => /^:?-{1,}:?$/.test(c));
-}
-
-function tableAlignments(sepLine: string): Array<"left" | "center" | "right"> {
-  return splitTableCells(sepLine).map((c) => {
-    const left = c.startsWith(":");
-    const right = c.endsWith(":");
-    if (left && right) return "center";
-    if (right) return "right";
-    return "left";
-  });
-}
-
-function isTableStart(lines: string[], idx: number): boolean {
-  return (
-    idx + 1 < lines.length &&
-    lines[idx].includes("|") &&
-    lines[idx + 1].includes("|") &&
-    isTableSeparator(lines[idx + 1])
-  );
-}
-
-function renderTextBlocks(body: string, cb?: MarkdownCallbacks): TemplateResult[] {
-  const blocks: TemplateResult[] = [];
-  const lines = body.split("\n");
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim()) {
-      i++;
-      continue;
+function renderBlockToken(token: Token, ctx: RenderContext): RenderNode {
+  switch (token.type) {
+    case "space":
+    case "checkbox":
+      return nothing;
+    case "heading":
+      return renderHeading(token as Tokens.Heading, ctx);
+    case "paragraph": {
+      const content = renderInlineTokens((token as Tokens.Paragraph).tokens, ctx);
+      return html`<p class="md-p">${content}</p>`;
     }
-
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      const content = renderInline(heading[2], cb);
-      if (level === 1) blocks.push(html`<h1 class="md-h1">${content}</h1>`);
-      else if (level === 2) blocks.push(html`<h2 class="md-h2">${content}</h2>`);
-      else blocks.push(html`<h3 class="md-h3">${content}</h3>`);
-      i++;
-      continue;
-    }
-
-    if (isTableStart(lines, i)) {
-      const headers = splitTableCells(lines[i]);
-      const aligns = tableAlignments(lines[i + 1]);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
-        rows.push(splitTableCells(lines[i]));
-        i++;
+    case "text": {
+      const t = token as Tokens.Text;
+      if (t.tokens && t.tokens.length > 0) {
+        return html`${renderInlineTokens(t.tokens, ctx)}`;
       }
-      blocks.push(
-        html`<div class="md-table-wrap">
-          <table class="md-table">
-            <thead>
-              <tr>
-                ${headers.map(
-                  (h, ci) =>
-                    html`<th style=${aligns[ci] ? `text-align:${aligns[ci]}` : ""}>
-                      ${renderInline(h, cb)}
-                    </th>`,
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              ${rows.map(
-                (row) => html`
-                  <tr>
-                    ${headers.map(
-                      (_, ci) =>
-                        html`<td style=${aligns[ci] ? `text-align:${aligns[ci]}` : ""}>
-                          ${renderInline(row[ci] ?? "", cb)}
-                        </td>`,
-                    )}
-                  </tr>
-                `,
-              )}
-            </tbody>
-          </table>
-        </div>`,
-      );
-      continue;
+      return unescapeMarkedEntities(t.text);
     }
-
-    if (/^>\s?/.test(line)) {
-      const qLines: string[] = [];
-      while (i < lines.length && /^>\s?/.test(lines[i])) {
-        qLines.push(lines[i].replace(/^>\s?/, ""));
-        i++;
-      }
-      blocks.push(
-        html`<blockquote class="md-quote">${renderInline(qLines.join("\n"), cb)}</blockquote>`,
-      );
-      continue;
-    }
-
-    if (/^\s*[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*]\s+/, ""));
-        i++;
-      }
-      blocks.push(
-        html`<ul class="md-list">
-          ${items.map((item) => html`<li>${renderInline(item, cb)}</li>`)}
-        </ul>`,
-      );
-      continue;
-    }
-
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push(
-        html`<ol class="md-list">
-          ${items.map((item) => html`<li>${renderInline(item, cb)}</li>`)}
-        </ol>`,
-      );
-      continue;
-    }
-
-    const para: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== "" &&
-      !isTableStart(lines, i) &&
-      !/^(#{1,3})\s+/.test(lines[i]) &&
-      !/^>\s?/.test(lines[i]) &&
-      !/^\s*[-*]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
-    ) {
-      para.push(lines[i]);
-      i++;
-    }
-    blocks.push(html`<p class="md-p">${renderInline(para.join("\n"), cb)}</p>`);
+    case "code":
+      return renderCodeBlock(token as Tokens.Code, ctx);
+    case "table":
+      return renderTable(token as Tokens.Table, ctx);
+    case "blockquote":
+      return html`<blockquote class="md-quote">
+        ${renderBlockTokens((token as Tokens.Blockquote).tokens, ctx)}
+      </blockquote>`;
+    case "list":
+      return renderList(token as Tokens.List, ctx);
+    case "hr":
+      return html`<hr class="md-hr" />`;
+    case "html":
+      return html`<p class="md-p">${(token as Tokens.HTML).raw}</p>`;
+    default:
+      return "raw" in token && typeof token.raw === "string" && token.raw.trim()
+        ? html`<p class="md-p">${token.raw}</p>`
+        : nothing;
   }
-
-  return blocks;
 }
 
-/** Renders assistant markdown safely into Lit templates without innerHTML. */
+function renderBlockTokens(tokens: Token[], ctx: RenderContext): RenderNode[] {
+  return tokens.map((token) => renderBlockToken(token, ctx));
+}
+
+/** Parses inline code, emphasis, strikethrough, and safe http(s) links into Lit nodes. */
+export function renderInline(text: string, cb?: MarkdownCallbacks): RenderNode[] {
+  const tokens = marked.Lexer.lexInline(text, { gfm: true });
+  return renderInlineTokens(tokens, { keyPrefix: "inline", codeIndex: 0, cb });
+}
+
+/** Renders assistant GFM markdown safely into Lit templates without innerHTML. */
 export function renderMarkdown(
   src: string,
   keyPrefix: string,
   cb?: MarkdownCallbacks,
 ): TemplateResult {
-  const segments = splitFences(src);
-  return html`${segments.map((seg, idx) => {
-    if (seg.kind === "text") {
-      return renderTextBlocks(seg.body, cb);
-    }
-    const copyKey = `${keyPrefix}-code-${idx}`;
-    const isCopied = cb?.copiedKey === copyKey;
-    return html`
-      <div class="md-code-block">
-        <div class="md-code-head">
-          <span class="md-code-lang">${seg.lang || "text"}</span>
-          ${
-            cb?.onCopyCode
-              ? html`<button
-                  type="button"
-                  class="md-copy-btn"
-                  aria-label="Copy code"
-                  @click=${() => cb.onCopyCode?.(copyKey, seg.code)}
-                >
-                  ${isCopied ? checkIcon(12) : copyIcon(12)}
-                  <span>${isCopied ? "Copied" : "Copy"}</span>
-                </button>`
-              : nothing
-          }
-        </div>
-        <pre class="md-pre"><code>${highlightCode(seg.lang, seg.code)}</code></pre>
-      </div>
-    `;
-  })}`;
+  const tokens = marked.lexer(src, { gfm: true, breaks: false });
+  const ctx: RenderContext = { keyPrefix, codeIndex: 0, cb };
+  return html`${renderBlockTokens(tokens, ctx)}`;
 }

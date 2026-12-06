@@ -132,4 +132,119 @@ describe("chat-markdown", () => {
     expect(container.querySelectorAll("table th").length).toBe(2);
     expect(container.querySelectorAll("table tbody tr").length).toBe(1);
   });
+
+  it("renders hr, h4-h6, strikethrough, and task lists", () => {
+    const container = document.createElement("div");
+    const md = [
+      "#### Detail",
+      "###### Note",
+      "",
+      "---",
+      "",
+      "This is ~~old~~ text.",
+      "",
+      "- [x] Done",
+      "- [ ] Todo",
+    ].join("\n");
+
+    render(renderMarkdown(md, "m9"), container);
+
+    expect(container.querySelector("h4.md-h4")?.textContent).toBe("Detail");
+    expect(container.querySelector("h6.md-h6")?.textContent).toBe("Note");
+    expect(container.querySelector("hr.md-hr")).not.toBeNull();
+    expect(container.querySelector("del.md-del")?.textContent).toBe("old");
+    const checks = Array.from(
+      container.querySelectorAll("input.md-task-check"),
+    ) as HTMLInputElement[];
+    expect(checks.length).toBe(2);
+    expect(checks[0].checked).toBe(true);
+    expect(checks[1].checked).toBe(false);
+    const taskTexts = Array.from(container.querySelectorAll(".md-task-item")).map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(taskTexts).toEqual(["Done", "Todo"]);
+  });
+
+  it("renders nested lists and ordered lists with custom start", () => {
+    const container = document.createElement("div");
+    const md = ["- parent", "  - child", "", "3. third", "4. fourth"].join("\n");
+
+    render(renderMarkdown(md, "m10"), container);
+
+    expect(container.querySelectorAll("ul.md-list ul.md-list li").length).toBe(1);
+    const ol = container.querySelector("ol.md-list") as HTMLOListElement;
+    expect(ol).not.toBeNull();
+    expect(ol.getAttribute("start")).toBe("3");
+  });
+
+  it("renders nested inline formatting, bare autolinks, and backslash escapes", () => {
+    const container = document.createElement("div");
+    const md =
+      "**`code`** and **[link](https://example.com)** and ***both*** and https://example.org and \\*literal\\*";
+
+    render(renderMarkdown(md, "m11"), container);
+
+    expect(container.querySelector("strong code.inline-code")?.textContent).toBe("code");
+    expect(container.querySelector("strong a.md-link")?.getAttribute("href")).toBe(
+      "https://example.com",
+    );
+    expect(container.querySelector("strong em, em strong")?.textContent).toBe("both");
+    const links = Array.from(container.querySelectorAll("a.md-link")).map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(links).toContain("https://example.org");
+    expect(container.textContent).toContain("*literal*");
+  });
+
+  it("handles escaped pipes and inline code pipes inside tables", () => {
+    const container = document.createElement("div");
+    const md = ["| Expr | Escaped |", "| --- | --- |", "| `a \\| b` | x \\| y |"].join("\n");
+
+    render(renderMarkdown(md, "m12"), container);
+
+    const cells = Array.from(container.querySelectorAll("table tbody td")).map((td) =>
+      td.textContent?.trim(),
+    );
+    expect(cells).toEqual(["a | b", "x | y"]);
+  });
+
+  it("renders nested blocks inside blockquotes", () => {
+    const container = document.createElement("div");
+    const md = ["> - item", ">", "> **bold**"].join("\n");
+
+    render(renderMarkdown(md, "m13"), container);
+
+    expect(container.querySelector("blockquote.md-quote ul.md-list li")?.textContent).toBe("item");
+    expect(container.querySelector("blockquote.md-quote strong")?.textContent).toBe("bold");
+  });
+
+  it("preserves entities without double escaping and blocks raw html scripts", () => {
+    const container = document.createElement("div");
+    const md = [
+      "`a < b && c > d`",
+      "",
+      "```go",
+      "type Filter func(<-chan string)",
+      "```",
+      "",
+      "<script>alert(1)</script>",
+    ].join("\n");
+
+    render(renderMarkdown(md, "m14"), container);
+
+    expect(container.querySelector("code.inline-code")?.textContent).toBe("a < b && c > d");
+    expect(container.querySelector(".md-pre code")?.textContent).toBe(
+      "type Filter func(<-chan string)",
+    );
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  it("does not inject template newlines or indentation into paragraphs or inline code", () => {
+    const container = document.createElement("div");
+    render(renderMarkdown("Hello `world`", "m15"), container);
+
+    expect(container.querySelector("p.md-p")?.textContent).toBe("Hello world");
+    expect(container.querySelector("code.inline-code")?.textContent).toBe("world");
+  });
 });

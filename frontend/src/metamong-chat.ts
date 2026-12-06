@@ -1701,7 +1701,10 @@ export class MetamongChat extends LitElement {
       }
       .md-h1,
       .md-h2,
-      .md-h3 {
+      .md-h3,
+      .md-h4,
+      .md-h5,
+      .md-h6 {
         margin: 8px 0 0;
         font-weight: 600;
         line-height: 1.4;
@@ -1716,12 +1719,45 @@ export class MetamongChat extends LitElement {
       .md-h3 {
         font-size: 13.5px;
       }
+      .md-h4,
+      .md-h5,
+      .md-h6 {
+        font-size: 13px;
+        color: #d8dce4;
+      }
+      .md-hr {
+        border: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        margin: 4px 0;
+      }
+      .md-del {
+        color: #9ca3af;
+        text-decoration: line-through;
+      }
       .md-list {
         margin: 0;
         padding-left: 20px;
         display: flex;
         flex-direction: column;
         gap: 6px;
+      }
+      .md-list .md-list {
+        margin-top: 4px;
+      }
+      .md-list li > .md-code-block {
+        margin-top: 8px;
+      }
+      .md-task-item {
+        list-style: none;
+        margin-left: -20px;
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+      }
+      .md-task-check {
+        margin-top: 3px;
+        accent-color: #60a5fa;
+        pointer-events: none;
       }
       .md-quote {
         margin: 0;
@@ -1730,7 +1766,9 @@ export class MetamongChat extends LitElement {
         background: rgba(255, 255, 255, 0.03);
         border-radius: 0 6px 6px 0;
         color: #b4b7c0;
-        white-space: pre-wrap;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
       }
       .md-table-wrap {
         overflow-x: auto;
