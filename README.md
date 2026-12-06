@@ -1,6 +1,10 @@
-# Metamong
+<p align="center">
+  <img src="build/appicon.png" alt="Metamong logo" width="96" height="96" />
+</p>
 
-**A live declarative UI & chart canvas for AI agents on macOS.**
+<h1 align="center">Metamong</h1>
+
+<p align="center"><strong>A live declarative UI &amp; chart canvas for AI agents on macOS.</strong></p>
 
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Wails v3](https://img.shields.io/badge/Wails-v3-DF0000)](https://v3.wails.io)
