@@ -887,11 +887,12 @@ func (s *SessionService) RunBash(sessionID, command string) (pirpc.BashResult, e
 
 	s.c.mu.Lock()
 	m.chat.messages = append(m.chat.messages, ChatMessage{
-		ID:        m.chat.nextID("a"),
-		Role:      "assistant",
-		Text:      md,
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-		IsError:   res.ExitCode != 0,
+		ID:         m.chat.nextID("a"),
+		Role:       "assistant",
+		Text:       md,
+		Timestamp:  time.Now().UTC().Format(time.RFC3339),
+		DurationMs: max(1, durMs),
+		IsError:    res.ExitCode != 0,
 		Tools: []ToolCallItem{{
 			ID:         m.chat.nextID("sh"),
 			Name:       "bash",

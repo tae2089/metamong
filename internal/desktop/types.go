@@ -107,15 +107,16 @@ type ToolCallItem struct {
 
 // ChatMessage is one user, assistant, or system entry rendered in the chat pane.
 type ChatMessage struct {
-	ID        string         `json:"id"`
-	Role      string         `json:"role"`
-	Text      string         `json:"text"`
-	Thinking  string         `json:"thinking,omitempty"`
-	Timestamp string         `json:"timestamp,omitempty"`
-	Streaming bool           `json:"streaming,omitempty"`
-	IsError   bool           `json:"is_error,omitempty"`
-	Compacted bool           `json:"compacted,omitempty"`
-	Tools     []ToolCallItem `json:"tools,omitempty"`
+	ID         string         `json:"id"`
+	Role       string         `json:"role"`
+	Text       string         `json:"text"`
+	Thinking   string         `json:"thinking,omitempty"`
+	Timestamp  string         `json:"timestamp,omitempty"`
+	DurationMs int64          `json:"duration_ms,omitempty"`
+	Streaming  bool           `json:"streaming,omitempty"`
+	IsError    bool           `json:"is_error,omitempty"`
+	Compacted  bool           `json:"compacted,omitempty"`
+	Tools      []ToolCallItem `json:"tools,omitempty"`
 }
 
 // ChatMessages is the chat:messages event payload.

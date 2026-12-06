@@ -21,6 +21,7 @@ type chatState struct {
 	messages  []ChatMessage
 	nextSeq   int
 	activeIdx int // index of currently streaming assistant message, or -1
+	turnStart time.Time
 	toolIndex map[string]toolLoc
 	lastUsage *UsageInfo
 }
@@ -187,7 +188,11 @@ func (cs *chatState) applyEvent(ev pirpc.Event) (changed bool, usage *UsageInfo)
 	case "agent_settled":
 		if cs.activeIdx >= 0 && cs.activeIdx < len(cs.messages) {
 			cs.messages[cs.activeIdx].Streaming = false
+			if cs.messages[cs.activeIdx].DurationMs == 0 && !cs.turnStart.IsZero() {
+				cs.messages[cs.activeIdx].DurationMs = max(1, time.Since(cs.turnStart).Milliseconds())
+			}
 			cs.activeIdx = -1
+			cs.turnStart = time.Time{}
 			return true, nil
 		}
 	}
@@ -224,6 +229,7 @@ func (cs *chatState) onMessageStart(raw json.RawMessage) bool {
 		}
 		m.Streaming = true
 		cs.activeIdx = len(cs.messages)
+		cs.turnStart = time.Now()
 		cs.messages = append(cs.messages, m)
 		return true
 	}
@@ -290,6 +296,34 @@ func (cs *chatState) onMessageUpdate(raw json.RawMessage) (bool, *UsageInfo) {
 	return false, usage
 }
 
+func (cs *chatState) elapsedMs(existing int64) int64 {
+	if existing > 0 || cs.turnStart.IsZero() {
+		return existing
+	}
+	return max(1, time.Since(cs.turnStart).Milliseconds())
+}
+
+func (cs *chatState) finishAssistantMessage(rawMsg json.RawMessage) {
+	prevID := cs.messages[cs.activeIdx].ID
+	prevTools := cs.messages[cs.activeIdx].Tools
+	if decoded, ok := decodePiAssistantMessage(rawMsg, prevID); ok {
+		decoded.Streaming = false
+		decoded.DurationMs = cs.elapsedMs(decoded.DurationMs)
+		decoded.Tools = mergeTools(prevTools, decoded.Tools)
+		cs.messages[cs.activeIdx] = decoded
+		for ti, tc := range decoded.Tools {
+			if tc.ID != "" {
+				cs.toolIndex[tc.ID] = toolLoc{msgIdx: cs.activeIdx, toolIdx: ti}
+			}
+		}
+	} else {
+		cs.messages[cs.activeIdx].Streaming = false
+		cs.messages[cs.activeIdx].DurationMs = cs.elapsedMs(cs.messages[cs.activeIdx].DurationMs)
+	}
+	cs.activeIdx = -1
+	cs.turnStart = time.Time{}
+}
+
 func (cs *chatState) onMessageEnd(raw json.RawMessage) bool {
 	var body struct {
 		Message json.RawMessage `json:"message"`
@@ -304,21 +338,7 @@ func (cs *chatState) onMessageEnd(raw json.RawMessage) bool {
 		return false
 	}
 	if hdr.Role == "assistant" && cs.activeIdx >= 0 && cs.activeIdx < len(cs.messages) {
-		prevID := cs.messages[cs.activeIdx].ID
-		prevTools := cs.messages[cs.activeIdx].Tools
-		if decoded, ok := decodePiAssistantMessage(body.Message, prevID); ok {
-			decoded.Streaming = false
-			decoded.Tools = mergeTools(prevTools, decoded.Tools)
-			cs.messages[cs.activeIdx] = decoded
-			for ti, tc := range decoded.Tools {
-				if tc.ID != "" {
-					cs.toolIndex[tc.ID] = toolLoc{msgIdx: cs.activeIdx, toolIdx: ti}
-				}
-			}
-		} else {
-			cs.messages[cs.activeIdx].Streaming = false
-		}
-		cs.activeIdx = -1
+		cs.finishAssistantMessage(body.Message)
 		return true
 	}
 	if hdr.Role == "toolResult" {
@@ -481,6 +501,7 @@ func decodePiAssistantMessage(raw json.RawMessage, id string) (ChatMessage, bool
 		StopReason   string            `json:"stopReason"`
 		ErrorMessage string            `json:"errorMessage"`
 		Timestamp    int64             `json:"timestamp"`
+		DurationMs   int64             `json:"durationMs"`
 	}
 	if json.Unmarshal(raw, &body) != nil {
 		return ChatMessage{}, false
@@ -523,13 +544,14 @@ func decodePiAssistantMessage(raw json.RawMessage, id string) (ChatMessage, bool
 		text = body.ErrorMessage
 	}
 	return ChatMessage{
-		ID:        id,
-		Role:      "assistant",
-		Text:      text,
-		Thinking:  strings.Join(thinkParts, "\n"),
-		Timestamp: formatMillis(body.Timestamp),
-		IsError:   isErr,
-		Tools:     tools,
+		ID:         id,
+		Role:       "assistant",
+		Text:       text,
+		Thinking:   strings.Join(thinkParts, "\n"),
+		Timestamp:  formatMillis(body.Timestamp),
+		DurationMs: body.DurationMs,
+		IsError:    isErr,
+		Tools:      tools,
 	}, true
 }
 

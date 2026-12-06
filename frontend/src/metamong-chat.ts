@@ -576,20 +576,29 @@ export class MetamongChat extends LitElement {
     `;
   }
 
+  private formatDuration(ms: number): string {
+    if (ms >= 60000) {
+      const mins = Math.floor(ms / 60000);
+      const secs = Math.round((ms % 60000) / 1000);
+      return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+    }
+    if (ms >= 1000) {
+      const secs = ms >= 10000 ? Math.round(ms / 1000) : Number((ms / 1000).toFixed(1));
+      return `${secs}s`;
+    }
+    return `${ms}ms`;
+  }
+
   private formatWorkLabel(m: ChatMessage): string {
     const tools = m.tools ?? [];
     const running = m.streaming || tools.some((t) => t.running);
-    const totalMs = tools.reduce((acc, t) => acc + (t.duration_ms ?? 0), 0);
     if (running) {
       return msg("Working…");
     }
-    if (totalMs >= 1000) {
-      const secs =
-        totalMs >= 10000 ? Math.round(totalMs / 1000) : Number((totalMs / 1000).toFixed(1));
-      return `${secs}s ${msg("work completed")}`;
-    }
+    const toolMs = tools.reduce((acc, t) => acc + (t.duration_ms ?? 0), 0);
+    const totalMs = m.duration_ms && m.duration_ms > 0 ? m.duration_ms : toolMs;
     if (totalMs > 0) {
-      return `${totalMs}ms ${msg("work completed")}`;
+      return `${this.formatDuration(totalMs)} ${msg("work completed")}`;
     }
     if (tools.length > 0) {
       return `${tools.length} ${msg("steps completed")}`;
@@ -608,7 +617,11 @@ export class MetamongChat extends LitElement {
     const tools = m.tools ?? [];
     const hasTools = tools.length > 0;
     const hasThinking = Boolean(m.thinking);
-    if (!hasTools && !hasThinking) return "";
+    const hasDuration = Boolean(m.duration_ms && m.duration_ms > 0);
+    if (!hasTools && !hasThinking) {
+      if (!hasDuration) return "";
+      return html`<div class="work-summary-static">${this.formatWorkLabel(m)}</div>`;
+    }
     const allDone = !m.streaming && tools.every((t) => !t.running);
 
     return html`
@@ -677,7 +690,7 @@ export class MetamongChat extends LitElement {
         ${m.streaming ? html`<span class="stream-cursor" aria-label=${msg("Streaming")}></span>` : ""}
         ${
           !isAssistant && m.text
-            ? html`<div class="msg-footer msg-footer-user">
+            ? html`<div class="msg-footer msg-footer-user ${isCopied ? "copied" : ""}">
                 <button
                   type="button"
                   class="msg-icon-btn"
@@ -702,7 +715,7 @@ export class MetamongChat extends LitElement {
         }
         ${
           isAssistant && m.text && !m.streaming
-            ? html`<div class="msg-footer">
+            ? html`<div class="msg-footer msg-footer-assistant ${isCopied ? "copied" : ""}">
                 <button
                   type="button"
                   class="msg-icon-btn"
@@ -1315,6 +1328,29 @@ export class MetamongChat extends LitElement {
       .msg-footer-user {
         justify-content: flex-end;
         padding-right: 4px;
+        opacity: 0;
+        transition: opacity 140ms ease;
+      }
+      .msg-user:hover .msg-footer-user,
+      .msg-user:focus-within .msg-footer-user,
+      .msg-footer-user.copied {
+        opacity: 1;
+      }
+      .msg-footer-assistant {
+        opacity: 0.72;
+        transition: opacity 140ms ease;
+      }
+      .msg-assistant:hover .msg-footer-assistant,
+      .msg-assistant:focus-within .msg-footer-assistant,
+      .msg-footer-assistant.copied {
+        opacity: 1;
+      }
+      .work-summary-static {
+        font-size: 12.5px;
+        color: #8b8d96;
+        padding-bottom: 8px;
+        margin-bottom: 4px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
       .msg-assistant {
         align-self: stretch;

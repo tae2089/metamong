@@ -25,6 +25,7 @@ export interface ChatMessage {
     "text": string;
     "thinking"?: string;
     "timestamp"?: string;
+    "duration_ms"?: number;
     "streaming"?: boolean;
     "is_error"?: boolean;
     "compacted"?: boolean;
