@@ -385,4 +385,89 @@ describe("metamong-chat (Pi RPC)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("navigates restored session prompt history with ArrowUp and ArrowDown", async () => {
+    listMessages.mockResolvedValue([
+      { id: "u1", role: "user", text: "First prompt" },
+      { id: "a1", role: "assistant", text: "Reply 1" },
+      { id: "u2", role: "user", text: "Second prompt" },
+    ]);
+    const el = await mount();
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    ta.value = "Unsent draft";
+    ta.dispatchEvent(new Event("input"));
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    await el.updateComplete;
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("Second prompt");
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("First prompt");
+
+    // Clamps at oldest entry
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("First prompt");
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("Second prompt");
+
+    // Restores unsent draft at bottom
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("Unsent draft");
+  });
+
+  it("does not override multiline caret navigation or slash command palette", async () => {
+    listMessages.mockResolvedValue([{ id: "u1", role: "user", text: "Previous prompt" }]);
+    const el = await mount();
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    ta.value = "line 1\nline 2";
+    ta.dispatchEvent(new Event("input"));
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    await el.updateComplete;
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("line 1\nline 2");
+
+    // Slash palette still takes priority over prompt history
+    ta.value = "/";
+    ta.dispatchEvent(new Event("input"));
+    ta.setSelectionRange(1, 1);
+    await el.updateComplete;
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("/");
+  });
+
+  it("records newly sent prompts in session history and deduplicates consecutive repeats", async () => {
+    const el = await mount();
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    for (const text of ["Alpha", "Beta", "Beta"]) {
+      ta.value = text;
+      ta.dispatchEvent(new Event("input"));
+      await el.updateComplete;
+      ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await Promise.resolve();
+      await el.updateComplete;
+    }
+
+    ta.setSelectionRange(0, 0);
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("Beta");
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("Alpha");
+  });
 });

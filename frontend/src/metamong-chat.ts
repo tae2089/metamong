@@ -1,5 +1,6 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
+import { onFirstLine, onLastLine } from "./caret-line";
 import { renderMarkdown } from "./chat-markdown";
 import { errorText } from "./errors";
 import {
@@ -155,6 +156,9 @@ export class MetamongChat extends LitElement {
   private workingStartMs = 0;
   private elapsedTimer?: ReturnType<typeof setInterval>;
   private findRanges: Range[] = [];
+  private promptHistory: string[] = [];
+  private historyIndex = -1;
+  private historySavedDraft = "";
 
   constructor() {
     super();
@@ -253,6 +257,8 @@ export class MetamongChat extends LitElement {
       this.showForkMenu = false;
       this.stickToBottom = true;
       this.showScrollBottom = false;
+      this.promptHistory = [];
+      this.resetHistoryNav();
       void this.loadSessionData();
     } else if (
       changed.has("status") &&
@@ -320,6 +326,13 @@ export class MetamongChat extends LitElement {
       if (this.sessionId !== sid) return;
       this.messages = msgs;
       this.permissions = perms;
+      this.promptHistory = [];
+      for (const m of msgs) {
+        if (m.role === "user") {
+          this.pushPromptHistory(m.text);
+        }
+      }
+      this.resetHistoryNav();
       this.scrollToBottom();
     } catch (err) {
       if (this.sessionId === sid) {
@@ -387,6 +400,7 @@ export class MetamongChat extends LitElement {
 
     if (raw === "/clear") {
       this.draft = "";
+      this.resetHistoryNav();
       if (await confirmConversationClear()) {
         await this.runAction(() => clearSession(this.sessionId));
       }
@@ -395,11 +409,13 @@ export class MetamongChat extends LitElement {
     if (raw === "/compact" || raw.startsWith("/compact ")) {
       const instr = raw.slice("/compact".length).trim();
       this.draft = "";
+      this.resetHistoryNav();
       await this.runAction(() => compactSession(this.sessionId, instr));
       return;
     }
     if (raw === "/fork") {
       this.draft = "";
+      this.resetHistoryNav();
       await this.openForkMenu();
       return;
     }
@@ -411,6 +427,8 @@ export class MetamongChat extends LitElement {
       this.sending = true;
       try {
         await runBash(this.sessionId, cmd);
+        this.pushPromptHistory(raw);
+        this.resetHistoryNav();
       } catch (err) {
         this.draft = prevDraft;
         this.error = errorText(err);
@@ -438,6 +456,10 @@ export class MetamongChat extends LitElement {
       } else {
         await sendMessage(this.sessionId, text);
       }
+      if (raw) {
+        this.pushPromptHistory(raw);
+      }
+      this.resetHistoryNav();
       this.revokeAllPreviews(prevAttachments);
     } catch (err) {
       this.draft = prevDraft;
@@ -500,6 +522,7 @@ export class MetamongChat extends LitElement {
   private async handleInput(e: Event): Promise<void> {
     const target = e.target as HTMLTextAreaElement;
     this.draft = target.value;
+    this.resetHistoryNav();
     this.slashIndex = 0;
     this.slashDismissed = false;
     this.syncTextareaHeight();
@@ -665,6 +688,31 @@ export class MetamongChat extends LitElement {
     ta?.focus();
   }
 
+  private resetHistoryNav(): void {
+    this.historyIndex = -1;
+    this.historySavedDraft = "";
+  }
+
+  private pushPromptHistory(text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (this.promptHistory[this.promptHistory.length - 1] !== trimmed) {
+      this.promptHistory.push(trimmed);
+    }
+  }
+
+  private applyHistoryDraft(text: string, ta: HTMLTextAreaElement): void {
+    this.draft = text;
+    ta.value = text;
+    this.slashDismissed = true;
+    this.syncTextareaHeight();
+    const end = text.length;
+    ta.setSelectionRange(end, end);
+    void this.updateComplete.then(() => {
+      ta.setSelectionRange(end, end);
+    });
+  }
+
   private handleKeyDown(e: KeyboardEvent): void {
     const slashItems = this.filteredSlashCommands();
     if (slashItems.length > 0 && !e.isComposing) {
@@ -695,6 +743,55 @@ export class MetamongChat extends LitElement {
         if (chosen && !exact) {
           e.preventDefault();
           this.selectSlashCommand(chosen);
+          return;
+        }
+      }
+    }
+
+    if (
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      !e.isComposing &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey
+    ) {
+      const ta =
+        e.target instanceof HTMLTextAreaElement
+          ? e.target
+          : this.renderRoot.querySelector("textarea");
+      if (ta && ta.selectionStart === ta.selectionEnd) {
+        if (
+          e.key === "ArrowUp" &&
+          this.promptHistory.length > 0 &&
+          !ta.value.slice(0, ta.selectionStart).includes("\n") &&
+          onFirstLine(ta, ta.selectionStart)
+        ) {
+          e.preventDefault();
+          if (this.historyIndex === -1) {
+            this.historySavedDraft = this.draft;
+            this.historyIndex = this.promptHistory.length - 1;
+          } else if (this.historyIndex > 0) {
+            this.historyIndex -= 1;
+          }
+          this.applyHistoryDraft(this.promptHistory[this.historyIndex], ta);
+          return;
+        }
+        if (
+          e.key === "ArrowDown" &&
+          this.historyIndex !== -1 &&
+          !ta.value.slice(ta.selectionEnd).includes("\n") &&
+          onLastLine(ta, ta.selectionEnd)
+        ) {
+          e.preventDefault();
+          if (this.historyIndex < this.promptHistory.length - 1) {
+            this.historyIndex += 1;
+            this.applyHistoryDraft(this.promptHistory[this.historyIndex], ta);
+          } else {
+            const restored = this.historySavedDraft;
+            this.resetHistoryNav();
+            this.applyHistoryDraft(restored, ta);
+          }
           return;
         }
       }
