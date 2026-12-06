@@ -349,6 +349,36 @@ func (c *Client) FollowUp(ctx context.Context, message string, images []ImageCon
 	return err
 }
 
+// BashResult holds the result of a direct Pi RPC `bash` command.
+type BashResult struct {
+	Output    string `json:"output"`
+	ExitCode  int    `json:"exitCode"`
+	Cancelled bool   `json:"cancelled"`
+	Truncated bool   `json:"truncated"`
+}
+
+// Bash executes a shell command directly via Pi's RPC `bash` command.
+func (c *Client) Bash(ctx context.Context, command string) (BashResult, error) {
+	data, err := c.Call(ctx, map[string]any{
+		"type":    "bash",
+		"command": command,
+	})
+	if err != nil {
+		return BashResult{}, err
+	}
+	var res BashResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		return BashResult{}, fmt.Errorf("decode bash: %w", err)
+	}
+	return res, nil
+}
+
+// AbortBash cancels an in-flight RPC `bash` execution.
+func (c *Client) AbortBash(ctx context.Context) error {
+	_, err := c.Call(ctx, map[string]any{"type": "abort_bash"})
+	return err
+}
+
 // Abort cancels the active generation or tool execution.
 func (c *Client) Abort(ctx context.Context) error {
 	_, err := c.Call(ctx, map[string]any{"type": "abort"})

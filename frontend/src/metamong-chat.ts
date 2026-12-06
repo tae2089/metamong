@@ -1,7 +1,25 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
+import { renderMarkdown } from "./chat-markdown";
 import { errorText } from "./errors";
-import { arrowUpIcon, checkIcon, chevronIcon, plusIcon, shieldIcon, stopIcon } from "./icons";
+import {
+  arrowUpIcon,
+  checkIcon,
+  chevronIcon,
+  copyIcon,
+  forkIcon,
+  globeIcon,
+  pencilIcon,
+  plusIcon,
+  rewindIcon,
+  screenIcon,
+  searchIcon,
+  shieldIcon,
+  sparkleIcon,
+  stopIcon,
+  terminalIcon,
+  wrenchIcon,
+} from "./icons";
 import "./metamong-usage-ring";
 import { controls } from "./styles";
 import {
@@ -10,6 +28,7 @@ import {
   clearSession,
   compactSession,
   confirmConversationClear,
+  copyCanvasRequest,
   forkSession,
   interruptSession,
   listAvailableModels,
@@ -19,7 +38,9 @@ import {
   listPermissions,
   onChatMessages,
   onPermissionsChanged,
+  openURL,
   resolvePermission,
+  runBash,
   saveAttachment,
   searchSessionFiles,
   sendMessage,
@@ -83,6 +104,7 @@ export class MetamongChat extends LitElement {
     showForkMenu: { state: true },
     slashIndex: { state: true },
     slashDismissed: { state: true },
+    copiedKey: { state: true },
     mentionFiles: { state: true },
     denyReasons: { state: true },
   };
@@ -105,11 +127,13 @@ export class MetamongChat extends LitElement {
   declare private showForkMenu: boolean;
   declare private slashIndex: number;
   declare private slashDismissed: boolean;
+  declare private copiedKey: string;
   declare private mentionFiles: string[];
   declare private denyReasons: Record<string, string>;
 
   private offChat?: () => void;
   private offPerms?: () => void;
+  private copyTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     super();
@@ -129,6 +153,7 @@ export class MetamongChat extends LitElement {
     this.showForkMenu = false;
     this.slashIndex = 0;
     this.slashDismissed = false;
+    this.copiedKey = "";
     this.mentionFiles = [];
     this.denyReasons = {};
   }
@@ -154,6 +179,7 @@ export class MetamongChat extends LitElement {
   override disconnectedCallback(): void {
     window.removeEventListener("pointerdown", this.handleOutsidePointerDown);
     window.removeEventListener("keydown", this.handleWindowKeyDown);
+    if (this.copyTimer) clearTimeout(this.copyTimer);
     this.offChat?.();
     this.offPerms?.();
     super.disconnectedCallback();
@@ -280,6 +306,22 @@ export class MetamongChat extends LitElement {
     if (raw === "/fork") {
       this.draft = "";
       await this.openForkMenu();
+      return;
+    }
+    if (raw.startsWith("!")) {
+      const cmd = raw.slice(1).trim();
+      if (!cmd) return;
+      const prevDraft = this.draft;
+      this.draft = "";
+      this.sending = true;
+      try {
+        await runBash(this.sessionId, cmd);
+      } catch (err) {
+        this.draft = prevDraft;
+        this.error = errorText(err);
+      } finally {
+        this.sending = false;
+      }
       return;
     }
 
@@ -460,16 +502,130 @@ export class MetamongChat extends LitElement {
     }
   }
 
+  private async copyText(key: string, text: string): Promise<void> {
+    try {
+      await copyCanvasRequest(text);
+    } catch {
+      try {
+        await navigator.clipboard?.writeText(text);
+      } catch {
+        return;
+      }
+    }
+    this.copiedKey = key;
+    if (this.copyTimer) clearTimeout(this.copyTimer);
+    this.copyTimer = setTimeout(() => {
+      if (this.copiedKey === key) this.copiedKey = "";
+    }, 1800);
+  }
+
+  private toolIcon(name: string) {
+    const n = name.toLowerCase();
+    if (n.includes("render_ui") || n.includes("request_input") || n.includes("canvas")) {
+      return screenIcon(13);
+    }
+    if (n.includes("bash") || n.includes("shell") || n.includes("exec")) {
+      return terminalIcon(13);
+    }
+    if (n.includes("edit") || n.includes("write")) {
+      return pencilIcon(13);
+    }
+    if (n.includes("search") || n.includes("grep") || n.includes("find") || n.includes("glob")) {
+      return searchIcon(13);
+    }
+    if (n.includes("web") || n.includes("fetch") || n.includes("http")) {
+      return globeIcon(13);
+    }
+    return wrenchIcon(13);
+  }
+
   private renderTool(t: ToolCallItem) {
     return html`
       <details class="tool ${t.is_error ? "tool-err" : ""}">
         <summary>
-          <span class="tool-dot ${t.running ? "running" : ""}"></span>
-          <span class="tool-name">${t.name}</span>
-          ${t.args ? html`<span class="tool-args">${t.args}</span>` : ""}
+          <span class="tool-icon ${t.running ? "running" : ""}">${this.toolIcon(t.name)}</span>
+          <span class="tool-label">
+            <span class="tool-name">${t.name}</span>
+            ${t.args ? html`<span class="tool-args">${t.args}</span>` : ""}
+          </span>
           ${t.duration_ms ? html`<span class="tool-dur">${t.duration_ms}ms</span>` : ""}
+          ${t.running ? html`<span class="tool-dot running"></span>` : ""}
+          ${t.output ? html`<span class="tool-chev" aria-hidden="true">›</span>` : ""}
         </summary>
         ${t.output ? html`<pre class="tool-out">${t.output}</pre>` : ""}
+      </details>
+    `;
+  }
+
+  private formatWorkLabel(m: ChatMessage): string {
+    const tools = m.tools ?? [];
+    const running = m.streaming || tools.some((t) => t.running);
+    const totalMs = tools.reduce((acc, t) => acc + (t.duration_ms ?? 0), 0);
+    if (running) {
+      return msg("Working…");
+    }
+    if (totalMs >= 1000) {
+      const secs =
+        totalMs >= 10000 ? Math.round(totalMs / 1000) : Number((totalMs / 1000).toFixed(1));
+      return `${secs}s ${msg("work completed")}`;
+    }
+    if (totalMs > 0) {
+      return `${totalMs}ms ${msg("work completed")}`;
+    }
+    if (tools.length > 0) {
+      return `${tools.length} ${msg("steps completed")}`;
+    }
+    return msg("Thinking completed");
+  }
+
+  private formatTimestamp(ts?: string): string {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  private renderWorkSummary(m: ChatMessage) {
+    const tools = m.tools ?? [];
+    const hasTools = tools.length > 0;
+    const hasThinking = Boolean(m.thinking);
+    if (!hasTools && !hasThinking) return "";
+    const allDone = !m.streaming && tools.every((t) => !t.running);
+
+    return html`
+      <details class="work-summary">
+        <summary class="work-toggle">
+          <span>${this.formatWorkLabel(m)}</span>
+          <span class="work-chev" aria-hidden="true">›</span>
+        </summary>
+        <div class="work-details">
+          ${
+            hasTools
+              ? html`
+                  <div class="work-group-head">
+                    <span class="tool-icon">${terminalIcon(13)}</span>
+                    <span>${tools.length} ${msg("commands ran")}</span>
+                    ${allDone ? html`<span class="work-check">${checkIcon(12)}</span>` : ""}
+                  </div>
+                  <div class="tools">${tools.map((t) => this.renderTool(t))}</div>
+                `
+              : ""
+          }
+          ${
+            hasThinking
+              ? html`
+                  <details class="thinking">
+                    <summary>
+                      <span class="think-icon">${sparkleIcon(12)}</span>
+                      <span>${msg("Thinking")}</span>
+                      <span class="tool-chev" aria-hidden="true">›</span>
+                    </summary>
+                    <pre>${m.thinking}</pre>
+                  </details>
+                `
+              : ""
+          }
+        </div>
       </details>
     `;
   }
@@ -478,25 +634,90 @@ export class MetamongChat extends LitElement {
     if (m.compacted) {
       return html`<div class="compact-divider">${msg("Conversation compacted")}</div>`;
     }
+    const copyKey = `msg-${m.id}`;
+    const isCopied = this.copiedKey === copyKey;
+    const isAssistant = m.role === "assistant";
+    const timeLabel = this.formatTimestamp(m.timestamp);
+
     return html`
       <article class="msg msg-${m.role} ${m.is_error ? "msg-err" : ""}">
+        ${isAssistant ? this.renderWorkSummary(m) : ""}
         ${
-          m.thinking
-            ? html`
-                <details class="thinking">
-                  <summary>${msg("Thinking")}</summary>
-                  <pre>${m.thinking}</pre>
-                </details>
-              `
+          m.text
+            ? isAssistant
+              ? html`<div class="msg-md">
+                  ${renderMarkdown(m.text, m.id, {
+                    copiedKey: this.copiedKey,
+                    onCopyCode: (k, code) => void this.copyText(k, code),
+                    onOpenURL: (url) => void openURL(url),
+                  })}
+                </div>`
+              : html`<div class="user-bubble">${m.text}</div>`
             : ""
         }
-        ${
-          m.tools && m.tools.length > 0
-            ? html`<div class="tools">${m.tools.map((t) => this.renderTool(t))}</div>`
-            : ""
-        }
-        ${m.text ? html`<div class="msg-text">${m.text}</div>` : ""}
         ${m.streaming ? html`<span class="stream-cursor" aria-label=${msg("Streaming")}></span>` : ""}
+        ${
+          !isAssistant && m.text
+            ? html`<div class="msg-footer msg-footer-user">
+                <button
+                  type="button"
+                  class="msg-icon-btn"
+                  aria-label=${msg("Copy message")}
+                  title=${isCopied ? msg("Copied") : msg("Copy message")}
+                  @click=${() => void this.copyText(copyKey, m.text)}
+                >
+                  ${isCopied ? checkIcon(13) : copyIcon(13)}
+                </button>
+                ${timeLabel ? html`<span class="msg-time">${timeLabel}</span>` : ""}
+                <button
+                  type="button"
+                  class="msg-icon-btn"
+                  aria-label=${msg("Rewind to this message")}
+                  title=${msg("Rewind to this message")}
+                  @click=${() => void this.openForkMenu()}
+                >
+                  ${rewindIcon(13)}
+                </button>
+              </div>`
+            : ""
+        }
+        ${
+          isAssistant && m.text && !m.streaming
+            ? html`<div class="msg-footer">
+                <button
+                  type="button"
+                  class="msg-icon-btn"
+                  aria-label=${msg("Copy message")}
+                  title=${isCopied ? msg("Copied") : msg("Copy message")}
+                  @click=${() => void this.copyText(copyKey, m.text)}
+                >
+                  ${isCopied ? checkIcon(13) : copyIcon(13)}
+                </button>
+                <button
+                  type="button"
+                  class="msg-icon-btn"
+                  aria-label=${msg("Fork conversation")}
+                  title=${msg("Fork conversation")}
+                  @click=${() => void this.openForkMenu()}
+                >
+                  ${forkIcon(13)}
+                </button>
+                <button
+                  type="button"
+                  class="msg-icon-btn"
+                  aria-label=${msg("Scroll to top")}
+                  title=${msg("Scroll to top")}
+                  @click=${() => {
+                    const scroller = this.renderRoot.querySelector(".messages");
+                    scroller?.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
+                  ${arrowUpIcon(13)}
+                </button>
+                ${timeLabel ? html`<span class="msg-time">${timeLabel}</span>` : ""}
+              </div>`
+            : ""
+        }
       </article>
     `;
   }
@@ -814,7 +1035,15 @@ export class MetamongChat extends LitElement {
 
         <div class="composer">
           ${this.renderSlashMenu()}
-          <div class="composer-box">
+          <div class="composer-box ${this.draft.trimStart().startsWith("!") ? "shell-mode" : ""}">
+            ${
+              this.draft.trimStart().startsWith("!")
+                ? html`<div class="shell-banner">
+                    <span class="shell-icon">${terminalIcon(12)}</span>
+                    <span>${msg("Shell mode · runs directly without LLM")}</span>
+                  </div>`
+                : ""
+            }
             ${
               this.attachments.length > 0
                 ? html`
@@ -846,7 +1075,7 @@ export class MetamongChat extends LitElement {
                   ? msg("Session closed.")
                   : exited
                     ? msg("Send a message to resume this session…")
-                    : msg("Ask anything… (/compact, /clear, /fork, @file)")
+                    : msg("Ask anything… (/command, !shell, @file)")
               }
               .value=${this.draft}
               ?disabled=${closed}
@@ -994,10 +1223,10 @@ export class MetamongChat extends LitElement {
       .messages {
         flex: 1;
         overflow-y: auto;
-        padding: 18px 16px 20px;
+        padding: 20px 20px 24px;
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 20px;
       }
       .empty {
         margin: auto;
@@ -1041,78 +1270,335 @@ export class MetamongChat extends LitElement {
         color: #fff;
       }
       .msg {
+        position: relative;
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 10px;
         font-size: 13.5px;
-        line-height: 1.6;
+        line-height: 1.7;
+        color: #e2e4e8;
       }
       .msg-user {
-        align-self: stretch;
-        background: rgba(255, 255, 255, 0.045);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-left: 2.5px solid #4c8dff;
-        border-radius: 8px;
-        padding: 10px 13px;
+        align-self: flex-end;
+        align-items: flex-end;
+        max-width: 82%;
+        gap: 6px;
+      }
+      .user-bubble {
+        background: #232428;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-radius: 14px;
+        padding: 10px 16px;
+        color: #f1f2f4;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .msg-footer-user {
+        justify-content: flex-end;
+        padding-right: 4px;
       }
       .msg-assistant {
         align-self: stretch;
-        padding: 2px 2px 4px;
+        padding: 0 2px;
       }
-      .msg-err .msg-text {
+      .msg-err .msg-text,
+      .msg-err .msg-md {
         color: #f87171;
       }
       .msg-text {
         white-space: pre-wrap;
         word-break: break-word;
       }
-      .thinking {
-        font-size: 12px;
+      .work-summary {
+        margin-bottom: 4px;
+      }
+      .work-toggle {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        font-size: 12.5px;
+        color: #8b8d96;
+        list-style: none;
+        user-select: none;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .work-toggle::-webkit-details-marker {
+        display: none;
+      }
+      .work-toggle:hover {
+        color: #d8dce4;
+      }
+      .work-chev {
+        font-size: 14px;
+        line-height: 1;
+        transition: transform 140ms ease;
+      }
+      .work-summary[open] > .work-toggle .work-chev {
+        transform: rotate(90deg);
+      }
+      .work-details {
+        margin-top: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .work-group-head {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
         color: #9aa0a6;
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid rgba(255, 255, 255, 0.06);
-        border-left: 2px solid rgba(167, 139, 250, 0.55);
+        padding: 3px 2px;
+      }
+      .work-check {
+        display: inline-flex;
+        color: #8b8d96;
+      }
+      .msg-footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 2px;
+        color: #8b8d96;
+      }
+      .msg-icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        padding: 0;
         border-radius: 6px;
-        padding: 6px 10px;
+        color: #8b8d96;
+        background: transparent;
+        border: 1px solid transparent;
+      }
+      .msg-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.07);
+        color: #e8eaed;
+      }
+      .msg-time {
+        font-size: 11.5px;
+        color: #7c808a;
+      }
+      .msg-md {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        word-break: break-word;
+      }
+      .md-p {
+        margin: 0;
+        white-space: pre-wrap;
+      }
+      .md-h1,
+      .md-h2,
+      .md-h3 {
+        margin: 8px 0 0;
+        font-weight: 600;
+        line-height: 1.4;
+        color: #f3f4f6;
+      }
+      .md-h1 {
+        font-size: 16px;
+      }
+      .md-h2 {
+        font-size: 14.5px;
+      }
+      .md-h3 {
+        font-size: 13.5px;
+      }
+      .md-list {
+        margin: 0;
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .md-quote {
+        margin: 0;
+        padding: 6px 12px;
+        border-left: 2.5px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.03);
+        border-radius: 0 6px 6px 0;
+        color: #b4b7c0;
+        white-space: pre-wrap;
+      }
+      .inline-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        padding: 2px 6px;
+        border-radius: 6px;
+        background: #232428;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #e6e7eb;
+      }
+      .md-link {
+        color: #60a5fa;
+        text-decoration: none;
+      }
+      .md-link:hover {
+        text-decoration: underline;
+      }
+      .md-code-block {
+        border-radius: 10px;
+        background: #0f1117;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        overflow: hidden;
+      }
+      .md-code-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 12px;
+        background: rgba(255, 255, 255, 0.035);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        font-size: 11px;
+        color: #8b8d96;
+      }
+      .md-code-lang {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        text-transform: lowercase;
+      }
+      .md-copy-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 5px;
+        color: #9aa0a6;
+      }
+      .md-copy-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+      }
+      .md-pre {
+        margin: 0;
+        padding: 12px 14px;
+        overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.55;
+        color: #d8dce4;
+      }
+      .hljs-keyword,
+      .hljs-selector-tag {
+        color: #c084fc;
+      }
+      .hljs-string,
+      .hljs-attr {
+        color: #86efac;
+      }
+      .hljs-number,
+      .hljs-literal {
+        color: #fbbf24;
+      }
+      .hljs-title,
+      .hljs-function {
+        color: #60a5fa;
+      }
+      .hljs-comment {
+        color: #6b7280;
+        font-style: italic;
+      }
+      .hljs-type,
+      .hljs-built_in {
+        color: #67e8f9;
+      }
+      .thinking {
+        font-size: 12.5px;
+        color: #8b8d96;
+        padding-left: 16px;
       }
       .thinking summary {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 3px 6px;
+        border-radius: 6px;
         cursor: pointer;
-        font-weight: 500;
-        color: #b4b7c0;
+        list-style: none;
+      }
+      .thinking summary::-webkit-details-marker {
+        display: none;
+      }
+      .thinking summary:hover {
+        background: rgba(255, 255, 255, 0.04);
+        color: #c4c7ce;
+      }
+      .think-icon {
+        display: inline-flex;
+        color: #7c808a;
       }
       .thinking pre {
         white-space: pre-wrap;
-        margin: 6px 0 0;
+        margin: 4px 0 6px 20px;
+        padding: 8px 10px;
+        background: rgba(255, 255, 255, 0.025);
+        border-left: 2px solid rgba(255, 255, 255, 0.12);
+        border-radius: 0 6px 6px 0;
         font-family: inherit;
-        line-height: 1.5;
+        font-size: 12px;
+        line-height: 1.55;
+        color: #9aa0a6;
       }
       .tools {
         display: flex;
         flex-direction: column;
-        gap: 5px;
+        gap: 2px;
+        padding-left: 16px;
       }
       .tool {
-        background: rgba(255, 255, 255, 0.03);
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        border-radius: 7px;
-        padding: 6px 10px;
-        font-size: 12px;
+        font-size: 12.5px;
+        color: #b4b7c0;
       }
-      .tool:hover {
-        border-color: rgba(255, 255, 255, 0.12);
-      }
-      .tool-err {
-        border-color: rgba(248, 113, 113, 0.4);
+      .tool-err summary {
+        color: #f87171;
       }
       .tool summary {
         display: flex;
         align-items: center;
-        gap: 7px;
+        gap: 8px;
+        padding: 3px 6px;
+        border-radius: 6px;
         cursor: pointer;
         list-style: none;
       }
       .tool summary::-webkit-details-marker {
         display: none;
+      }
+      .tool summary:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .tool-icon {
+        display: inline-flex;
+        color: #7c808a;
+        flex-shrink: 0;
+      }
+      .tool-icon.running {
+        color: #fbbf24;
+      }
+      .tool-label {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+      }
+      .tool-chev {
+        margin-left: auto;
+        font-size: 13px;
+        color: #6b7280;
+        transition: transform 140ms ease;
+        flex-shrink: 0;
+      }
+      .tool[open] > summary .tool-chev,
+      .thinking[open] > summary .tool-chev {
+        transform: rotate(90deg);
       }
       .tool-dot {
         width: 7px;
@@ -1477,6 +1963,25 @@ export class MetamongChat extends LitElement {
         box-shadow:
           0 6px 24px rgba(0, 0, 0, 0.35),
           0 0 0 2px rgba(76, 141, 255, 0.14);
+      }
+      .composer-box.shell-mode,
+      .composer-box.shell-mode:focus-within {
+        border-color: rgba(52, 211, 153, 0.6);
+        box-shadow:
+          0 6px 24px rgba(0, 0, 0, 0.35),
+          0 0 0 2px rgba(52, 211, 153, 0.15);
+      }
+      .shell-banner {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 14px 0;
+        font-size: 11px;
+        font-weight: 500;
+        color: #6ee7b7;
+      }
+      .shell-icon {
+        display: inline-flex;
       }
       .att-row {
         display: flex;

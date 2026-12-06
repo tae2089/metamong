@@ -171,6 +171,14 @@ export function ResolvePermission(sessionID: string, requestID: string, decision
 }
 
 /**
+ * RunBash executes a shell command directly via Pi RPC without invoking the LLM,
+ * and appends the command and its output to the session's chat timeline.
+ */
+export function RunBash(sessionID: string, command: string): $CancellablePromise<pirpc$0.BashResult> {
+    return $Call.ByID(973493541, sessionID, command);
+}
+
+/**
  * SaveAttachment stores data as a new file in the session's attachment
  * folder and returns its absolute path, which the chat appends to the
  * message so Claude can read it (spec §4.6). Only safe characters of the

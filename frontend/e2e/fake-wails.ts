@@ -199,6 +199,9 @@ export async function followUpSession(sessionId: string, text: string): Promise<
 }
 
 export async function interruptSession(): Promise<void> {}
+export async function runBash() {
+  return { output: "", exitCode: 0, cancelled: false, truncated: false };
+}
 
 export async function listMessages(sessionId: string): Promise<ChatMessage[]> {
   return [...(messagesBySession.get(sessionId) ?? [])];

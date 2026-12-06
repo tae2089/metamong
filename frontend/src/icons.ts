@@ -314,3 +314,11 @@ export function modsIcon(size: number) {
     <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
   </svg>`;
 }
+
+/** A git-branch fork symbol for branching from a message. */
+export function forkIcon(size: number) {
+  return strokeIcon(
+    size,
+    "M5 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3M11 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3M5 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3M5 6.5v4M11 6.5c0 2.5-6 1.5-6 4",
+  );
+}

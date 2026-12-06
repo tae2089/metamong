@@ -837,6 +837,80 @@ func (s *SessionService) FollowUp(sessionID, text string) error {
 	return m.proc.FollowUp(ctx, text, nil)
 }
 
+// RunBash executes a shell command directly via Pi RPC without invoking the LLM,
+// and appends the command and its output to the session's chat timeline.
+func (s *SessionService) RunBash(sessionID, command string) (pirpc.BashResult, error) {
+	cmdText := strings.TrimSpace(command)
+	if err := validateSendText(cmdText); err != nil {
+		return pirpc.BashResult{}, err
+	}
+	m, err := s.c.ensureRunning(sessionID)
+	if err != nil {
+		return pirpc.BashResult{}, err
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	s.c.mu.Lock()
+	m.chat.messages = append(m.chat.messages, ChatMessage{
+		ID:        m.chat.nextID("u"),
+		Role:      "user",
+		Text:      "! " + cmdText,
+		Timestamp: now,
+	})
+	userSnap := m.chat.snapshot()
+	s.c.mu.Unlock()
+	s.c.emitEvent(EventChatMessages, ChatMessages{
+		SessionID: sessionID,
+		Replace:   true,
+		Messages:  userSnap,
+	})
+
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := m.proc.Bash(ctx, cmdText)
+	durMs := time.Since(start).Milliseconds()
+	if err != nil {
+		return pirpc.BashResult{}, err
+	}
+
+	body := strings.TrimRight(res.Output, "\n")
+	var md string
+	if body != "" {
+		md = "```sh\n" + body + "\n```"
+	} else {
+		md = fmt.Sprintf("No output (exit `%d`).", res.ExitCode)
+	}
+	if res.ExitCode != 0 && body != "" {
+		md += fmt.Sprintf("\n\nExit code: `%d`", res.ExitCode)
+	}
+
+	s.c.mu.Lock()
+	m.chat.messages = append(m.chat.messages, ChatMessage{
+		ID:        m.chat.nextID("a"),
+		Role:      "assistant",
+		Text:      md,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		IsError:   res.ExitCode != 0,
+		Tools: []ToolCallItem{{
+			ID:         m.chat.nextID("sh"),
+			Name:       "bash",
+			Args:       cmdText,
+			Output:     res.Output,
+			IsError:    res.ExitCode != 0,
+			DurationMs: durMs,
+		}},
+	})
+	doneSnap := m.chat.snapshot()
+	s.c.mu.Unlock()
+	s.c.emitEvent(EventChatMessages, ChatMessages{
+		SessionID: sessionID,
+		Replace:   true,
+		Messages:  doneSnap,
+	})
+	return res, nil
+}
+
 // Interrupt cancels the active generation or tool execution.
 func (s *SessionService) Interrupt(sessionID string) error {
 	m, err := s.c.running(sessionID)

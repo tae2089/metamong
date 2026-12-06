@@ -208,6 +208,18 @@ export async function interruptSession(sessionId: string): Promise<void> {
   await SessionService.Interrupt(sessionId);
 }
 
+export async function runBash(
+  sessionId: string,
+  command: string,
+): Promise<{ output: string; exitCode: number; cancelled: boolean; truncated: boolean }> {
+  return (await SessionService.RunBash(sessionId, command)) as unknown as {
+    output: string;
+    exitCode: number;
+    cancelled: boolean;
+    truncated: boolean;
+  };
+}
+
 export async function listMessages(sessionId: string): Promise<ChatMessage[]> {
   return (await SessionService.Messages(sessionId)) ?? [];
 }

@@ -69,6 +69,14 @@ func TestHelperDesktopPi(_ *testing.T) {
 						"provider": raw["provider"], "id": raw["modelId"], "name": "GPT-5", "contextWindow": 256000,
 					},
 				})
+			case "bash":
+				cmdStr, _ := raw["command"].(string)
+				writeLine(map[string]any{
+					"id": id, "type": "response", "command": "bash", "success": true,
+					"data": map[string]any{
+						"output": "ran: " + cmdStr + "\n", "exitCode": 0, "cancelled": false, "truncated": false,
+					},
+				})
 			case "prompt":
 				msg, _ := raw["message"].(string)
 				writeLine(map[string]any{
@@ -378,6 +386,35 @@ func TestRestoreLoadsHistoryAndSendAutoReopensExitedSession(t *testing.T) {
 		}
 		return false
 	})
+}
+
+func TestSessionService_RunBash(t *testing.T) {
+	ctrl := desktop.NewController(desktop.Config{
+		Launcher: testLauncher{},
+		Emitter:  newCaptureEmitter(),
+		Dir:      t.TempDir(),
+	})
+	defer func() { _ = ctrl.Close(context.Background()) }()
+
+	svc := ctrl.Sessions()
+	sid, err := svc.New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	res, err := svc.RunBash(sid, "echo hi")
+	if err != nil {
+		t.Fatalf("RunBash: %v", err)
+	}
+	if res.ExitCode != 0 || !strings.Contains(res.Output, "ran: echo hi") {
+		t.Fatalf("RunBash result = %+v", res)
+	}
+	msgs, err := svc.Messages(sid)
+	if err != nil || len(msgs) != 2 {
+		t.Fatalf("Messages = %+v, err = %v", msgs, err)
+	}
+	if msgs[0].Text != "! echo hi" || !strings.Contains(msgs[1].Text, "ran: echo hi") {
+		t.Fatalf("unexpected bash timeline messages: %+v", msgs)
+	}
 }
 
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {

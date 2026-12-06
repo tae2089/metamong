@@ -18,6 +18,12 @@ const listCommandCatalog = vi.fn<() => Promise<ComposerCommand[]>>(async () => [
 const sendMessage = vi.fn(async () => {});
 const steerSession = vi.fn(async () => {});
 const interruptSession = vi.fn(async () => {});
+const runBash = vi.fn(async () => ({
+  output: "",
+  exitCode: 0,
+  cancelled: false,
+  truncated: false,
+}));
 const changeModel = vi.fn(async () => {});
 const changePermissionMode = vi.fn(async () => {});
 const resolvePermission = vi.fn(async () => {});
@@ -33,6 +39,7 @@ vi.mock("./wails", () => ({
   sendMessage: (...args: unknown[]) => sendMessage(...(args as [])),
   steerSession: (...args: unknown[]) => steerSession(...(args as [])),
   interruptSession: (...args: unknown[]) => interruptSession(...(args as [])),
+  runBash: (...args: unknown[]) => runBash(...(args as [])),
   changeModel: (...args: unknown[]) => changeModel(...(args as [])),
   changePermissionMode: (...args: unknown[]) => changePermissionMode(...(args as [])),
   resolvePermission: (...args: unknown[]) => resolvePermission(...(args as [])),
@@ -43,6 +50,8 @@ vi.mock("./wails", () => ({
   forkSession: vi.fn(async () => ""),
   searchSessionFiles: vi.fn(async () => []),
   saveAttachment: vi.fn(async () => "/tmp/att.txt"),
+  copyCanvasRequest: vi.fn(async () => {}),
+  openURL: vi.fn(async () => {}),
   onChatMessages: (cb: (sid: string, b: ChatBatch) => void) => {
     chatListener = cb;
     return () => {
@@ -273,5 +282,23 @@ describe("metamong-chat (Pi RPC)", () => {
     await el.updateComplete;
     expect(textarea.value).toBe("/skill:codebase-design ");
     expect(el.shadowRoot?.querySelector(".slash-popover")).toBeNull();
+  });
+
+  it("activates shell mode on ! prefix and calls runBash directly", async () => {
+    const el = await mount();
+    const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    textarea.value = "!git status";
+    textarea.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector(".composer-box.shell-mode")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector(".shell-banner")).not.toBeNull();
+
+    const sendBtn = el.shadowRoot?.querySelector(".btn-primary") as HTMLButtonElement;
+    sendBtn.click();
+    await Promise.resolve();
+    expect(runBash).toHaveBeenCalledWith("s1", "git status");
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 });

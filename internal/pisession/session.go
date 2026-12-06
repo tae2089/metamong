@@ -243,6 +243,16 @@ func (s *Session) Abort(ctx context.Context) error {
 	return s.rpc.Abort(ctx)
 }
 
+// Bash runs a shell command directly inside Pi's session environment.
+func (s *Session) Bash(ctx context.Context, command string) (pirpc.BashResult, error) {
+	return s.rpc.Bash(ctx, command)
+}
+
+// AbortBash cancels an active direct bash execution.
+func (s *Session) AbortBash(ctx context.Context) error {
+	return s.rpc.AbortBash(ctx)
+}
+
 // GetState returns Pi's current state.
 func (s *Session) GetState(ctx context.Context) (pirpc.State, error) {
 	return s.rpc.GetState(ctx)
