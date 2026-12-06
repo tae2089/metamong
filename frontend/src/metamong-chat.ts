@@ -185,7 +185,7 @@ export class MetamongChat extends LitElement {
   private async handleSend(mode: "send" | "steer" = "send"): Promise<void> {
     const raw = this.draft.trim();
     if (!raw && this.attachments.length === 0) return;
-    if (this.status === "exited" || this.status === "closed") return;
+    if (this.status === "closed") return;
 
     this.error = "";
     this.mentionFiles = [];
@@ -478,7 +478,8 @@ export class MetamongChat extends LitElement {
 
   override render() {
     const working = this.status === "working";
-    const exited = this.status === "exited" || this.status === "closed";
+    const closed = this.status === "closed";
+    const exited = this.status === "exited" || closed;
     const modelLabel = this.session?.model_name || this.session?.model_id || msg("Default model");
 
     return html`
@@ -559,12 +560,14 @@ export class MetamongChat extends LitElement {
           <textarea
             aria-label=${msg("Message input")}
             placeholder=${
-              exited
-                ? msg("Session ended. Reopen to continue.")
-                : msg("Type a message… (/compact, /clear, /fork, @file)")
+              closed
+                ? msg("Session closed.")
+                : exited
+                  ? msg("Send a message to resume this session…")
+                  : msg("Type a message… (/compact, /clear, /fork, @file)")
             }
             .value=${this.draft}
-            ?disabled=${exited}
+            ?disabled=${closed}
             rows="3"
             @input=${this.handleInput}
             @keydown=${this.handleKeyDown}
@@ -577,7 +580,7 @@ export class MetamongChat extends LitElement {
                   type="file"
                   multiple
                   hidden
-                  ?disabled=${exited}
+                  ?disabled=${closed}
                   @change=${(e: Event) => {
                     const input = e.target as HTMLInputElement;
                     void this.handleFiles(input.files);
@@ -625,7 +628,7 @@ export class MetamongChat extends LitElement {
                   : html`
                       <button
                         class="btn-primary"
-                        ?disabled=${exited || this.sending || (!this.draft.trim() && this.attachments.length === 0)}
+                        ?disabled=${closed || this.sending || (!this.draft.trim() && this.attachments.length === 0)}
                         @click=${() => void this.handleSend("send")}
                       >
                         ${msg("Send")}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -312,6 +313,71 @@ func TestController_RestoreAndCanvasDeleteUndo(t *testing.T) {
 	if err != nil || len(restored) != 1 {
 		t.Fatalf("UndoCanvasDelete = %v, err = %v", restored, err)
 	}
+}
+
+func TestRestoreLoadsHistoryAndSendAutoReopensExitedSession(t *testing.T) {
+	dir := t.TempDir()
+	sessionPath := filepath.Join(dir, "pi-s1.jsonl")
+	lines := []string{
+		`{"type":"session","version":3,"id":"pi-s1","timestamp":"2026-01-01T00:00:00Z","cwd":"/tmp"}`,
+		`{"type":"message","id":"m1","parentId":null,"message":{"role":"user","content":"First question"}}`,
+		`{"type":"message","id":"m2","parentId":"m1","message":{"role":"assistant","content":[{"type":"text","text":"Old branch answer"}]}}`,
+		`{"type":"message","id":"m3","parentId":"m1","message":{"role":"assistant","content":[{"type":"text","text":"Active branch answer"}]}}`,
+	}
+	if err := os.WriteFile(sessionPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatalf("write session file: %v", err)
+	}
+
+	ctrl := desktop.NewController(desktop.Config{
+		Launcher: testLauncher{},
+		Emitter:  newCaptureEmitter(),
+		Dir:      dir,
+	})
+	defer func() { _ = ctrl.Close(context.Background()) }()
+
+	sid := "0123456789abcdef0123456789abcdef"
+	if err := ctrl.Restore([]sessionstore.Record{{
+		SessionID:   sid,
+		Title:       "Saved Chat",
+		Created:     time.Now().UTC(),
+		SessionFile: sessionPath,
+	}}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	svc := ctrl.Sessions()
+
+	// 1) History is visible immediately even while session is exited.
+	msgs, err := svc.Messages(sid)
+	if err != nil {
+		t.Fatalf("Messages: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("restored messages = %d, want 2: %+v", len(msgs), msgs)
+	}
+	if msgs[0].Role != "user" || msgs[0].Text != "First question" {
+		t.Fatalf("msg[0] = %+v, want user 'First question'", msgs[0])
+	}
+	if msgs[1].Role != "assistant" || msgs[1].Text != "Active branch answer" {
+		t.Fatalf("msg[1] = %+v, want assistant 'Active branch answer'", msgs[1])
+	}
+
+	// 2) Send on an exited session automatically reopens Pi and delivers the prompt.
+	if err := svc.Send(sid, "Continue"); err != nil {
+		t.Fatalf("Send on exited session: %v", err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		got, err := svc.Messages(sid)
+		if err != nil {
+			return false
+		}
+		for _, m := range got {
+			if m.Role == "assistant" && m.Text == "Hello Continue" && !m.Streaming {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {

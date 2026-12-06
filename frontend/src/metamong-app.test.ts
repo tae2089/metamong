@@ -67,9 +67,8 @@ describe("metamong-app", () => {
     });
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector("metamong-session")).not.toBeNull();
-    expect(el.shadowRoot?.textContent).not.toContain("function reopenIcon");
     expect(el.shadowRoot?.textContent).not.toContain("function closeIcon");
-    expect(el.shadowRoot?.querySelectorAll(".row-btn svg").length).toBe(2);
+    expect(el.shadowRoot?.querySelectorAll(".row-btn svg").length).toBe(1);
   });
 
   it("mounts one dedicated metamong-session (and canvas) per session and toggles visibility", async () => {

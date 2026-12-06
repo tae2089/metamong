@@ -1,8 +1,12 @@
 package desktop
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,6 +90,80 @@ func (cs *chatState) loadFromRPC(rawMessages []json.RawMessage) {
 			cs.applyToolResult(raw)
 		}
 	}
+}
+
+type sessionFileEntry struct {
+	Type     string          `json:"type"`
+	ID       string          `json:"id"`
+	ParentID string          `json:"parentId"`
+	Message  json.RawMessage `json:"message"`
+}
+
+// loadFromSessionFile preloads the active branch of a saved Pi JSONL session file
+// so restored sessions show their conversation history before Pi is restarted.
+func (cs *chatState) loadFromSessionFile(path string) {
+	if path == "" {
+		return
+	}
+	f, err := os.Open(filepath.Clean(path)) // #nosec G304 -- path is a saved Pi session file
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	if msgs := parseSessionBranch(f); len(msgs) > 0 {
+		cs.loadFromRPC(msgs)
+	}
+}
+
+func parseSessionBranch(r io.Reader) []json.RawMessage {
+	const maxLineBytes = 4 * 1024 * 1024
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
+
+	byID := make(map[string]sessionFileEntry)
+	var leafID string
+	var unlinked []json.RawMessage
+
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var e sessionFileEntry
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue
+		}
+		if e.ID != "" {
+			byID[e.ID] = e
+			leafID = e.ID
+		} else if e.Type == "message" && len(e.Message) > 0 {
+			unlinked = append(unlinked, e.Message)
+		}
+	}
+
+	if leafID == "" {
+		return unlinked
+	}
+	return walkSessionBranch(byID, leafID)
+}
+
+func walkSessionBranch(byID map[string]sessionFileEntry, leafID string) []json.RawMessage {
+	visited := make(map[string]bool)
+	var branch []json.RawMessage
+	for cur := leafID; cur != "" && !visited[cur]; {
+		visited[cur] = true
+		e, ok := byID[cur]
+		if !ok {
+			break
+		}
+		if e.Type == "message" && len(e.Message) > 0 {
+			branch = append(branch, e.Message)
+		}
+		cur = e.ParentID
+	}
+	slices.Reverse(branch)
+	return branch
 }
 
 // applyEvent folds one Pi RPC session event into chatState. It returns true

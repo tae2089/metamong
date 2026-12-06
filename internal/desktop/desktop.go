@@ -52,6 +52,7 @@ type managedSession struct {
 	contextWindow  int
 	usage          *UsageInfo
 	warnings       []string
+	reopenMu       sync.Mutex
 }
 
 // Controller owns all open Pi sessions and bridges them to the desktop UI.
@@ -186,6 +187,10 @@ func (c *Controller) Restore(records []sessionstore.Record) error {
 		}
 		done := make(chan struct{})
 		close(done)
+		chat := newChatState()
+		if r.SessionFile != "" {
+			chat.loadFromSessionFile(r.SessionFile)
+		}
 		m := &managedSession{
 			id:             r.SessionID,
 			title:          title,
@@ -193,7 +198,7 @@ func (c *Controller) Restore(records []sessionstore.Record) error {
 			status:         pisession.StatusExited,
 			store:          st,
 			done:           done,
-			chat:           newChatState(),
+			chat:           chat,
 			sessionFile:    r.SessionFile,
 			provider:       r.Provider,
 			modelID:        r.Model,
@@ -305,6 +310,56 @@ func (c *Controller) running(sessionID string) (*managedSession, error) {
 		return nil, fmt.Errorf("%w: %s", ErrNotRunning, sessionID)
 	}
 	return m, nil
+}
+
+func (c *Controller) reopenSession(m *managedSession) error {
+	m.reopenMu.Lock()
+	defer m.reopenMu.Unlock()
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ErrClosed
+	}
+	if c.sessions[m.id] != m {
+		c.mu.Unlock()
+		return fmt.Errorf("%w: %s", ErrUnknownSession, m.id)
+	}
+	if m.proc != nil && m.status != pisession.StatusExited {
+		c.mu.Unlock()
+		return nil
+	}
+	if c.runningCountLocked() >= MaxSessions {
+		c.mu.Unlock()
+		return uierr.New("too_many_sessions", fmt.Sprintf("at most %d sessions can run at once", MaxSessions))
+	}
+	resumeFile := m.sessionFile
+	c.mu.Unlock()
+
+	return c.startProcess(context.Background(), m, resumeFile)
+}
+
+func (c *Controller) ensureRunning(sessionID string) (*managedSession, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, ErrClosed
+	}
+	m := c.sessions[sessionID]
+	if m == nil {
+		c.mu.Unlock()
+		return nil, fmt.Errorf("%w: %s", ErrUnknownSession, sessionID)
+	}
+	if m.proc != nil && m.status != pisession.StatusExited {
+		c.mu.Unlock()
+		return m, nil
+	}
+	c.mu.Unlock()
+
+	if err := c.reopenSession(m); err != nil {
+		return nil, err
+	}
+	return c.running(sessionID)
 }
 
 func (c *Controller) runningCountLocked() int {
@@ -664,14 +719,9 @@ func (s *SessionService) Reopen(sessionID string) error {
 		s.c.mu.Unlock()
 		return fmt.Errorf("%w: %s", ErrNotExited, sessionID)
 	}
-	if s.c.runningCountLocked() >= MaxSessions {
-		s.c.mu.Unlock()
-		return uierr.New("too_many_sessions", fmt.Sprintf("at most %d sessions can run at once", MaxSessions))
-	}
-	resumeFile := m.sessionFile
 	s.c.mu.Unlock()
 
-	return s.c.startProcess(context.Background(), m, resumeFile)
+	return s.c.reopenSession(m)
 }
 
 // Close stops a session and removes its tab and saved file.
@@ -703,12 +753,13 @@ func (s *SessionService) Close(sessionID string) error {
 	return err
 }
 
-// Send submits a user prompt to Pi. If Pi is streaming, it queues a follow-up.
+// Send submits a user prompt to Pi. If the session is exited, it automatically
+// reopens using its saved session file first. If Pi is streaming, it queues a follow-up.
 func (s *SessionService) Send(sessionID, text string) error {
 	if err := validateSendText(text); err != nil {
 		return err
 	}
-	m, err := s.c.running(sessionID)
+	m, err := s.c.ensureRunning(sessionID)
 	if err != nil {
 		return err
 	}

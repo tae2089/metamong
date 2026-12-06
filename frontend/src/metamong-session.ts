@@ -1,6 +1,5 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
-import { reopenIcon } from "./icons";
 import "./metamong-canvas";
 import type { WaitingForm } from "./metamong-canvas";
 import "./metamong-chat";
@@ -114,7 +113,7 @@ export class MetamongSession extends LitElement {
   }
 
   private handleCanvasAgentRequest(e: CustomEvent<CanvasAgentRequest>): void {
-    if (!this.sessionId || this.status === "exited" || this.status === "closed") return;
+    if (!this.sessionId || this.status === "closed") return;
     e.detail.result = sendMessage(this.sessionId, e.detail.text);
   }
 
@@ -125,7 +124,6 @@ export class MetamongSession extends LitElement {
   }
 
   override render() {
-    const exited = this.status === "exited" || this.status === "closed";
     const gridStyle = this.panelOpen
       ? `grid-template-columns: ${this.panelWidth}px 6px minmax(0, 1fr);`
       : `grid-template-columns: minmax(0, 1fr);`;
@@ -141,28 +139,6 @@ export class MetamongSession extends LitElement {
                 <section class="chat-pane" aria-label=${msg("Chat")}>
                   <header class="pane-header">
                     <span class="pane-title">${this.session?.title || msg("New session")}</span>
-                    <div class="pane-actions">
-                      ${
-                        exited
-                          ? html`
-                              <button
-                                class="icon-btn"
-                                title=${msg("Reopen session")}
-                                aria-label=${msg("Reopen session")}
-                                @click=${() =>
-                                  this.dispatchEvent(
-                                    new CustomEvent("reopen-session", {
-                                      bubbles: true,
-                                      composed: true,
-                                    }),
-                                  )}
-                              >
-                                ${reopenIcon(14)}
-                              </button>
-                            `
-                          : ""
-                      }
-                    </div>
                   </header>
                   <metamong-chat
                     .sessionId=${this.sessionId}

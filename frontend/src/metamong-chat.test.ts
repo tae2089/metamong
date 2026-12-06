@@ -182,4 +182,20 @@ describe("metamong-chat (Pi RPC)", () => {
     await Promise.resolve();
     expect(changeModel).toHaveBeenCalledWith("s1", "openai", "gpt-5", "medium");
   });
+
+  it("allows typing and sending a message when session is exited to auto-resume", async () => {
+    const el = await mount(makeSession({ status: "exited" }));
+    const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    expect(textarea.disabled).toBe(false);
+
+    textarea.value = "Resume work";
+    textarea.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const sendBtn = el.shadowRoot?.querySelector(".btn-primary") as HTMLButtonElement;
+    expect(sendBtn.disabled).toBe(false);
+    sendBtn.click();
+    await Promise.resolve();
+    expect(sendMessage).toHaveBeenCalledWith("s1", "Resume work");
+  });
 });

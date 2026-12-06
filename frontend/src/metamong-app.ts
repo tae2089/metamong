@@ -3,14 +3,7 @@ import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { clearLayouts } from "./canvas-layout";
 import { errorText, isAppClosing, isNotificationsUnavailable } from "./errors";
-import {
-  closeIcon,
-  modsIcon,
-  plugIcon,
-  reopenIcon,
-  sidebarLeftIcon,
-  sidebarRightIcon,
-} from "./icons";
+import { closeIcon, modsIcon, plugIcon, sidebarLeftIcon, sidebarRightIcon } from "./icons";
 import "./metamong-api-settings";
 import "./metamong-mods";
 import type { PromoteModTarget } from "./metamong-mods";
@@ -33,7 +26,6 @@ import {
   newSession,
   notifyDesktop,
   onSessionChanged,
-  reopenSession,
   showError,
   startWindowDrag,
   toggleWindowZoom,
@@ -196,16 +188,6 @@ export class MetamongApp extends LitElement {
     }
   }
 
-  private async handleReopen(sessionId: string): Promise<void> {
-    try {
-      await reopenSession(sessionId);
-    } catch (err) {
-      if (!isAppClosing(err)) {
-        await showError(msg("Could not reopen session"), errorText(err));
-      }
-    }
-  }
-
   private async handleClose(sessionId: string): Promise<void> {
     try {
       await closeSession(sessionId);
@@ -350,23 +332,6 @@ export class MetamongApp extends LitElement {
                               title=${statusLabel(s.status as Exclude<SessionStatus, "closed">)}
                             ></span>
                             <span class="s-title">${sessionTitle(s.title)}</span>
-                            ${
-                              s.status === "exited"
-                                ? html`
-                                    <button
-                                      class="row-btn"
-                                      title=${msg("Reopen session")}
-                                      aria-label=${msg(str`Reopen ${sessionTitle(s.title)}`)}
-                                      @click=${(e: Event) => {
-                                        e.stopPropagation();
-                                        void this.handleReopen(s.session_id);
-                                      }}
-                                    >
-                                      ${reopenIcon(14)}
-                                    </button>
-                                  `
-                                : ""
-                            }
                             <button
                               class="row-btn"
                               title=${msg("Close session")}
@@ -401,7 +366,6 @@ export class MetamongApp extends LitElement {
                         .session=${s}
                         .status=${s.status}
                         .panelOpen=${this.panelOpen}
-                        @reopen-session=${() => void this.handleReopen(s.session_id)}
                         @promote-mod=${(e: CustomEvent<PromoteModTarget>) => {
                           this.promoteTarget = e.detail;
                           this.showMods = true;
