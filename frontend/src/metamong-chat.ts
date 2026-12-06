@@ -1,6 +1,7 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { errorText } from "./errors";
+import { arrowUpIcon, checkIcon, chevronIcon, plusIcon, stopIcon } from "./icons";
 import "./metamong-usage-ring";
 import { controls } from "./styles";
 import {
@@ -110,16 +111,35 @@ export class MetamongChat extends LitElement {
       if (sid !== this.sessionId) return;
       void this.refreshPermissions();
     });
+    window.addEventListener("pointerdown", this.handleOutsidePointerDown);
+    window.addEventListener("keydown", this.handleWindowKeyDown);
     if (this.sessionId) {
       void this.loadSessionData();
     }
   }
 
   override disconnectedCallback(): void {
+    window.removeEventListener("pointerdown", this.handleOutsidePointerDown);
+    window.removeEventListener("keydown", this.handleWindowKeyDown);
     this.offChat?.();
     this.offPerms?.();
     super.disconnectedCallback();
   }
+
+  private handleOutsidePointerDown = (e: PointerEvent): void => {
+    if (!this.showModelMenu && !this.showForkMenu) return;
+    if (!e.composedPath().includes(this)) {
+      this.showModelMenu = false;
+      this.showForkMenu = false;
+    }
+  };
+
+  private handleWindowKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && (this.showModelMenu || this.showForkMenu)) {
+      this.showModelMenu = false;
+      this.showForkMenu = false;
+    }
+  };
 
   protected override updated(changed: PropertyValues): void {
     if (changed.has("sessionId") && this.sessionId) {
@@ -129,6 +149,24 @@ export class MetamongChat extends LitElement {
       this.showModelMenu = false;
       this.showForkMenu = false;
       void this.loadSessionData();
+    }
+    if (changed.has("draft")) {
+      this.syncTextareaHeight();
+    }
+  }
+
+  private syncTextareaHeight(): void {
+    const ta = this.renderRoot.querySelector("textarea");
+    if (!ta) return;
+    ta.style.height = "auto";
+    const maxHeight = Math.max(220, Math.floor((window.innerHeight || 800) * 0.42));
+    const scrollH = ta.scrollHeight;
+    if (scrollH > 0) {
+      const next = Math.min(scrollH, maxHeight);
+      ta.style.height = `${next}px`;
+      ta.style.overflowY = scrollH > maxHeight ? "auto" : "hidden";
+    } else {
+      ta.style.overflowY = "hidden";
     }
   }
 
@@ -290,6 +328,7 @@ export class MetamongChat extends LitElement {
   private async handleInput(e: Event): Promise<void> {
     const target = e.target as HTMLTextAreaElement;
     this.draft = target.value;
+    this.syncTextareaHeight();
     const match = /(?:^|\s)@([a-zA-Z0-9_./-]*)$/.exec(this.draft);
     if (match && this.status !== "exited") {
       try {
@@ -428,36 +467,45 @@ export class MetamongChat extends LitElement {
     const modelOptions = this.visibleModels();
 
     return html`
-      <div class="popover">
+      <div class="popover model-popover" role="dialog" aria-label=${msg("Model settings")}>
         <div class="pop-section">
           <div class="pop-label">${msg("Model")}</div>
-          <select
-            aria-label=${msg("Model")}
-            @change=${(e: Event) => {
-              const val = (e.target as HTMLSelectElement).value;
-              const idx = val.indexOf("/");
-              if (idx > 0) {
-                void this.handleSelectModel(val.slice(0, idx), val.slice(idx + 1));
-              }
-            }}
-          >
+          <div class="model-option-list" role="listbox" aria-label=${msg("Model")}>
             ${
               modelOptions.length === 0
-                ? html`<option value="${curProvider}/${curModel}">
-                    ${this.session?.model_name || curModel || msg("Default")}
-                  </option>`
-                : modelOptions.map(
-                    (m) => html`
-                      <option
-                        value="${m.provider}/${m.id}"
-                        ?selected=${m.provider === curProvider && m.id === curModel}
+                ? html`<div class="model-opt active" role="option" aria-selected="true">
+                    <span class="model-opt-main">
+                      <span class="model-opt-name">
+                        ${this.session?.model_name || curModel || msg("Default")}
+                      </span>
+                      ${curProvider ? html`<span class="model-opt-prov">${curProvider}</span>` : ""}
+                    </span>
+                    <span class="model-opt-check">${checkIcon(13)}</span>
+                  </div>`
+                : modelOptions.map((m) => {
+                    const selected = m.provider === curProvider && m.id === curModel;
+                    return html`
+                      <button
+                        type="button"
+                        role="option"
+                        class="model-opt ${selected ? "active" : ""}"
+                        data-model-value="${m.provider}/${m.id}"
+                        aria-selected=${selected ? "true" : "false"}
+                        @click=${() => {
+                          void this.handleSelectModel(m.provider, m.id);
+                          this.showModelMenu = false;
+                        }}
                       >
-                        ${m.provider} / ${m.name || m.id}
-                      </option>
-                    `,
-                  )
+                        <span class="model-opt-main">
+                          <span class="model-opt-name">${m.name || m.id}</span>
+                          <span class="model-opt-prov">${m.provider}</span>
+                        </span>
+                        ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
+                      </button>
+                    `;
+                  })
             }
-          </select>
+          </div>
         </div>
         <div class="pop-section">
           <div class="pop-label">${msg("Thinking")}</div>
@@ -465,6 +513,7 @@ export class MetamongChat extends LitElement {
             ${THINKING_LEVELS.map(
               (lvl) => html`
                 <button
+                  type="button"
                   class="chip ${curThinking === lvl ? "active" : ""}"
                   @click=${() => void this.handleSelectThinking(lvl)}
                 >
@@ -480,6 +529,7 @@ export class MetamongChat extends LitElement {
             ${PERMISSION_MODES.map(
               (mode) => html`
                 <button
+                  type="button"
                   class="chip ${curPerm === mode ? "active" : ""}"
                   @click=${() => void this.handleSelectPermissionMode(mode)}
                 >
@@ -505,11 +555,41 @@ export class MetamongChat extends LitElement {
           ${
             this.messages.length === 0
               ? html`<div class="empty">
-                  ${msg("Ask Pi to build a chart, table, or interactive UI on the canvas.")}
+                  <img class="empty-logo" src="/logo.png" alt="" width="40" height="40" />
+                  <p class="empty-title">
+                    ${msg("Ask Pi to build a chart, table, or interactive UI on the canvas.")}
+                  </p>
+                  <div class="empty-hints">
+                    <button
+                      type="button"
+                      class="hint-chip"
+                      @click=${() => {
+                        this.draft = "Draw a monthly revenue line chart on the canvas";
+                      }}
+                    >
+                      ${msg("Build a revenue chart")}
+                    </button>
+                    <button
+                      type="button"
+                      class="hint-chip"
+                      @click=${() => {
+                        this.draft = "Create an interactive filterable table on the canvas";
+                      }}
+                    >
+                      ${msg("Create an interactive table")}
+                    </button>
+                  </div>
                 </div>`
               : this.messages.map((m) => this.renderMessage(m))
           }
-          ${working ? html`<div class="working-indicator">${msg("Pi is working…")}</div>` : ""}
+          ${
+            working
+              ? html`<div class="working-indicator">
+                  <span class="pulse-dot" aria-hidden="true"></span>
+                  <span>${msg("Pi is working…")}</span>
+                </div>`
+              : ""
+          }
         </div>
 
         ${this.renderPermissions()}
@@ -552,109 +632,6 @@ export class MetamongChat extends LitElement {
 
         <div class="composer">
           ${
-            this.attachments.length > 0
-              ? html`
-                  <div class="att-row">
-                    ${this.attachments.map(
-                      (a, i) => html`
-                        <span class="att-chip">
-                          ${a.name}
-                          <button
-                            aria-label=${msg(str`Remove ${a.name}`)}
-                            @click=${() => {
-                              this.attachments = this.attachments.filter((_, idx) => idx !== i);
-                            }}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      `,
-                    )}
-                  </div>
-                `
-              : ""
-          }
-          <textarea
-            aria-label=${msg("Message input")}
-            placeholder=${
-              closed
-                ? msg("Session closed.")
-                : exited
-                  ? msg("Send a message to resume this session…")
-                  : msg("Type a message… (/compact, /clear, /fork, @file)")
-            }
-            .value=${this.draft}
-            ?disabled=${closed}
-            rows="3"
-            @input=${this.handleInput}
-            @keydown=${this.handleKeyDown}
-          ></textarea>
-          <div class="toolbar">
-            <div class="toolbar-left">
-              <label class="file-btn" title=${msg("Attach file")}>
-                +
-                <input
-                  type="file"
-                  multiple
-                  hidden
-                  ?disabled=${closed}
-                  @change=${(e: Event) => {
-                    const input = e.target as HTMLInputElement;
-                    void this.handleFiles(input.files);
-                    input.value = "";
-                  }}
-                />
-              </label>
-              <button
-                class="model-btn"
-                ?disabled=${exited}
-                @click=${() => {
-                  this.showModelMenu = !this.showModelMenu;
-                  if (this.showModelMenu && this.models.length === 0) {
-                    void this.refreshCatalogs(this.sessionId);
-                  }
-                }}
-              >
-                ${modelLabel}
-                ${this.session?.thinking_level ? html`· ${this.session.thinking_level}` : ""}
-              </button>
-              ${
-                this.session?.usage
-                  ? html`<metamong-usage-ring .usage=${this.session.usage}></metamong-usage-ring>`
-                  : ""
-              }
-            </div>
-            <div class="toolbar-right">
-              ${
-                working
-                  ? html`
-                      <button
-                        class="btn-secondary"
-                        ?disabled=${!this.draft.trim()}
-                        @click=${() => void this.handleSend("steer")}
-                      >
-                        ${msg("Steer")}
-                      </button>
-                      <button
-                        class="btn-danger"
-                        @click=${() => void this.runAction(() => interruptSession(this.sessionId))}
-                      >
-                        ${msg("Stop")}
-                      </button>
-                    `
-                  : html`
-                      <button
-                        class="btn-primary"
-                        ?disabled=${closed || this.sending || (!this.draft.trim() && this.attachments.length === 0)}
-                        @click=${() => void this.handleSend("send")}
-                      >
-                        ${msg("Send")}
-                      </button>
-                    `
-              }
-            </div>
-          </div>
-          ${
             this.commands.length > 0 && this.draft.startsWith("/")
               ? html`
                   <div class="cmd-hints">
@@ -664,6 +641,8 @@ export class MetamongChat extends LitElement {
                       .map(
                         (c) => html`
                           <button
+                            type="button"
+                            class="hint-pill"
                             @click=${() => {
                               this.draft = `/${c.name} `;
                             }}
@@ -676,6 +655,125 @@ export class MetamongChat extends LitElement {
                 `
               : ""
           }
+          <div class="composer-box">
+            ${
+              this.attachments.length > 0
+                ? html`
+                    <div class="att-row">
+                      ${this.attachments.map(
+                        (a, i) => html`
+                          <span class="att-chip">
+                            ${a.name}
+                            <button
+                              type="button"
+                              aria-label=${msg(str`Remove ${a.name}`)}
+                              @click=${() => {
+                                this.attachments = this.attachments.filter((_, idx) => idx !== i);
+                              }}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        `,
+                      )}
+                    </div>
+                  `
+                : ""
+            }
+            <textarea
+              aria-label=${msg("Message input")}
+              placeholder=${
+                closed
+                  ? msg("Session closed.")
+                  : exited
+                    ? msg("Send a message to resume this session…")
+                    : msg("Ask anything… (/compact, /clear, /fork, @file)")
+              }
+              .value=${this.draft}
+              ?disabled=${closed}
+              rows="1"
+              @input=${this.handleInput}
+              @keydown=${this.handleKeyDown}
+            ></textarea>
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <label class="file-btn" title=${msg("Attach file")}>
+                  ${plusIcon(14)}
+                  <input
+                    type="file"
+                    multiple
+                    hidden
+                    ?disabled=${closed}
+                    @change=${(e: Event) => {
+                      const input = e.target as HTMLInputElement;
+                      void this.handleFiles(input.files);
+                      input.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="model-btn"
+                  ?disabled=${exited}
+                  @click=${() => {
+                    this.showModelMenu = !this.showModelMenu;
+                    if (this.showModelMenu && this.models.length === 0) {
+                      void this.refreshCatalogs(this.sessionId);
+                    }
+                  }}
+                >
+                  <span class="model-name">${modelLabel}</span>
+                  ${
+                    this.session?.thinking_level
+                      ? html`<span class="model-think">${this.session.thinking_level}</span>`
+                      : ""
+                  }
+                  <span class="model-chev">${chevronIcon(12, !this.showModelMenu)}</span>
+                </button>
+                ${
+                  this.session?.usage
+                    ? html`<metamong-usage-ring .usage=${this.session.usage}></metamong-usage-ring>`
+                    : ""
+                }
+              </div>
+              <div class="toolbar-right">
+                ${
+                  working
+                    ? html`
+                        <button
+                          type="button"
+                          class="btn-secondary"
+                          ?disabled=${!this.draft.trim()}
+                          @click=${() => void this.handleSend("steer")}
+                        >
+                          ${msg("Steer")}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-danger stop-btn"
+                          aria-label=${msg("Stop")}
+                          title=${msg("Stop")}
+                          @click=${() => void this.runAction(() => interruptSession(this.sessionId))}
+                        >
+                          ${stopIcon(12)}
+                        </button>
+                      `
+                    : html`
+                        <button
+                          type="button"
+                          class="btn-primary send-btn"
+                          aria-label=${msg("Send")}
+                          title=${msg("Send")}
+                          ?disabled=${closed || this.sending || (!this.draft.trim() && this.attachments.length === 0)}
+                          @click=${() => void this.handleSend("send")}
+                        >
+                          ${arrowUpIcon(14)}
+                        </button>
+                      `
+                }
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -701,35 +799,70 @@ export class MetamongChat extends LitElement {
       .messages {
         flex: 1;
         overflow-y: auto;
-        padding: 16px;
+        padding: 18px 16px 20px;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 16px;
       }
       .empty {
-        color: #8b949e;
-        font-size: 13px;
         margin: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
         text-align: center;
         max-width: 280px;
+        padding: 16px;
+      }
+      .empty-logo {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        opacity: 0.9;
+      }
+      .empty-title {
+        margin: 0;
+        color: #9aa0a6;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .empty-hints {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        margin-top: 4px;
+      }
+      .hint-chip {
+        font-size: 11.5px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        color: #c4c7ce;
+      }
+      .hint-chip:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
       }
       .msg {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 8px;
         font-size: 13.5px;
-        line-height: 1.55;
+        line-height: 1.6;
       }
       .msg-user {
-        align-self: flex-end;
-        max-width: 88%;
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 10px;
-        padding: 8px 12px;
+        align-self: stretch;
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-left: 2.5px solid #4c8dff;
+        border-radius: 8px;
+        padding: 10px 13px;
       }
       .msg-assistant {
         align-self: stretch;
+        padding: 2px 2px 4px;
       }
       .msg-err .msg-text {
         color: #f87171;
@@ -741,25 +874,37 @@ export class MetamongChat extends LitElement {
       .thinking {
         font-size: 12px;
         color: #9aa0a6;
-        border-left: 2px solid rgba(255, 255, 255, 0.15);
-        padding-left: 8px;
+        background: rgba(255, 255, 255, 0.025);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        border-left: 2px solid rgba(167, 139, 250, 0.55);
+        border-radius: 6px;
+        padding: 6px 10px;
+      }
+      .thinking summary {
+        cursor: pointer;
+        font-weight: 500;
+        color: #b4b7c0;
       }
       .thinking pre {
         white-space: pre-wrap;
-        margin: 4px 0 0;
+        margin: 6px 0 0;
         font-family: inherit;
+        line-height: 1.5;
       }
       .tools {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 5px;
       }
       .tool {
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 6px;
-        padding: 4px 8px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        border-radius: 7px;
+        padding: 6px 10px;
         font-size: 12px;
+      }
+      .tool:hover {
+        border-color: rgba(255, 255, 255, 0.12);
       }
       .tool-err {
         border-color: rgba(248, 113, 113, 0.4);
@@ -767,8 +912,12 @@ export class MetamongChat extends LitElement {
       .tool summary {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 7px;
         cursor: pointer;
+        list-style: none;
+      }
+      .tool summary::-webkit-details-marker {
+        display: none;
       }
       .tool-dot {
         width: 7px;
@@ -779,26 +928,33 @@ export class MetamongChat extends LitElement {
       }
       .tool-dot.running {
         background: #fbbf24;
+        animation: mm-pulse 1.2s ease-in-out infinite;
       }
       .tool-name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
         font-weight: 600;
+        color: #d8dce4;
       }
       .tool-args {
-        color: #9aa0a6;
+        color: #8b8d96;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         flex: 1;
+        font-size: 11.5px;
       }
       .tool-dur {
-        color: #8b949e;
+        color: #6b7280;
         font-size: 11px;
+        font-variant-numeric: tabular-nums;
       }
       .tool-out {
-        margin: 6px 0 0;
-        padding: 6px;
+        margin: 8px 0 0;
+        padding: 8px 10px;
         background: rgba(0, 0, 0, 0.35);
-        border-radius: 4px;
+        border-radius: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 11.5px;
         max-height: 200px;
         overflow: auto;
@@ -806,14 +962,36 @@ export class MetamongChat extends LitElement {
       }
       .stream-cursor {
         display: inline-block;
-        width: 7px;
+        width: 6px;
         height: 14px;
+        border-radius: 2px;
         background: #60a5fa;
         vertical-align: middle;
+        animation: mm-pulse 0.9s ease-in-out infinite;
       }
       .working-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
         font-size: 12px;
         color: #9aa0a6;
+        padding: 2px 4px;
+      }
+      .pulse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #60a5fa;
+        animation: mm-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes mm-pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
       }
       .compact-divider {
         text-align: center;
@@ -869,46 +1047,106 @@ export class MetamongChat extends LitElement {
         background: rgba(239, 68, 68, 0.12);
       }
       .popover {
-        margin: 0 12px 6px;
-        padding: 10px;
-        border-radius: 8px;
-        background: #181a20;
-        border: 1px solid rgba(255, 255, 255, 0.14);
+        margin: 0 14px 8px;
+        padding: 14px;
+        border-radius: 12px;
+        background: #181a22;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .pop-section {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
       .pop-label {
         font-size: 11px;
-        color: #9aa0a6;
-        margin-bottom: 4px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        color: #8b8d96;
       }
-      .pop-section select {
+      .model-option-list {
+        max-height: 210px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .model-opt {
         width: 100%;
-        background: #0f1116;
-        color: inherit;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 6px;
-        padding: 5px 8px;
-        font-size: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: rgba(255, 255, 255, 0.025);
+        color: #d8dce4;
+        text-align: left;
+        cursor: pointer;
+      }
+      .model-opt:hover {
+        background: rgba(255, 255, 255, 0.07);
+      }
+      .model-opt.active {
+        background: rgba(37, 99, 235, 0.2);
+        border-color: rgba(59, 130, 246, 0.45);
+        color: #fff;
+      }
+      .model-opt-main {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1;
+      }
+      .model-opt-name {
+        font-size: 12.5px;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .model-opt-prov {
+        font-size: 10.5px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #9aa0a6;
+        flex-shrink: 0;
+      }
+      .model-opt-check {
+        display: inline-flex;
+        color: #60a5fa;
+        flex-shrink: 0;
       }
       .chip-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 6px;
       }
       .chip {
-        font-size: 11px;
-        padding: 3px 8px;
+        font-size: 11.5px;
+        padding: 5px 10px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.06);
+        background: rgba(255, 255, 255, 0.05);
         border: 1px solid rgba(255, 255, 255, 0.1);
-        color: inherit;
+        color: #c4c7ce;
         cursor: pointer;
       }
+      .chip:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+      }
       .chip.active {
-        background: #2563eb;
-        border-color: #3b82f6;
+        background: rgba(37, 99, 235, 0.3);
+        border-color: rgba(59, 130, 246, 0.6);
+        color: #fff;
       }
       .fork-item {
         text-align: left;
@@ -924,26 +1162,52 @@ export class MetamongChat extends LitElement {
       .cmd-hints {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
-        padding: 4px 12px;
+        gap: 6px;
+        padding: 0 2px 6px;
+      }
+      .hint-pill {
+        font-size: 11.5px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        color: #c4c7ce;
       }
       .composer {
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
-        padding: 10px 12px;
+        padding: 10px 14px 14px;
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 6px;
+      }
+      .composer-box {
+        display: flex;
+        flex-direction: column;
+        background: #16181f;
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        border-radius: 14px;
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+        transition:
+          border-color 140ms ease,
+          box-shadow 140ms ease;
+      }
+      .composer-box:focus-within {
+        border-color: rgba(76, 141, 255, 0.55);
+        box-shadow:
+          0 6px 24px rgba(0, 0, 0, 0.35),
+          0 0 0 2px rgba(76, 141, 255, 0.14);
       }
       .att-row {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
+        padding: 10px 12px 0;
       }
       .att-chip {
         font-size: 11.5px;
-        background: rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.08);
         border-radius: 6px;
-        padding: 2px 6px;
+        padding: 2px 7px;
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -951,61 +1215,112 @@ export class MetamongChat extends LitElement {
       textarea {
         width: 100%;
         box-sizing: border-box;
-        resize: vertical;
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 8px;
+        resize: none;
+        overflow-y: hidden;
+        background: transparent;
+        border: none;
+        outline: none;
         color: inherit;
-        padding: 8px 10px;
+        padding: 12px 14px 6px;
         font-family: inherit;
-        font-size: 13px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        min-height: 44px;
+      }
+      textarea::placeholder {
+        color: #6b7280;
       }
       .toolbar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
+        padding: 6px 10px 9px;
       }
       .toolbar-left,
       .toolbar-right {
         display: flex;
         align-items: center;
         gap: 6px;
+        min-width: 0;
       }
       .file-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 26px;
-        height: 26px;
-        border-radius: 6px;
-        background: rgba(255, 255, 255, 0.08);
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        color: #9aa0a6;
         cursor: pointer;
-        font-weight: 600;
+        flex-shrink: 0;
+      }
+      .file-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #e8eaed;
       }
       .model-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 200px;
         font-size: 12px;
-        padding: 4px 8px;
-        border-radius: 6px;
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: inherit;
+        padding: 4px 9px;
+        border-radius: 8px;
+        background: transparent;
+        border: 1px solid transparent;
+        color: #b4b7c0;
         cursor: pointer;
+      }
+      .model-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.07);
+        color: #e8eaed;
+      }
+      .model-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .model-think {
+        font-size: 10.5px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(76, 141, 255, 0.16);
+        color: #93c5fd;
+        flex-shrink: 0;
+      }
+      .model-chev {
+        display: inline-flex;
+        opacity: 0.7;
+        flex-shrink: 0;
       }
       .btn-primary {
         background: #2563eb;
         color: #fff;
         border: none;
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 5px 12px;
         font-size: 12px;
         cursor: pointer;
       }
+      .send-btn,
+      .stop-btn {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .send-btn:hover:not(:disabled) {
+        background: #3b82f6;
+      }
       .btn-secondary {
-        background: rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.08);
         color: inherit;
-        border: none;
-        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 8px;
         padding: 5px 10px;
         font-size: 12px;
         cursor: pointer;
@@ -1014,13 +1329,13 @@ export class MetamongChat extends LitElement {
         background: #dc2626;
         color: #fff;
         border: none;
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 5px 12px;
         font-size: 12px;
         cursor: pointer;
       }
       button:disabled {
-        opacity: 0.45;
+        opacity: 0.4;
         cursor: not-allowed;
       }
     `,

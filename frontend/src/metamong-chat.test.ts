@@ -176,9 +176,11 @@ describe("metamong-chat (Pi RPC)", () => {
     modelBtn.click();
     await el.updateComplete;
 
-    const select = el.shadowRoot?.querySelector("select") as HTMLSelectElement;
-    select.value = "openai/gpt-5";
-    select.dispatchEvent(new Event("change"));
+    const gptOption = el.shadowRoot?.querySelector(
+      '[data-model-value="openai/gpt-5"]',
+    ) as HTMLButtonElement;
+    expect(gptOption).not.toBeNull();
+    gptOption.click();
     await Promise.resolve();
     expect(changeModel).toHaveBeenCalledWith("s1", "openai", "gpt-5", "medium");
   });
@@ -208,8 +210,8 @@ describe("metamong-chat (Pi RPC)", () => {
     modelBtn.click();
     await el.updateComplete;
 
-    const options = Array.from(el.shadowRoot?.querySelectorAll("select option") ?? []).map(
-      (o) => (o as HTMLOptionElement).value,
+    const options = Array.from(el.shadowRoot?.querySelectorAll(".model-opt") ?? []).map((o) =>
+      o.getAttribute("data-model-value"),
     );
     expect(options).toEqual(["openai/gpt-5"]);
   });
