@@ -6,7 +6,12 @@ export {
     Service
 };
 
+export {
+    Type
+} from "./models.js";
+
 export type {
+    DiffLine,
     Mod,
     StatusView
 } from "./models.js";

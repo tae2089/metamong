@@ -25,6 +25,9 @@ const (
 	KindA2UI Kind = "a2ui"
 	// KindVegaLite is a Vega-Lite spec payload.
 	KindVegaLite Kind = "vega-lite"
+	// KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
+	// isolated iframe. Rejected by agent render_ui tool calls.
+	KindCustomMod Kind = "custom-mod"
 )
 
 // Status reports whether an upsert created or updated a surface.
@@ -139,7 +142,7 @@ func (s Surface) Validate() error {
 	switch {
 	case s.ID == "":
 		return fmt.Errorf("%w: id is required", ErrInvalidSurface)
-	case s.Kind != KindA2UI && s.Kind != KindVegaLite:
+	case s.Kind != KindA2UI && s.Kind != KindVegaLite && s.Kind != KindCustomMod:
 		return fmt.Errorf("%w: unknown kind %q", ErrInvalidSurface, s.Kind)
 	case s.Input != "" && s.Input != InputWaiting:
 		return fmt.Errorf("%w: input must be empty or %q, got %q", ErrInvalidSurface, InputWaiting, s.Input)

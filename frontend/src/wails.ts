@@ -44,12 +44,23 @@ export type {
   UsageInfo,
 };
 
+export interface DiffLine {
+  kind: "ctx" | "add" | "del";
+  text: string;
+}
+
+export type ModType = "declarative" | "custom";
+
 export interface Mod {
   id: string;
+  type?: ModType;
   title: string;
   kind: SurfaceKind;
-  template: unknown;
-  operation: string;
+  template?: unknown;
+  code?: string;
+  approved_hash?: string;
+  previous_code?: string;
+  operation?: string;
   arguments?: Record<string, unknown> | null;
   data_path?: string;
   interval_seconds: number;
@@ -61,6 +72,8 @@ export interface Mod {
 export interface ModStatusView {
   mod: Mod;
   running: boolean;
+  needs_approval: boolean;
+  pending_diff?: DiffLine[] | null;
   last_updated?: string;
   last_error?: string;
 }
@@ -77,7 +90,7 @@ export interface Layout {
   h: number;
 }
 
-export type SurfaceKind = "a2ui" | "vega-lite";
+export type SurfaceKind = "a2ui" | "vega-lite" | "custom-mod";
 export type InputEnd = "submitted" | "cancelled" | "timeout";
 export type InputState = "waiting" | InputEnd;
 
@@ -425,6 +438,24 @@ export async function promoteCardToMod(
     operation,
     args,
     dataPath,
+    intervalSeconds,
+  )) as unknown as ModStatusView;
+}
+
+export async function saveCustomMod(
+  id: string,
+  title: string,
+  code: string,
+  operation: string,
+  args: Record<string, unknown>,
+  intervalSeconds: number,
+): Promise<ModStatusView> {
+  return (await ModService.SaveCustomMod(
+    id,
+    title,
+    code,
+    operation,
+    args,
     intervalSeconds,
   )) as unknown as ModStatusView;
 }

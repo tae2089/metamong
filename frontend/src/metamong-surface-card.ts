@@ -2,6 +2,8 @@ import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import "./metamong-a2ui-surface";
 import type { SurfaceAction } from "./metamong-a2ui-surface";
+import "./metamong-custom-mod";
+import type { CustomModPayload } from "./metamong-custom-mod";
 import "./metamong-vega-chart";
 import {
   cancelForm,
@@ -290,6 +292,11 @@ export class MetamongSurfaceCard extends LitElement {
   }
 
   private renderBody() {
+    if (this.surface.kind === "custom-mod") {
+      return html`<metamong-custom-mod
+        .payload=${this.surface.payload as CustomModPayload}
+      ></metamong-custom-mod>`;
+    }
     if (this.surface.kind === "vega-lite") {
       return html`<metamong-vega-chart .spec=${this.surface.payload}></metamong-vega-chart>`;
     }

@@ -59,6 +59,15 @@ export function RefreshNow(sessionID: string, modID: string): $CancellablePromis
 }
 
 /**
+ * SaveCustomMod creates or updates a sandboxed HTML/CSS/JS custom mod.
+ * Any new or modified code resets approval and pauses execution until the user
+ * reviews the diff and calls ApproveAndEnable.
+ */
+export function SaveCustomMod(id: string, title: string, code: string, operation: string, args: { [_ in string]?: any } | null, intervalSeconds: number): $CancellablePromise<$models.StatusView> {
+    return $Call.ByID(3102868606, id, title, code, operation, args, intervalSeconds);
+}
+
+/**
  * SetEnabled enables or pauses an already-approved mod.
  */
 export function SetEnabled(sessionID: string, modID: string, enabled: boolean): $CancellablePromise<void> {

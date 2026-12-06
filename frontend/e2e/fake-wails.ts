@@ -4,6 +4,7 @@ import type {
   ChatBatch,
   ChatMessage,
   ComposerCommand,
+  DiffLine,
   ForkMessage,
   InputClose,
   InputEnd,
@@ -11,6 +12,7 @@ import type {
   Layout,
   Mod,
   ModStatusView,
+  ModType,
   ModelOption,
   PermissionRequest,
   SessionInfo,
@@ -28,6 +30,7 @@ export type {
   ChatBatch,
   ChatMessage,
   ComposerCommand,
+  DiffLine,
   ForkMessage,
   InputClose,
   InputEnd,
@@ -35,6 +38,7 @@ export type {
   Layout,
   Mod,
   ModStatusView,
+  ModType,
   ModelOption,
   PermissionRequest,
   SessionInfo,
@@ -364,6 +368,7 @@ export async function promoteCardToMod(): Promise<ModStatusView> {
   return {
     mod: {
       id: "m1",
+      type: "declarative",
       title: "Mod",
       kind: "vega-lite",
       template: "{}",
@@ -374,6 +379,24 @@ export async function promoteCardToMod(): Promise<ModStatusView> {
       created_at: "",
     },
     running: false,
+    needs_approval: true,
+  };
+}
+export async function saveCustomMod(): Promise<ModStatusView> {
+  return {
+    mod: {
+      id: "c1",
+      type: "custom",
+      title: "Custom",
+      kind: "custom-mod",
+      code: "<div>hi</div>",
+      interval_seconds: 10,
+      approved: false,
+      enabled: false,
+      created_at: "",
+    },
+    running: false,
+    needs_approval: true,
   };
 }
 export async function approveAndEnableMod(): Promise<void> {}

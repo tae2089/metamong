@@ -74,6 +74,12 @@ export enum Kind {
      * KindVegaLite is a Vega-Lite spec payload.
      */
     KindVegaLite = "vega-lite",
+
+    /**
+     * KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
+     * isolated iframe. Rejected by agent render_ui tool calls.
+     */
+    KindCustomMod = "custom-mod",
 };
 
 /**

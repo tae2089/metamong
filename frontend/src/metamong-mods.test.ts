@@ -4,6 +4,7 @@ import type { ModStatusView } from "./wails";
 const listMods = vi.fn<() => Promise<ModStatusView[]>>();
 const listModOperations = vi.fn<() => Promise<string[]>>();
 const promoteCardToMod = vi.fn(async () => ({}) as ModStatusView);
+const saveCustomMod = vi.fn(async () => ({}) as ModStatusView);
 const approveAndEnableMod = vi.fn(async () => {});
 const setModEnabled = vi.fn(async () => {});
 const refreshModNow = vi.fn(async () => {});
@@ -13,6 +14,7 @@ vi.mock("./wails", () => ({
   listMods: () => listMods(),
   listModOperations: () => listModOperations(),
   promoteCardToMod: (...args: unknown[]) => promoteCardToMod(...(args as [])),
+  saveCustomMod: (...args: unknown[]) => saveCustomMod(...(args as [])),
   approveAndEnableMod: (...args: unknown[]) => approveAndEnableMod(...(args as [])),
   setModEnabled: (...args: unknown[]) => setModEnabled(...(args as [])),
   refreshModNow: (...args: unknown[]) => refreshModNow(...(args as [])),
@@ -33,7 +35,7 @@ describe("metamong-mods", () => {
     document.body.replaceChildren();
   });
 
-  it("promotes a card into a declarative mod and approves it", async () => {
+  it("promotes a card into a declarative mod", async () => {
     const el = new MetamongMods();
     el.sessionId = "s1";
     el.promoteTarget = { sessionId: "s1", surfaceId: "sales_card", title: "Daily Sales" };
@@ -59,21 +61,26 @@ describe("metamong-mods", () => {
     );
   });
 
-  it("renders approval button for unapproved mod and calls approveAndEnableMod", async () => {
+  it("shows code diff for an unapproved custom mod and approves it", async () => {
     listMods.mockResolvedValue([
       {
         mod: {
-          id: "daily_sales",
-          title: "Daily Sales",
-          kind: "vega-lite",
-          template: "{}",
-          operation: "sales.daily",
+          id: "kanban",
+          type: "custom",
+          title: "Kanban Board",
+          kind: "custom-mod",
+          code: "<div>v2</div>",
           interval_seconds: 10,
           approved: false,
           enabled: false,
           created_at: "2026-12-06T00:00:00Z",
         },
         running: false,
+        needs_approval: true,
+        pending_diff: [
+          { kind: "del", text: "<div>v1</div>" },
+          { kind: "add", text: "<div>v2</div>" },
+        ],
       },
     ]);
 
@@ -84,6 +91,9 @@ describe("metamong-mods", () => {
     await Promise.resolve();
     await el.updateComplete;
 
+    expect(el.shadowRoot?.textContent).toContain("<div>v1</div>");
+    expect(el.shadowRoot?.textContent).toContain("<div>v2</div>");
+
     const approveBtn = el.shadowRoot?.querySelector(
       ".mod-actions .btn-primary",
     ) as HTMLButtonElement;
@@ -91,6 +101,6 @@ describe("metamong-mods", () => {
     approveBtn.click();
     await Promise.resolve();
 
-    expect(approveAndEnableMod).toHaveBeenCalledWith("s1", "daily_sales");
+    expect(approveAndEnableMod).toHaveBeenCalledWith("s1", "kanban");
   });
 });

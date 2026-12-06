@@ -35,12 +35,15 @@ type Emitter interface {
 	Emit(name string, data ...any) bool
 }
 
-// StatusView combines a Mod definition with its live polling state.
+// StatusView combines a Mod definition with its live polling state and pending
+// approval diff (for custom mods).
 type StatusView struct {
-	Mod         Mod    `json:"mod"`
-	Running     bool   `json:"running"`
-	LastUpdated string `json:"last_updated,omitempty"`
-	LastError   string `json:"last_error,omitempty"`
+	Mod           Mod        `json:"mod"`
+	Running       bool       `json:"running"`
+	NeedsApproval bool       `json:"needs_approval"`
+	PendingDiff   []DiffLine `json:"pending_diff,omitempty"`
+	LastUpdated   string     `json:"last_updated,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
 }
 
 type modEntry struct {
@@ -115,18 +118,29 @@ func (m *Manager) emitChange() {
 	}
 }
 
+func buildStatusView(e *modEntry) StatusView {
+	needs := !e.mod.IsApproved()
+	var diff []DiffLine
+	if needs && e.mod.EffectiveType() == TypeCustom {
+		diff = BuildDiff(e.mod.PreviousCode, e.mod.Code)
+	}
+	return StatusView{
+		Mod:           e.mod,
+		Running:       e.running,
+		NeedsApproval: needs,
+		PendingDiff:   diff,
+		LastUpdated:   e.lastUpdated,
+		LastError:     e.lastError,
+	}
+}
+
 func (m *Manager) listViews() []StatusView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]StatusView, 0, len(m.order))
 	for _, id := range m.order {
 		if e := m.entries[id]; e != nil {
-			out = append(out, StatusView{
-				Mod:         e.mod,
-				Running:     e.running,
-				LastUpdated: e.lastUpdated,
-				LastError:   e.lastError,
-			})
+			out = append(out, buildStatusView(e))
 		}
 	}
 	return out
@@ -179,25 +193,27 @@ func (m *Manager) pollOnce(ctx context.Context, modID, sessionID string) {
 		m.mu.Unlock()
 	}()
 
-	if m.fetcher == nil || m.target == nil {
+	if m.target == nil || !modCopy.IsApproved() {
 		return
 	}
-	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
 
-	result, err := m.fetcher.Fetch(fetchCtx, modCopy.Operation, modCopy.Arguments)
+	var (
+		payload json.RawMessage
+		err     error
+	)
+	if modCopy.EffectiveType() == TypeCustom {
+		payload, err = m.buildCustomPayload(ctx, modCopy)
+	} else {
+		payload, err = m.buildDeclarativePayload(ctx, modCopy)
+	}
 	if err == nil {
-		var payload json.RawMessage
-		payload, err = InjectData(modCopy.Kind, modCopy.SurfaceID(), modCopy.Template, modCopy.DataPath, result)
-		if err == nil {
-			_, err = m.target.RenderSurface(sessionID, surface.Surface{
-				ID:      modCopy.SurfaceID(),
-				Kind:    modCopy.Kind,
-				Title:   modCopy.Title,
-				Payload: payload,
-				Display: surface.DisplayCard,
-			})
-		}
+		_, err = m.target.RenderSurface(sessionID, surface.Surface{
+			ID:      modCopy.SurfaceID(),
+			Kind:    modCopy.Kind,
+			Title:   modCopy.Title,
+			Payload: payload,
+			Display: surface.DisplayCard,
+		})
 	}
 
 	m.mu.Lock()
@@ -211,6 +227,43 @@ func (m *Manager) pollOnce(ctx context.Context, modID, sessionID string) {
 	}
 	m.mu.Unlock()
 	m.emitChange()
+}
+
+func (m *Manager) buildDeclarativePayload(ctx context.Context, modCopy Mod) (json.RawMessage, error) {
+	if m.fetcher == nil {
+		return nil, uierr.New("mod_unavailable", "API fetcher is unavailable")
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	result, err := m.fetcher.Fetch(fetchCtx, modCopy.Operation, modCopy.Arguments)
+	if err != nil {
+		return nil, err
+	}
+	return InjectData(modCopy.Kind, modCopy.SurfaceID(), modCopy.Template, modCopy.DataPath, result)
+}
+
+func (m *Manager) buildCustomPayload(ctx context.Context, modCopy Mod) (json.RawMessage, error) {
+	var data any
+	if modCopy.Operation != "" && m.fetcher != nil {
+		fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+		defer cancel()
+		fetched, err := m.fetcher.Fetch(fetchCtx, modCopy.Operation, modCopy.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		data = fetched
+	}
+	return json.Marshal(struct {
+		ModID    string `json:"mod_id"`
+		CodeHash string `json:"code_hash"`
+		HTML     string `json:"html"`
+		Data     any    `json:"data,omitempty"`
+	}{
+		ModID:    modCopy.ID,
+		CodeHash: CodeHash(modCopy.Code),
+		HTML:     modCopy.Code,
+		Data:     data,
+	})
 }
 
 // Service is bound to the frontend via Wails for managing Declarative Mods.
@@ -272,6 +325,7 @@ func (s *Service) PromoteFromCard(
 	}
 	newMod := Mod{
 		ID:              strings.TrimSpace(id),
+		Type:            TypeDeclarative,
 		Title:           strings.TrimSpace(title),
 		Kind:            found.Kind,
 		Template:        append(json.RawMessage(nil), found.Payload...),
@@ -300,12 +354,97 @@ func (s *Service) PromoteFromCard(
 		s.mgr.mu.Unlock()
 		return StatusView{}, err
 	}
+	entry := &modEntry{mod: newMod}
 	s.mgr.order = append(s.mgr.order, newMod.ID)
-	s.mgr.entries[newMod.ID] = &modEntry{mod: newMod}
+	s.mgr.entries[newMod.ID] = entry
+	view := buildStatusView(entry)
 	s.mgr.mu.Unlock()
 
 	s.mgr.emitChange()
-	return StatusView{Mod: newMod}, nil
+	return view, nil
+}
+
+// SaveCustomMod creates or updates a sandboxed HTML/CSS/JS custom mod.
+// Any new or modified code resets approval and pauses execution until the user
+// reviews the diff and calls ApproveAndEnable.
+func (s *Service) SaveCustomMod(
+	id, title, code, operation string,
+	args map[string]any,
+	intervalSeconds int,
+) (StatusView, error) {
+	if intervalSeconds == 0 {
+		intervalSeconds = DefaultIntervalSeconds
+	}
+	cleanID := strings.TrimSpace(id)
+	cleanTitle := strings.TrimSpace(title)
+	if cleanTitle == "" {
+		cleanTitle = cleanID
+	}
+
+	s.mgr.mu.Lock()
+	if s.mgr.closed {
+		s.mgr.mu.Unlock()
+		return StatusView{}, uierr.New("closed", "app is closing")
+	}
+	existing := s.mgr.entries[cleanID]
+	var prevCode string
+	createdAt := time.Now().UTC()
+	if existing != nil {
+		if existing.mod.EffectiveType() != TypeCustom {
+			s.mgr.mu.Unlock()
+			return StatusView{}, uierr.New("mod_exists", fmt.Sprintf("declarative mod %q already exists", cleanID))
+		}
+		if existing.mod.IsApproved() {
+			prevCode = existing.mod.Code
+		} else {
+			prevCode = existing.mod.PreviousCode
+		}
+		createdAt = existing.mod.CreatedAt
+	}
+
+	updated := Mod{
+		ID:              cleanID,
+		Type:            TypeCustom,
+		Title:           cleanTitle,
+		Kind:            surface.KindCustomMod,
+		Code:            code,
+		PreviousCode:    prevCode,
+		Operation:       strings.TrimSpace(operation),
+		Arguments:       args,
+		IntervalSeconds: intervalSeconds,
+		Approved:        false,
+		ApprovedHash:    "",
+		Enabled:         false,
+		CreatedAt:       createdAt,
+	}
+	if err := updated.Validate(); err != nil {
+		s.mgr.mu.Unlock()
+		return StatusView{}, err
+	}
+	if err := s.mgr.store.save(updated); err != nil {
+		s.mgr.mu.Unlock()
+		return StatusView{}, err
+	}
+	if existing != nil {
+		if existing.cancel != nil {
+			existing.cancel()
+			existing.cancel = nil
+		}
+		existing.running = false
+		existing.mod = updated
+		view := buildStatusView(existing)
+		s.mgr.mu.Unlock()
+		s.mgr.emitChange()
+		return view, nil
+	}
+	entry := &modEntry{mod: updated}
+	s.mgr.order = append(s.mgr.order, cleanID)
+	s.mgr.entries[cleanID] = entry
+	view := buildStatusView(entry)
+	s.mgr.mu.Unlock()
+
+	s.mgr.emitChange()
+	return view, nil
 }
 
 // ApproveAndEnable records user approval of the mod's operation and interval
@@ -325,12 +464,26 @@ func (s *Service) ApproveAndEnable(sessionID, modID string) error {
 		return uierr.New("mod_not_found", "mod not found")
 	}
 	e.mod.Approved = true
+	if e.mod.EffectiveType() == TypeCustom {
+		e.mod.ApprovedHash = CodeHash(e.mod.Code)
+		e.mod.PreviousCode = ""
+	}
 	e.mod.Enabled = true
 	if err := s.mgr.store.save(e.mod); err != nil {
 		s.mgr.mu.Unlock()
 		return err
 	}
-	s.mgr.startLoopLocked(e, sessionID)
+	if e.mod.EffectiveType() == TypeCustom && e.mod.Operation == "" {
+		// Pure local custom mod without a polling data source: render once immediately.
+		e.running = true
+		e.sessionID = sessionID
+		id := e.mod.ID
+		s.mgr.wg.Go(func() {
+			s.mgr.pollOnce(context.Background(), id, sessionID)
+		})
+	} else {
+		s.mgr.startLoopLocked(e, sessionID)
+	}
 	s.mgr.mu.Unlock()
 
 	s.mgr.emitChange()
@@ -350,7 +503,7 @@ func (s *Service) SetEnabled(sessionID, modID string, enabled bool) error {
 		return uierr.New("mod_not_found", "mod not found")
 	}
 	if enabled {
-		if !e.mod.Approved {
+		if !e.mod.IsApproved() {
 			s.mgr.mu.Unlock()
 			return uierr.New("mod_not_approved", "approve the mod before enabling it")
 		}
@@ -363,7 +516,16 @@ func (s *Service) SetEnabled(sessionID, modID string, enabled bool) error {
 			s.mgr.mu.Unlock()
 			return err
 		}
-		s.mgr.startLoopLocked(e, sessionID)
+		if e.mod.EffectiveType() == TypeCustom && e.mod.Operation == "" {
+			e.running = true
+			e.sessionID = sessionID
+			id := e.mod.ID
+			s.mgr.wg.Go(func() {
+				s.mgr.pollOnce(context.Background(), id, sessionID)
+			})
+		} else {
+			s.mgr.startLoopLocked(e, sessionID)
+		}
 	} else {
 		if e.cancel != nil {
 			e.cancel()
@@ -390,7 +552,7 @@ func (s *Service) RefreshNow(sessionID, modID string) error {
 		s.mgr.mu.Unlock()
 		return uierr.New("mod_not_found", "mod not found")
 	}
-	if !e.mod.Approved {
+	if !e.mod.IsApproved() {
 		s.mgr.mu.Unlock()
 		return uierr.New("mod_not_approved", "approve the mod before refreshing it")
 	}

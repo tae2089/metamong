@@ -9,14 +9,29 @@ import * as json$0 from "../../../../../encoding/json/models.js";
 import * as surface$0 from "../surface/models.js";
 
 /**
- * Mod defines one declarative auto-refreshing canvas widget.
+ * DiffLine is one line in a code diff shown for human approval of a Custom Mod.
+ */
+export interface DiffLine {
+    /**
+     * "ctx", "add", or "del"
+     */
+    "kind": string;
+    "text": string;
+}
+
+/**
+ * Mod defines one declarative or sandboxed custom canvas widget.
  */
 export interface Mod {
     "id": string;
+    "type"?: Type;
     "title": string;
     "kind": surface$0.Kind;
-    "template": json$0.RawMessage;
-    "operation": string;
+    "template"?: json$0.RawMessage;
+    "code"?: string;
+    "approved_hash"?: string;
+    "previous_code"?: string;
+    "operation"?: string;
     "arguments"?: { [_ in string]?: any } | null;
     "data_path"?: string;
     "interval_seconds": number;
@@ -26,11 +41,34 @@ export interface Mod {
 }
 
 /**
- * StatusView combines a Mod definition with its live polling state.
+ * StatusView combines a Mod definition with its live polling state and pending
+ * approval diff (for custom mods).
  */
 export interface StatusView {
     "mod": Mod;
     "running": boolean;
+    "needs_approval": boolean;
+    "pending_diff"?: DiffLine[] | null;
     "last_updated"?: string;
     "last_error"?: string;
 }
+
+/**
+ * Type distinguishes declarative A2UI/Vega-Lite mods from sandboxed custom HTML/JS mods.
+ */
+export enum Type {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * TypeDeclarative renders A2UI or Vega-Lite without code execution.
+     */
+    TypeDeclarative = "declarative",
+
+    /**
+     * TypeCustom renders user-approved HTML/CSS/JS inside a sandboxed iframe.
+     */
+    TypeCustom = "custom",
+};

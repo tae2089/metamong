@@ -25,23 +25,58 @@ const (
 	// MaxIntervalSeconds is the longest allowed polling interval (1 hour).
 	MaxIntervalSeconds = 3600
 	maxModFileBytes    = 2 << 20
+	maxCustomCodeBytes = 256 << 10
+)
+
+// Type distinguishes declarative A2UI/Vega-Lite mods from sandboxed custom HTML/JS mods.
+type Type string
+
+const (
+	// TypeDeclarative renders A2UI or Vega-Lite without code execution.
+	TypeDeclarative Type = "declarative"
+	// TypeCustom renders user-approved HTML/CSS/JS inside a sandboxed iframe.
+	TypeCustom Type = "custom"
 )
 
 var validModID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
-// Mod defines one declarative auto-refreshing canvas widget.
+// Mod defines one declarative or sandboxed custom canvas widget.
 type Mod struct {
 	ID              string          `json:"id"`
+	Type            Type            `json:"type,omitempty"`
 	Title           string          `json:"title"`
 	Kind            surface.Kind    `json:"kind"`
-	Template        json.RawMessage `json:"template"`
-	Operation       string          `json:"operation"`
+	Template        json.RawMessage `json:"template,omitempty"`
+	Code            string          `json:"code,omitempty"`
+	ApprovedHash    string          `json:"approved_hash,omitempty"`
+	PreviousCode    string          `json:"previous_code,omitempty"`
+	Operation       string          `json:"operation,omitempty"`
 	Arguments       map[string]any  `json:"arguments,omitempty"`
 	DataPath        string          `json:"data_path,omitempty"`
 	IntervalSeconds int             `json:"interval_seconds"`
 	Approved        bool            `json:"approved"`
 	Enabled         bool            `json:"enabled"`
 	CreatedAt       time.Time       `json:"created_at"`
+}
+
+// EffectiveType returns TypeDeclarative when Type is empty (legacy files).
+func (m Mod) EffectiveType() Type {
+	if m.Type == TypeCustom {
+		return TypeCustom
+	}
+	return TypeDeclarative
+}
+
+// IsApproved reports whether the current version of m is approved to run.
+// For custom mods, the stored SHA-256 hash must match the current code.
+func (m Mod) IsApproved() bool {
+	if !m.Approved {
+		return false
+	}
+	if m.EffectiveType() == TypeCustom {
+		return m.ApprovedHash != "" && m.ApprovedHash == CodeHash(m.Code)
+	}
+	return true
 }
 
 // SurfaceID returns the deterministic canvas surface_id used by this mod.
@@ -54,6 +89,18 @@ func (m Mod) Validate() error {
 	if !validModID.MatchString(m.ID) {
 		return uierr.New("mod_invalid_id", "mod id must be 1-64 lowercase letters, digits, '-' or '_'")
 	}
+	if m.IntervalSeconds < MinIntervalSeconds || m.IntervalSeconds > MaxIntervalSeconds {
+		return uierr.New("mod_invalid_interval", fmt.Sprintf("interval must be between %d and %d seconds", MinIntervalSeconds, MaxIntervalSeconds))
+	}
+	if m.EffectiveType() == TypeCustom {
+		if strings.TrimSpace(m.Code) == "" || len(m.Code) > maxCustomCodeBytes {
+			return uierr.New("mod_invalid_code", "custom mod code must be 1 byte to 256 KiB")
+		}
+		if m.Kind != surface.KindCustomMod {
+			return uierr.New("mod_invalid_kind", "custom mod kind must be custom-mod")
+		}
+		return nil
+	}
 	if m.Kind != surface.KindA2UI && m.Kind != surface.KindVegaLite {
 		return uierr.New("mod_invalid_kind", "mod kind must be a2ui or vega-lite")
 	}
@@ -62,9 +109,6 @@ func (m Mod) Validate() error {
 	}
 	if strings.TrimSpace(m.Operation) == "" {
 		return uierr.New("mod_invalid_operation", "mod operation is required")
-	}
-	if m.IntervalSeconds < MinIntervalSeconds || m.IntervalSeconds > MaxIntervalSeconds {
-		return uierr.New("mod_invalid_interval", fmt.Sprintf("interval must be between %d and %d seconds", MinIntervalSeconds, MaxIntervalSeconds))
 	}
 	return nil
 }
