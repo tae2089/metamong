@@ -30,6 +30,7 @@ const resolvePermission = vi.fn(async () => {});
 const compactSession = vi.fn(async () => {});
 const clearSession = vi.fn(async () => {});
 const confirmConversationClear = vi.fn(async () => true);
+const saveAttachment = vi.fn(async () => "/tmp/att.png");
 
 vi.mock("./wails", () => ({
   listMessages: (...args: unknown[]) => listMessages(...(args as [])),
@@ -49,7 +50,7 @@ vi.mock("./wails", () => ({
   listForkMessages: vi.fn(async () => []),
   forkSession: vi.fn(async () => ""),
   searchSessionFiles: vi.fn(async () => []),
-  saveAttachment: vi.fn(async () => "/tmp/att.txt"),
+  saveAttachment: (...args: unknown[]) => saveAttachment(...(args as [])),
   copyCanvasRequest: vi.fn(async () => {}),
   openURL: vi.fn(async () => {}),
   onChatMessages: (cb: (sid: string, b: ChatBatch) => void) => {
@@ -321,5 +322,67 @@ describe("metamong-chat (Pi RPC)", () => {
 
     expect(listCommandCatalog).toHaveBeenCalledTimes(1);
     expect(el.shadowRoot?.querySelector('[data-slash-name="skill:golang-testing"]')).not.toBeNull();
+  });
+
+  it("opens find bar with Cmd+F, counts matches across messages, and closes", async () => {
+    const el = await mount();
+    chatListener?.("s1", {
+      replace: true,
+      messages: [
+        { id: "u1", role: "user", text: "Find the chart" },
+        { id: "a1", role: "assistant", text: "Here is the chart and another chart." },
+      ],
+    });
+    await el.updateComplete;
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", metaKey: true }));
+    await el.updateComplete;
+
+    const bar = el.shadowRoot?.querySelector("metamong-find-bar") as
+      (HTMLElement & { count: number }) | null;
+    expect(bar).not.toBeNull();
+
+    bar?.dispatchEvent(new CustomEvent("find-query", { detail: "chart" }));
+    await el.updateComplete;
+    expect(bar?.count).toBe(3);
+
+    bar?.dispatchEvent(new CustomEvent("find-close"));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-find-bar")).toBeNull();
+  });
+
+  it("attaches pasted clipboard image files via saveAttachment", async () => {
+    const el = await mount();
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    const file = new File(["img"], "shot.png", { type: "image/png" });
+    const pasteEv = new Event("paste", { bubbles: true, cancelable: true }) as Event & {
+      clipboardData?: { files: File[] };
+    };
+    Object.defineProperty(pasteEv, "clipboardData", {
+      value: { files: [file] },
+    });
+
+    ta.dispatchEvent(pasteEv);
+    await Promise.resolve();
+    await el.updateComplete;
+
+    expect(saveAttachment).toHaveBeenCalledWith("s1", file);
+    expect(el.shadowRoot?.querySelector(".att-chip")?.textContent).toContain("shot.png");
+  });
+
+  it("updates live elapsed working timer every second while status is working", async () => {
+    vi.useFakeTimers();
+    try {
+      const el = await mount(makeSession({ status: "idle" }));
+      el.status = "working";
+      await el.updateComplete;
+      expect(el.shadowRoot?.querySelector(".working-indicator")?.textContent).toContain("working");
+
+      vi.advanceTimersByTime(3000);
+      await el.updateComplete;
+      expect(el.shadowRoot?.querySelector(".working-indicator")?.textContent).toContain("3s");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -20,8 +20,11 @@ import {
   terminalIcon,
   wrenchIcon,
 } from "./icons";
+import "./metamong-find-bar";
+import type { MetamongFindBar } from "./metamong-find-bar";
 import "./metamong-usage-ring";
 import { controls } from "./styles";
+import { findTextRanges } from "./text-find";
 import {
   changeModel,
   changePermissionMode,
@@ -107,6 +110,13 @@ export class MetamongChat extends LitElement {
     copiedKey: { state: true },
     mentionFiles: { state: true },
     denyReasons: { state: true },
+    showScrollBottom: { state: true },
+    liveElapsedSec: { state: true },
+    draggingFiles: { state: true },
+    findOpen: { state: true },
+    findQuery: { state: true },
+    findCount: { state: true },
+    findIndex: { state: true },
   };
 
   declare sessionId: string;
@@ -120,7 +130,7 @@ export class MetamongChat extends LitElement {
   declare private commands: ComposerCommand[];
   declare private forkCandidates: ForkMessage[];
   declare private draft: string;
-  declare private attachments: { name: string; path: string }[];
+  declare private attachments: { name: string; path: string; previewUrl?: string }[];
   declare private sending: boolean;
   declare private error: string;
   declare private openMenu: ComposerMenu;
@@ -130,10 +140,21 @@ export class MetamongChat extends LitElement {
   declare private copiedKey: string;
   declare private mentionFiles: string[];
   declare private denyReasons: Record<string, string>;
+  declare private showScrollBottom: boolean;
+  declare private liveElapsedSec: number;
+  declare private draggingFiles: boolean;
+  declare private findOpen: boolean;
+  declare private findQuery: string;
+  declare private findCount: number;
+  declare private findIndex: number;
 
   private offChat?: () => void;
   private offPerms?: () => void;
   private copyTimer?: ReturnType<typeof setTimeout>;
+  private stickToBottom = true;
+  private workingStartMs = 0;
+  private elapsedTimer?: ReturnType<typeof setInterval>;
+  private findRanges: Range[] = [];
 
   constructor() {
     super();
@@ -156,6 +177,13 @@ export class MetamongChat extends LitElement {
     this.copiedKey = "";
     this.mentionFiles = [];
     this.denyReasons = {};
+    this.showScrollBottom = false;
+    this.liveElapsedSec = 0;
+    this.draggingFiles = false;
+    this.findOpen = false;
+    this.findQuery = "";
+    this.findCount = 0;
+    this.findIndex = -1;
   }
 
   override connectedCallback(): void {
@@ -180,6 +208,9 @@ export class MetamongChat extends LitElement {
     window.removeEventListener("pointerdown", this.handleOutsidePointerDown);
     window.removeEventListener("keydown", this.handleWindowKeyDown);
     if (this.copyTimer) clearTimeout(this.copyTimer);
+    this.stopElapsedTimer();
+    this.revokeAllPreviews(this.attachments);
+    this.clearFindHighlights();
     this.offChat?.();
     this.offPerms?.();
     super.disconnectedCallback();
@@ -194,6 +225,17 @@ export class MetamongChat extends LitElement {
   };
 
   private handleWindowKeyDown = (e: KeyboardEvent): void => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+      if (this.closest("[hidden]")) return;
+      e.preventDefault();
+      this.findOpen = true;
+      void this.updateComplete.then(() => {
+        (
+          this.renderRoot.querySelector("metamong-find-bar") as MetamongFindBar | null
+        )?.focusInput();
+      });
+      return;
+    }
     if (e.key === "Escape" && (this.openMenu !== "none" || this.showForkMenu)) {
       this.openMenu = "none";
       this.showForkMenu = false;
@@ -209,6 +251,8 @@ export class MetamongChat extends LitElement {
       this.error = "";
       this.openMenu = "none";
       this.showForkMenu = false;
+      this.stickToBottom = true;
+      this.showScrollBottom = false;
       void this.loadSessionData();
     } else if (
       changed.has("status") &&
@@ -219,9 +263,38 @@ export class MetamongChat extends LitElement {
     ) {
       void this.refreshCatalogs(this.sessionId);
     }
+    if (changed.has("status")) {
+      this.syncElapsedTimer();
+    }
+    if (changed.has("messages") && this.findOpen && this.findQuery) {
+      this.runFind(false);
+    }
     if (changed.has("draft")) {
       this.syncTextareaHeight();
     }
+  }
+
+  private syncElapsedTimer(): void {
+    if (this.status === "working") {
+      if (!this.elapsedTimer) {
+        this.workingStartMs = Date.now();
+        this.liveElapsedSec = 0;
+        this.elapsedTimer = setInterval(() => {
+          this.liveElapsedSec = Math.floor((Date.now() - this.workingStartMs) / 1000);
+        }, 1000);
+      }
+    } else {
+      this.stopElapsedTimer();
+    }
+  }
+
+  private stopElapsedTimer(): void {
+    if (this.elapsedTimer) {
+      clearInterval(this.elapsedTimer);
+      this.elapsedTimer = undefined;
+    }
+    this.workingStartMs = 0;
+    this.liveElapsedSec = 0;
   }
 
   private syncTextareaHeight(): void {
@@ -285,7 +358,19 @@ export class MetamongChat extends LitElement {
     }
   }
 
-  private scrollToBottom(): void {
+  private handleMessagesScroll(e: Event): void {
+    const el = e.currentTarget as HTMLElement;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    this.stickToBottom = dist <= 48;
+    this.showScrollBottom = !this.stickToBottom;
+  }
+
+  private scrollToBottom(force = false): void {
+    if (!force && !this.stickToBottom) return;
+    if (force) {
+      this.stickToBottom = true;
+      this.showScrollBottom = false;
+    }
     void this.updateComplete.then(() => {
       const el = this.renderRoot.querySelector(".messages");
       if (el) el.scrollTop = el.scrollHeight;
@@ -346,12 +431,14 @@ export class MetamongChat extends LitElement {
     this.draft = "";
     this.attachments = [];
     this.sending = true;
+    this.scrollToBottom(true);
     try {
       if (mode === "steer" && this.status === "working") {
         await steerSession(this.sessionId, text);
       } else {
         await sendMessage(this.sessionId, text);
       }
+      this.revokeAllPreviews(prevAttachments);
     } catch (err) {
       this.draft = prevDraft;
       this.attachments = prevAttachments;
@@ -442,16 +529,114 @@ export class MetamongChat extends LitElement {
     this.mentionFiles = [];
   }
 
-  private async handleFiles(files: FileList | null): Promise<void> {
+  private revokeAllPreviews(list: { previewUrl?: string }[]): void {
+    if (typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+    for (const item of list) {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    }
+  }
+
+  private async handleFiles(files: FileList | File[] | null): Promise<void> {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
       try {
         const savedPath = await saveAttachment(this.sessionId, file);
-        this.attachments = [...this.attachments, { name: file.name, path: savedPath }];
+        const previewUrl =
+          file.type.startsWith("image/") &&
+          typeof URL !== "undefined" &&
+          typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(file)
+            : undefined;
+        this.attachments = [
+          ...this.attachments,
+          { name: file.name || "pasted-image.png", path: savedPath, previewUrl },
+        ];
       } catch (err) {
         this.error = errorText(err);
       }
     }
+  }
+
+  private handlePaste(e: ClipboardEvent): void {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const files: File[] = [];
+    if (dt.files && dt.files.length > 0) {
+      files.push(...Array.from(dt.files));
+    } else if (dt.items) {
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      void this.handleFiles(files);
+    }
+  }
+
+  private runFind(scroll = true): void {
+    const roots = Array.from(this.renderRoot.querySelectorAll(".msg"));
+    this.findRanges = findTextRanges(roots, this.findQuery);
+    this.findCount = this.findRanges.length;
+    if (this.findCount === 0) {
+      this.findIndex = -1;
+      this.clearFindHighlights();
+      return;
+    }
+    this.findIndex = this.findIndex >= 0 && this.findIndex < this.findCount ? this.findIndex : 0;
+    this.applyFindHighlights();
+    if (scroll) this.scrollToFindMatch();
+  }
+
+  private stepFind(delta: number): void {
+    if (this.findCount === 0) return;
+    const base = this.findIndex < 0 ? 0 : this.findIndex;
+    this.findIndex = (base + delta + this.findCount) % this.findCount;
+    this.applyFindHighlights();
+    this.scrollToFindMatch();
+  }
+
+  private closeFind(): void {
+    this.findOpen = false;
+    this.findQuery = "";
+    this.findCount = 0;
+    this.findIndex = -1;
+    this.findRanges = [];
+    this.clearFindHighlights();
+  }
+
+  private scrollToFindMatch(): void {
+    const range = this.findRanges[this.findIndex];
+    if (!range) return;
+    const container = range.startContainer;
+    const targetEl = container instanceof Element ? container : container.parentElement;
+    targetEl?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }
+
+  private applyFindHighlights(): void {
+    const cssObj = globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined;
+    const HighlightCtor = (
+      globalThis as unknown as {
+        Highlight?: new (...ranges: Range[]) => unknown;
+      }
+    ).Highlight;
+    if (!cssObj?.highlights || !HighlightCtor) return;
+    cssObj.highlights.set("mm-find", new HighlightCtor(...this.findRanges));
+    const current = this.findRanges[this.findIndex];
+    if (current) {
+      cssObj.highlights.set("mm-find-current", new HighlightCtor(current));
+    } else {
+      cssObj.highlights.delete("mm-find-current");
+    }
+  }
+
+  private clearFindHighlights(): void {
+    const cssObj = globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined;
+    cssObj?.highlights?.delete("mm-find");
+    cssObj?.highlights?.delete("mm-find-current");
   }
 
   private filteredSlashCommands(): ComposerCommand[] {
@@ -593,7 +778,9 @@ export class MetamongChat extends LitElement {
     const tools = m.tools ?? [];
     const running = m.streaming || tools.some((t) => t.running);
     if (running) {
-      return msg("Working…");
+      return this.liveElapsedSec > 0
+        ? `${msg("Working…")} ${this.formatDuration(this.liveElapsedSec * 1000)}`
+        : msg("Working…");
     }
     const toolMs = tools.reduce((acc, t) => acc + (t.duration_ms ?? 0), 0);
     const totalMs = m.duration_ms && m.duration_ms > 0 ? m.duration_ms : toolMs;
@@ -986,7 +1173,28 @@ export class MetamongChat extends LitElement {
 
     return html`
       <div class="chat-root">
-        <div class="messages" role="log" aria-live="polite">
+        ${
+          this.findOpen
+            ? html`
+                <metamong-find-bar
+                  class="find-bar"
+                  .label=${msg("Find in chat")}
+                  .inputLabel=${msg("Search messages")}
+                  .query=${this.findQuery}
+                  .count=${this.findCount}
+                  .index=${this.findIndex}
+                  @find-query=${(e: CustomEvent<string>) => {
+                    this.findQuery = e.detail;
+                    this.findIndex = 0;
+                    this.runFind();
+                  }}
+                  @find-step=${(e: CustomEvent<number>) => this.stepFind(e.detail)}
+                  @find-close=${() => this.closeFind()}
+                ></metamong-find-bar>
+              `
+            : ""
+        }
+        <div class="messages" role="log" aria-live="polite" @scroll=${this.handleMessagesScroll}>
           ${
             this.messages.length === 0
               ? html`<div class="empty">
@@ -1021,12 +1229,30 @@ export class MetamongChat extends LitElement {
             working
               ? html`<div class="working-indicator">
                   <span class="pulse-dot" aria-hidden="true"></span>
-                  <span>${msg("Pi is working…")}</span>
+                  <span>
+                    ${
+                      this.liveElapsedSec > 0
+                        ? `${msg("Pi is working…")} ${this.formatDuration(this.liveElapsedSec * 1000)}`
+                        : msg("Pi is working…")
+                    }
+                  </span>
                 </div>`
               : ""
           }
         </div>
-
+        ${
+          this.showScrollBottom
+            ? html`<button
+                type="button"
+                class="scroll-bottom-btn"
+                aria-label=${msg("Scroll to bottom")}
+                title=${msg("Scroll to bottom")}
+                @click=${() => this.scrollToBottom(true)}
+              >
+                ${chevronIcon(15, true)}
+              </button>`
+            : ""
+        }
         ${this.renderPermissions()}
         ${this.error ? html`<div class="err-bar" role="alert">${this.error}</div>` : ""}
         ${
@@ -1067,7 +1293,25 @@ export class MetamongChat extends LitElement {
 
         <div class="composer">
           ${this.renderSlashMenu()}
-          <div class="composer-box ${this.draft.trimStart().startsWith("!") ? "shell-mode" : ""}">
+          <div
+            class="composer-box ${this.draft.trimStart().startsWith("!") ? "shell-mode" : ""} ${this.draggingFiles ? "dragging" : ""}"
+            @dragover=${(e: DragEvent) => {
+              if (e.dataTransfer?.types.includes("Files")) {
+                e.preventDefault();
+                this.draggingFiles = true;
+              }
+            }}
+            @dragleave=${() => {
+              this.draggingFiles = false;
+            }}
+            @drop=${(e: DragEvent) => {
+              e.preventDefault();
+              this.draggingFiles = false;
+              if (e.dataTransfer?.files?.length) {
+                void this.handleFiles(e.dataTransfer.files);
+              }
+            }}
+          >
             ${
               this.draft.trimStart().startsWith("!")
                 ? html`<div class="shell-banner">
@@ -1083,11 +1327,17 @@ export class MetamongChat extends LitElement {
                       ${this.attachments.map(
                         (a, i) => html`
                           <span class="att-chip">
-                            ${a.name}
+                            ${
+                              a.previewUrl
+                                ? html`<img class="att-thumb" src=${a.previewUrl} alt="" />`
+                                : ""
+                            }
+                            <span>${a.name}</span>
                             <button
                               type="button"
                               aria-label=${msg(str`Remove ${a.name}`)}
                               @click=${() => {
+                                if (a.previewUrl) this.revokeAllPreviews([a]);
                                 this.attachments = this.attachments.filter((_, idx) => idx !== i);
                               }}
                             >
@@ -1114,6 +1364,7 @@ export class MetamongChat extends LitElement {
               rows="1"
               @input=${this.handleInput}
               @keydown=${this.handleKeyDown}
+              @paste=${this.handlePaste}
             ></textarea>
             <div class="toolbar">
               <div class="toolbar-left">
@@ -1480,6 +1731,67 @@ export class MetamongChat extends LitElement {
         border-radius: 0 6px 6px 0;
         color: #b4b7c0;
         white-space: pre-wrap;
+      }
+      .md-table-wrap {
+        overflow-x: auto;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        background: rgba(255, 255, 255, 0.015);
+      }
+      .md-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+      .md-table th {
+        background: rgba(255, 255, 255, 0.04);
+        font-weight: 600;
+        padding: 8px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        color: #f3f4f6;
+        text-align: left;
+      }
+      .md-table td {
+        padding: 7px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        color: #d8dce4;
+      }
+      .md-table tbody tr:last-child td {
+        border-bottom: none;
+      }
+      .find-bar {
+        position: absolute;
+        top: 10px;
+        right: 14px;
+        z-index: 20;
+      }
+      ::highlight(mm-find) {
+        background: rgba(250, 204, 21, 0.28);
+        color: inherit;
+      }
+      ::highlight(mm-find-current) {
+        background: rgba(59, 130, 246, 0.55);
+        color: #fff;
+      }
+      .scroll-bottom-btn {
+        align-self: center;
+        margin-top: -20px;
+        margin-bottom: 4px;
+        z-index: 5;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #1f222b;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e8eaed;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      }
+      .scroll-bottom-btn:hover {
+        background: #2a2e3a;
       }
       .inline-code {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -2025,6 +2337,18 @@ export class MetamongChat extends LitElement {
         box-shadow:
           0 6px 24px rgba(0, 0, 0, 0.35),
           0 0 0 2px rgba(52, 211, 153, 0.15);
+      }
+      .composer-box.dragging {
+        border-style: dashed;
+        border-color: rgba(96, 165, 250, 0.75);
+        background: rgba(37, 99, 235, 0.08);
+      }
+      .att-thumb {
+        width: 22px;
+        height: 22px;
+        border-radius: 4px;
+        object-fit: cover;
+        flex-shrink: 0;
       }
       .shell-banner {
         display: flex;

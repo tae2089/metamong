@@ -78,11 +78,22 @@ interface CodeSegment {
 }
 type Segment = TextSegment | CodeSegment;
 
+function stripLeadingIndent(line: string, count: number): string {
+  let start = 0;
+  while (start < count && start < line.length && (line[start] === " " || line[start] === "\t")) {
+    start++;
+  }
+  return start === 0 ? line : line.slice(start);
+}
+
 function splitFences(src: string): Segment[] {
   const segments: Segment[] = [];
-  const lines = src.split("\n");
+  const lines = src.replace(/\r\n/g, "\n").split("\n");
   let inCode = false;
   let lang = "";
+  let fenceChar = "";
+  let fenceLen = 0;
+  let fenceIndent = 0;
   let buf: string[] = [];
 
   const flushText = () => {
@@ -98,19 +109,34 @@ function splitFences(src: string): Segment[] {
   };
 
   for (const line of lines) {
-    const fence = /^```([a-zA-Z0-9_+-]*)\s*$/.exec(line);
-    if (fence) {
-      if (!inCode) {
-        flushText();
-        inCode = true;
-        lang = fence[1] ?? "";
-      } else {
-        flushCode();
-        inCode = false;
+    if (!inCode) {
+      const open = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open) {
+        const [, indentStr, marker, info] = open;
+        if (!(marker[0] === "`" && info.includes("`"))) {
+          flushText();
+          inCode = true;
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+          fenceIndent = indentStr.length;
+          lang = info.trim().split(/\s+/)[0] ?? "";
+          continue;
+        }
       }
+      buf.push(line);
       continue;
     }
-    buf.push(line);
+
+    const close = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line);
+    if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
+      flushCode();
+      inCode = false;
+      fenceChar = "";
+      fenceLen = 0;
+      fenceIndent = 0;
+      continue;
+    }
+    buf.push(fenceIndent > 0 ? stripLeadingIndent(line, fenceIndent) : line);
   }
   if (inCode) {
     flushCode();
@@ -118,6 +144,35 @@ function splitFences(src: string): Segment[] {
     flushText();
   }
   return segments;
+}
+
+function splitTableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((c) => c.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  const cells = splitTableCells(line);
+  return cells.length > 0 && cells.every((c) => /^:?-{1,}:?$/.test(c));
+}
+
+function tableAlignments(sepLine: string): Array<"left" | "center" | "right"> {
+  return splitTableCells(sepLine).map((c) => {
+    const left = c.startsWith(":");
+    const right = c.endsWith(":");
+    if (left && right) return "center";
+    if (right) return "right";
+    return "left";
+  });
+}
+
+function isTableStart(lines: string[], idx: number): boolean {
+  return (
+    idx + 1 < lines.length &&
+    lines[idx].includes("|") &&
+    lines[idx + 1].includes("|") &&
+    isTableSeparator(lines[idx + 1])
+  );
 }
 
 function renderTextBlocks(body: string, cb?: MarkdownCallbacks): TemplateResult[] {
@@ -140,6 +195,48 @@ function renderTextBlocks(body: string, cb?: MarkdownCallbacks): TemplateResult[
       else if (level === 2) blocks.push(html`<h2 class="md-h2">${content}</h2>`);
       else blocks.push(html`<h3 class="md-h3">${content}</h3>`);
       i++;
+      continue;
+    }
+
+    if (isTableStart(lines, i)) {
+      const headers = splitTableCells(lines[i]);
+      const aligns = tableAlignments(lines[i + 1]);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
+        rows.push(splitTableCells(lines[i]));
+        i++;
+      }
+      blocks.push(
+        html`<div class="md-table-wrap">
+          <table class="md-table">
+            <thead>
+              <tr>
+                ${headers.map(
+                  (h, ci) =>
+                    html`<th style=${aligns[ci] ? `text-align:${aligns[ci]}` : ""}>
+                      ${renderInline(h, cb)}
+                    </th>`,
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(
+                (row) => html`
+                  <tr>
+                    ${headers.map(
+                      (_, ci) =>
+                        html`<td style=${aligns[ci] ? `text-align:${aligns[ci]}` : ""}>
+                          ${renderInline(row[ci] ?? "", cb)}
+                        </td>`,
+                    )}
+                  </tr>
+                `,
+              )}
+            </tbody>
+          </table>
+        </div>`,
+      );
       continue;
     }
 
@@ -187,6 +284,7 @@ function renderTextBlocks(body: string, cb?: MarkdownCallbacks): TemplateResult[
     while (
       i < lines.length &&
       lines[i].trim() !== "" &&
+      !isTableStart(lines, i) &&
       !/^(#{1,3})\s+/.test(lines[i]) &&
       !/^>\s?/.test(lines[i]) &&
       !/^\s*[-*]\s+/.test(lines[i]) &&
