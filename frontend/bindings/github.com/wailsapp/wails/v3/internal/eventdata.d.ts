@@ -11,6 +11,9 @@ import type * as canvas$0 from "../../../../tae2089/metamong/internal/canvas/mod
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as desktop$0 from "../../../../tae2089/metamong/internal/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as mod$0 from "../../../../tae2089/metamong/internal/mod/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -21,6 +24,7 @@ declare module "@wailsio/runtime" {
             "form:rejected": desktop$0.FormRejected;
             "form:submit": desktop$0.FormSubmit;
             "input:closed": desktop$0.InputClosed;
+            "mod:changed": mod$0.StatusView[] | null;
             "permission:changed": string;
             "session:changed": desktop$0.SessionInfo;
             "surface:changed": canvas$0.SurfaceChanged;

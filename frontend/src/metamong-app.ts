@@ -5,6 +5,8 @@ import { clearLayouts } from "./canvas-layout";
 import { errorText, isAppClosing, isNotificationsUnavailable } from "./errors";
 import { closeIcon, reopenIcon } from "./icons";
 import "./metamong-api-settings";
+import "./metamong-mods";
+import type { PromoteModTarget } from "./metamong-mods";
 import "./metamong-notices";
 import "./metamong-session";
 import {
@@ -68,6 +70,8 @@ export class MetamongApp extends LitElement {
     starting: { state: true },
     panelOpen: { state: true },
     showAPISettings: { state: true },
+    showMods: { state: true },
+    promoteTarget: { state: true },
     showNotices: { state: true },
     notices: { state: true },
   };
@@ -77,6 +81,8 @@ export class MetamongApp extends LitElement {
   declare private starting: boolean;
   declare private panelOpen: boolean;
   declare private showAPISettings: boolean;
+  declare private showMods: boolean;
+  declare private promoteTarget?: PromoteModTarget;
   declare private showNotices: boolean;
   declare private notices: Notice[];
   private offSession?: () => void;
@@ -88,6 +94,7 @@ export class MetamongApp extends LitElement {
     this.starting = false;
     this.panelOpen = readPanelOpen();
     this.showAPISettings = false;
+    this.showMods = false;
     this.showNotices = false;
     this.notices = readNotices();
   }
@@ -228,6 +235,15 @@ export class MetamongApp extends LitElement {
             <button
               class="tb-btn"
               @click=${() => {
+                this.promoteTarget = undefined;
+                this.showMods = !this.showMods;
+              }}
+            >
+              ${msg("Mods")}
+            </button>
+            <button
+              class="tb-btn"
+              @click=${() => {
                 this.showAPISettings = !this.showAPISettings;
               }}
             >
@@ -316,6 +332,10 @@ export class MetamongApp extends LitElement {
                       .status=${active.status}
                       .panelOpen=${this.panelOpen}
                       @reopen-session=${() => void this.handleReopen(active.session_id)}
+                      @promote-mod=${(e: CustomEvent<PromoteModTarget>) => {
+                        this.promoteTarget = e.detail;
+                        this.showMods = true;
+                      }}
                     ></metamong-session>
                   `
                 : html`
@@ -337,6 +357,30 @@ export class MetamongApp extends LitElement {
           </main>
         </div>
 
+        ${
+          this.showMods
+            ? html`
+                <div
+                  class="modal-backdrop"
+                  @click=${() => {
+                    this.showMods = false;
+                    this.promoteTarget = undefined;
+                  }}
+                >
+                  <div class="modal-card" @click=${(e: Event) => e.stopPropagation()}>
+                    <metamong-mods
+                      .sessionId=${this.activeId}
+                      .promoteTarget=${this.promoteTarget}
+                      @close=${() => {
+                        this.showMods = false;
+                        this.promoteTarget = undefined;
+                      }}
+                    ></metamong-mods>
+                  </div>
+                </div>
+              `
+            : ""
+        }
         ${
           this.showAPISettings
             ? html`

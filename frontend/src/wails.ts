@@ -19,6 +19,7 @@ import {
   type ToolCallItem,
   type UsageInfo,
 } from "../bindings/github.com/tae2089/metamong/internal/desktop";
+import { Service as ModService } from "../bindings/github.com/tae2089/metamong/internal/mod";
 import type { ForkMessage } from "../bindings/github.com/tae2089/metamong/internal/pirpc";
 import {
   ChatMessages,
@@ -26,6 +27,7 @@ import {
   FormRejected,
   FormSubmit,
   InputClosed,
+  ModChanged,
   PermissionChanged,
   SessionChanged,
   SurfaceChanged,
@@ -41,6 +43,27 @@ export type {
   ToolCallItem,
   UsageInfo,
 };
+
+export interface Mod {
+  id: string;
+  title: string;
+  kind: SurfaceKind;
+  template: unknown;
+  operation: string;
+  arguments?: Record<string, unknown> | null;
+  data_path?: string;
+  interval_seconds: number;
+  approved: boolean;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface ModStatusView {
+  mod: Mod;
+  running: boolean;
+  last_updated?: string;
+  last_error?: string;
+}
 
 export interface SurfaceReference {
   id: string;
@@ -374,6 +397,60 @@ export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): (
       messages: (ev.data.messages ?? []) as ChatMessage[],
     }),
   );
+}
+
+export async function listMods(): Promise<ModStatusView[]> {
+  return ((await ModService.List()) ?? []) as unknown as ModStatusView[];
+}
+
+export async function listModOperations(): Promise<string[]> {
+  return (await ModService.Operations()) ?? [];
+}
+
+export async function promoteCardToMod(
+  sessionId: string,
+  surfaceId: string,
+  id: string,
+  title: string,
+  operation: string,
+  args: Record<string, unknown>,
+  dataPath: string,
+  intervalSeconds: number,
+): Promise<ModStatusView> {
+  return (await ModService.PromoteFromCard(
+    sessionId,
+    surfaceId,
+    id,
+    title,
+    operation,
+    args,
+    dataPath,
+    intervalSeconds,
+  )) as unknown as ModStatusView;
+}
+
+export async function approveAndEnableMod(sessionId: string, modId: string): Promise<void> {
+  await ModService.ApproveAndEnable(sessionId, modId);
+}
+
+export async function setModEnabled(
+  sessionId: string,
+  modId: string,
+  enabled: boolean,
+): Promise<void> {
+  await ModService.SetEnabled(sessionId, modId, enabled);
+}
+
+export async function refreshModNow(sessionId: string, modId: string): Promise<void> {
+  await ModService.RefreshNow(sessionId, modId);
+}
+
+export async function deleteMod(modId: string): Promise<void> {
+  await ModService.Delete(modId);
+}
+
+export function onModChanged(cb: (mods: ModStatusView[]) => void): () => void {
+  return Events.On(ModChanged, (ev) => cb((ev.data as ModStatusView[]) ?? []));
 }
 
 export function startWindowDrag(): void {

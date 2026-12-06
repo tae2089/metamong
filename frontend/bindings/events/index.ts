@@ -39,6 +39,11 @@ export const FormSubmit = "form:submit";
 export const InputClosed = "input:closed";
 
 /**
+ * Name of the custom event "mod:changed".
+ */
+export const ModChanged = "mod:changed";
+
+/**
  * Name of the custom event "permission:changed".
  */
 export const PermissionChanged = "permission:changed";

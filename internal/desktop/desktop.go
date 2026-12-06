@@ -121,13 +121,25 @@ func MarshalError(err error) []byte {
 	return b
 }
 
-// Store implements canvas.Stores.
+// Store implements canvas.Stores and mod.Target.
 func (c *Controller) Store(sessionID string) (*surface.Store, error) {
 	m, err := c.lookup(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	return m.store, nil
+}
+
+// RenderSurface renders or updates a surface on sessionID's canvas and emits
+// surface:changed. Satisfies mod.Target.
+func (c *Controller) RenderSurface(sessionID string, s surface.Surface) (surface.Surface, error) {
+	m, err := c.lookup(sessionID)
+	if err != nil {
+		return surface.Surface{}, err
+	}
+	renderer := canvas.NewRenderer(sessionID, m.store, &surfaceEmitterAdapter{c: c, sessionID: sessionID})
+	stored, _, err := renderer.Render(s)
+	return stored, err
 }
 
 // RunningStore implements canvas.RunningStores.

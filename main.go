@@ -15,6 +15,7 @@ import (
 
 	"github.com/tae2089/metamong/internal/canvas"
 	"github.com/tae2089/metamong/internal/desktop"
+	"github.com/tae2089/metamong/internal/mod"
 	"github.com/tae2089/metamong/internal/pisession"
 	"github.com/tae2089/metamong/internal/sessionstore"
 	"github.com/tae2089/metamong/internal/workdir"
@@ -54,6 +55,7 @@ func runApp() error {
 	application.RegisterEvent[desktop.FormSubmit](desktop.EventFormSubmit)
 	application.RegisterEvent[desktop.FormCancel](desktop.EventFormCancel)
 	application.RegisterEvent[desktop.FormRejected](desktop.EventFormRejected)
+	application.RegisterEvent[[]mod.StatusView](mod.EventModChanged)
 
 	liveDir, liveCanvasSend := liveCheckEnv()
 	dir := liveDir
@@ -66,6 +68,7 @@ func runApp() error {
 	}
 
 	var ctrl *desktop.Controller
+	var modMgr *mod.Manager
 	attachments, closeAttachments := openAttachments(dir)
 
 	app := application.New(application.Options{
@@ -78,6 +81,9 @@ func runApp() error {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		OnShutdown: func() {
+			if modMgr != nil {
+				modMgr.Close()
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 			defer cancel()
 			if err := ctrl.Close(ctx); err != nil {
@@ -133,6 +139,11 @@ func runApp() error {
 		MarshalError: desktop.MarshalError,
 	}))
 
+	modMgr = openMods(liveDir, configDir, configErr, api, ctrl, app.Event)
+	app.RegisterService(application.NewServiceWithOptions(modMgr.Service(), application.ServiceOptions{
+		MarshalError: desktop.MarshalError,
+	}))
+
 	notifier := &osNotifier{svc: notifications.New()}
 	app.RegisterService(application.NewService(&notificationLifecycle{n: notifier}))
 	app.RegisterService(application.NewServiceWithOptions(desktop.NewNotificationService(notifier), application.ServiceOptions{
@@ -180,6 +191,22 @@ func windowURL(liveCanvasSend bool) string {
 		return "/?canvas-live-send=1"
 	}
 	return "/"
+}
+
+func openMods(liveDir, configDir string, configErr error, fetcher mod.Fetcher, target mod.Target, emit mod.Emitter) *mod.Manager {
+	modsDir := ""
+	switch {
+	case liveDir != "":
+		modsDir = filepath.Join(liveDir, "mods")
+	case configErr == nil:
+		modsDir = filepath.Join(configDir, "metamong", "mods")
+	}
+	mgr, err := mod.OpenManager(modsDir, fetcher, target, emit)
+	if err != nil {
+		slog.Warn("declarative mods disabled", "err", err)
+		mgr, _ = mod.OpenManager("", fetcher, target, emit)
+	}
+	return mgr
 }
 
 func openSaved() (desktop.Saver, []sessionstore.Record) {

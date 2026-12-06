@@ -9,6 +9,7 @@
 | `main.go` | Wails 앱 조립. 서비스 생성, 바인딩, 창 생성, 이벤트 등록, 앱 종료 연결 | 있음 |
 | `internal/surface` | Surface 값 타입, 검증(`Validate`), 메모리 저장소(`Store`) | 있음 |
 | `internal/canvas` | 저장소와 프론트엔드 연결. 읽기 전용 `Service`, 변경용 `Renderer`, 등록 읽기 API `API` | 있음 |
+| `internal/mod` | 선언형 Mod 저장소(`~/.config/metamong/mods`), A2UI/Vega-Lite 데이터 주입(`InjectData`), 백엔드 주기 폴링(`Manager`), 바인딩용 `Service` | 있음 |
 | `internal/pirpc` | `pi --mode rpc` 자식 프로세스 수명 및 stdin/stdout LF-기반 JSONL RPC 클라이언트 | 있음 |
 | `internal/toolapi` | 루프백 HTTP 도구 서버 (`POST /api/render_ui`, `POST /api/request_input`), 상수 시간 Bearer 토큰 인증, `Inputs` 대기·취소 관리 | 있음 |
 | `internal/pisession` | 세션 수명. `pirpc.Client` + `toolapi` + `go:embed` 내장 Pi Extension(`ext/metamong.mjs`) 조립, 세션 상태(`idle`/`working`/`blocked`/`done`/`exited`) 관리 | 있음 |

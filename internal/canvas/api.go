@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -246,6 +247,45 @@ func allowedEndpoint(u *url.URL) bool {
 		return false
 	}
 	return u.Scheme == "https" || (u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())
+}
+
+// ListOperations returns the sorted names of all user-registered read operations.
+func (a *API) ListOperations() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	names := make([]string, 0, len(a.operations))
+	for name := range a.operations {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// Fetch executes a registered read operation for a Declarative Mod and returns
+// the decoded JSON value after schema validation.
+func (a *API) Fetch(ctx context.Context, name string, args map[string]any) (any, error) {
+	operation, ok := a.operation(name)
+	if !ok {
+		return nil, uierr.New("api_unknown_operation", "unknown API operation")
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	endpoint, err := operation.bind(args)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	body, err := a.get(ctx, operation, &endpoint)
+	if err != nil {
+		return nil, err
+	}
+	var decoded any
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, uierr.New("api_response_invalid", "invalid API response JSON")
+	}
+	return decoded, nil
 }
 
 // Run starts one read request for the current revision of a card.

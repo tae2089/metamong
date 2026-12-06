@@ -141,6 +141,17 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   api_response_mismatch: () => msg("The API response does not match the operation's result shape."),
   invalid_permission_mode: () => msg("Permission mode must be auto, manual, or plan."),
   unknown_permission: () => msg("This permission request is no longer pending."),
+  mod_invalid_id: () => msg("Mod ID must be 1–64 lowercase letters, digits, '-' or '_'."),
+  mod_invalid_kind: () => msg("Mod kind must be a2ui or vega-lite."),
+  mod_invalid_template: () => msg("Mod template is required."),
+  mod_invalid_operation: () => msg("Choose a registered Canvas API operation."),
+  mod_invalid_interval: () => msg("Refresh interval must be between 1 and 3600 seconds."),
+  mod_unavailable: () => msg("Canvas store is unavailable."),
+  mod_source_missing: () => msg("The source card is no longer on the canvas."),
+  mod_exists: () => msg("A mod with that ID already exists."),
+  mod_no_session: () => msg("Open a session before enabling a mod."),
+  mod_not_found: () => msg("That mod was not found."),
+  mod_not_approved: () => msg("Approve the mod before enabling or refreshing it."),
 };
 
 /**

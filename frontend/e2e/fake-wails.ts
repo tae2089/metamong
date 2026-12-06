@@ -9,6 +9,8 @@ import type {
   InputEnd,
   InputState,
   Layout,
+  Mod,
+  ModStatusView,
   ModelOption,
   PermissionRequest,
   SessionInfo,
@@ -31,6 +33,8 @@ export type {
   InputEnd,
   InputState,
   Layout,
+  Mod,
+  ModStatusView,
   ModelOption,
   PermissionRequest,
   SessionInfo,
@@ -349,6 +353,35 @@ export function onFormRejected(
 export function onChatMessages(cb: (sessionId: string, b: ChatBatch) => void): () => void {
   chatListeners.add(cb);
   return () => chatListeners.delete(cb);
+}
+export async function listMods(): Promise<ModStatusView[]> {
+  return [];
+}
+export async function listModOperations(): Promise<string[]> {
+  return [];
+}
+export async function promoteCardToMod(): Promise<ModStatusView> {
+  return {
+    mod: {
+      id: "m1",
+      title: "Mod",
+      kind: "vega-lite",
+      template: "{}",
+      operation: "op",
+      interval_seconds: 10,
+      approved: false,
+      enabled: false,
+      created_at: "",
+    },
+    running: false,
+  };
+}
+export async function approveAndEnableMod(): Promise<void> {}
+export async function setModEnabled(): Promise<void> {}
+export async function refreshModNow(): Promise<void> {}
+export async function deleteMod(): Promise<void> {}
+export function onModChanged(): () => void {
+  return () => {};
 }
 export function startWindowDrag(): void {}
 export function toggleWindowZoom(): void {}

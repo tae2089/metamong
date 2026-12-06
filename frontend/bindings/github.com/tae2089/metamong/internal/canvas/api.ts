@@ -26,6 +26,21 @@ export function Check(name: string, args: { [_ in string]?: any } | null): $Canc
 }
 
 /**
+ * Fetch executes a registered read operation for a Declarative Mod and returns
+ * the decoded JSON value after schema validation.
+ */
+export function Fetch(name: string, args: { [_ in string]?: any } | null): $CancellablePromise<any> {
+    return $Call.ByID(2457965765, name, args);
+}
+
+/**
+ * ListOperations returns the sorted names of all user-registered read operations.
+ */
+export function ListOperations(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1723126057);
+}
+
+/**
  * Register saves a new user-configured read operation and enables it immediately.
  */
 export function Register(name: string, endpoint: string, query: string[] | null, schema: string): $CancellablePromise<void> {

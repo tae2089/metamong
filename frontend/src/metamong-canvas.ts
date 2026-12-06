@@ -956,6 +956,26 @@ export class MetamongCanvas extends LitElement {
                   <summary aria-label=${msg(str`Card menu: ${s.title || s.id}`)}>⋯</summary>
                   <button
                     type="button"
+                    @click=${(event: MouseEvent) => {
+                      const actions = (event.currentTarget as HTMLButtonElement).closest("details");
+                      if (actions) this.closeCardActions(actions);
+                      this.dispatchEvent(
+                        new CustomEvent("promote-mod", {
+                          detail: {
+                            sessionId: this.sessionId,
+                            surfaceId: s.id,
+                            title: s.title || s.id,
+                          },
+                          bubbles: true,
+                          composed: true,
+                        }),
+                      );
+                    }}
+                  >
+                    ${msg("Save as Mod")}
+                  </button>
+                  <button
+                    type="button"
                     aria-label=${msg(str`Delete card: ${s.title || s.id}`)}
                     ?disabled=${this.deleting || s.input === "waiting"}
                     @click=${(event: MouseEvent) => {

@@ -133,7 +133,7 @@ METAMONG_LIVE_PI=1 go test -v -run TestLivePi ./internal/desktop
 ## Roadmap
 
 - [ ] **Grok-first presets & workflows** — Dedicated xAI Grok model profiles, reasoning presets, and live dashboard prompt templates
-- [ ] **Declarative Mods** — Promote any canvas card into a reusable, auto-refreshing widget backed by user-registered data sources
+- [x] **Declarative Mods** — Promote any canvas card into a reusable, auto-refreshing widget backed by user-registered Canvas API operations (`internal/mod`)
 - [ ] **Sandboxed Custom Mods** — Optional sandboxed iframe widgets with explicit user approval
 - [ ] **Signed & Notarized macOS DMG releases**
 
