@@ -6,7 +6,7 @@ import type {
   ModelOption,
   PermissionRequest,
   SessionInfo,
-} from "./wails";
+} from "../lib/wails";
 
 let chatListener: ((sid: string, batch: ChatBatch) => void) | undefined;
 let permListener: ((sid: string) => void) | undefined;
@@ -35,7 +35,7 @@ const listForkMessages = vi.fn(async () => [] as { entryId: string; text: string
 const forkSession = vi.fn(async () => "");
 const searchSessionFiles = vi.fn(async () => [] as string[]);
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   listMessages: (...args: unknown[]) => listMessages(...(args as [])),
   listPermissions: (...args: unknown[]) => listPermissions(...(args as [])),
   listAvailableModels: (...args: unknown[]) => listAvailableModels(...(args as [])),

@@ -1,9 +1,9 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { clearLayouts } from "./canvas-layout";
-import { errorText, isAppClosing, isNotificationsUnavailable } from "./errors";
-import { setLocale } from "./i18n";
+import { clearLayouts } from "../lib/canvas-layout";
+import { errorText, isAppClosing, isNotificationsUnavailable } from "../lib/errors";
+import { setLocale } from "../lib/i18n";
 import {
   closeIcon,
   gearIcon,
@@ -11,14 +11,14 @@ import {
   plugIcon,
   sidebarLeftIcon,
   sidebarRightIcon,
-} from "./icons";
+} from "../lib/icons";
 import "./metamong-api-settings";
 import "./metamong-mods";
 import type { PromoteModTarget } from "./metamong-mods";
-import "./metamong-notices";
+import "../components/metamong-notices";
 import "./metamong-session";
 import "./metamong-settings";
-import { TooltipController, tooltipStyles } from "./tooltip";
+import { TooltipController, tooltipStyles } from "../components/tooltip";
 import {
   addNotice,
   alertFor,
@@ -28,8 +28,8 @@ import {
   readNotices,
   writeNotices,
   type Notice,
-} from "./notices";
-import { controls } from "./styles";
+} from "../lib/notices";
+import { controls } from "../lib/styles";
 import {
   closeSession,
   getSettings,
@@ -44,7 +44,7 @@ import {
   type SessionInfo,
   type SessionStatus,
   type SettingsView,
-} from "./wails";
+} from "../lib/wails";
 
 function statusLabel(status: Exclude<SessionStatus, "closed">): string {
   switch (status) {

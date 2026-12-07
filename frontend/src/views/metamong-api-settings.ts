@@ -1,8 +1,8 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
-import { controls } from "./styles";
-import { checkCanvasAPI, registerCanvasAPI } from "./wails";
-import { errorText } from "./errors";
+import { controls } from "../lib/styles";
+import { checkCanvasAPI, registerCanvasAPI } from "../lib/wails";
+import { errorText } from "../lib/errors";
 
 export class MetamongAPISettings extends LitElement {
   static override styles = [

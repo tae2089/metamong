@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { displayChangeEvent, type ChatDisplay } from "./chat-display";
+import { displayChangeEvent, type ChatDisplay } from "../chat/chat-display";
 import "./metamong-display-menu";
 import type { MetamongDisplayMenu } from "./metamong-display-menu";
 

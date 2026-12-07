@@ -12,7 +12,7 @@ import {
   writeLayouts,
   type Boxes,
   type SavedBoxes,
-} from "./canvas-layout";
+} from "../lib/canvas-layout";
 import {
   FormSendState,
   type CardAPIAction,
@@ -20,7 +20,7 @@ import {
   type CardGrab,
   type GrabMode,
 } from "./metamong-surface-card";
-import { controls } from "./styles";
+import { controls } from "../lib/styles";
 import {
   confirmCanvasDelete,
   deleteCanvasCard,
@@ -35,8 +35,8 @@ import {
   type SessionStatus,
   type Surface,
   type SurfaceReference,
-} from "./wails";
-import { errorText } from "./errors";
+} from "../lib/wails";
+import { errorText } from "../lib/errors";
 
 type LoadState = "loading" | "ready" | "error";
 

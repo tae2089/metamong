@@ -1,7 +1,7 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
-import { chevronIcon, closeIcon } from "./icons";
-import { controls } from "./styles";
+import { chevronIcon, closeIcon } from "../lib/icons";
+import { controls } from "../lib/styles";
 
 /**
  * The search bar a view floats over its top right corner (spec §4.6). It only

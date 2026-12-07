@@ -1,7 +1,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { marked, type Token, type Tokens } from "marked";
 import { highlightCode } from "./chat-code";
-import { checkIcon, copyIcon } from "./icons";
+import { checkIcon, copyIcon } from "../lib/icons";
 
 export interface MarkdownCallbacks {
   copiedKey?: string;

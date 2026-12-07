@@ -1,33 +1,22 @@
-import { msg, str } from "@lit/localize";
+import { msg } from "@lit/localize";
 import { LitElement, html, type PropertyValues } from "lit";
-import { onFirstLine, onLastLine } from "./caret-line";
-import { renderMarkdown } from "./chat-markdown";
+import { onFirstLine, onLastLine } from "../lib/caret-line";
+import { errorText } from "../lib/errors";
+import { chevronIcon } from "../lib/icons";
 import { chatStyles } from "./metamong-chat-styles";
-import { errorText } from "./errors";
+import { filterSlashCommands, formatDuration, type ComposerMenu } from "./chat-commands";
 import {
-  arrowUpIcon,
-  checkIcon,
-  chevronIcon,
-  copyIcon,
-  forkIcon,
-  globeIcon,
-  pencilIcon,
-  plusIcon,
-  rewindIcon,
-  screenIcon,
-  searchIcon,
-  shieldIcon,
-  sparkleIcon,
-  stopIcon,
-  terminalIcon,
-  wrenchIcon,
-} from "./icons";
-import "./metamong-find-bar";
-import type { MetamongFindBar } from "./metamong-find-bar";
-import "./metamong-usage-ring";
-import { TooltipController, tooltipStyles } from "./tooltip";
-import { controls } from "./styles";
-import { findTextRanges } from "./text-find";
+  renderChatComposer,
+  renderPermissionsPanel,
+  type ChatComposerRenderCtx,
+} from "./chat-composer";
+import { renderChatMessage, type ChatMessageRenderCtx } from "./chat-message";
+import "../components/metamong-find-bar";
+import type { MetamongFindBar } from "../components/metamong-find-bar";
+import "../components/metamong-usage-ring";
+import { TooltipController, tooltipStyles } from "../components/tooltip";
+import { controls } from "../lib/styles";
+import { findTextRanges } from "../lib/text-find";
 import {
   changeModel,
   changePermissionMode,
@@ -58,38 +47,7 @@ import {
   type PermissionRequest,
   type SessionInfo,
   type SessionStatus,
-  type ToolCallItem,
-} from "./wails";
-
-const THINKING_LEVELS: Array<{
-  id: string;
-  label: string;
-  short: string;
-  desc: string;
-  bars: number;
-}> = [
-  { id: "off", label: "Off", short: "Off", desc: "Direct response, no thinking", bars: 0 },
-  { id: "minimal", label: "Minimal", short: "Min", desc: "Quick sanity check", bars: 1 },
-  { id: "low", label: "Low", short: "Low", desc: "Light reasoning", bars: 1 },
-  { id: "medium", label: "Medium", short: "Med", desc: "Balanced speed & depth", bars: 2 },
-  { id: "high", label: "High", short: "High", desc: "Deep multi-step reasoning", bars: 3 },
-  { id: "xhigh", label: "Extra High", short: "XHigh", desc: "Extended deep analysis", bars: 3 },
-  { id: "max", label: "Max", short: "Max", desc: "Maximum reasoning budget", bars: 3 },
-];
-
-const PERMISSION_MODES: Array<{ id: string; label: string; desc: string }> = [
-  { id: "auto", label: "Auto", desc: "Run tools automatically without prompting" },
-  { id: "manual", label: "Manual", desc: "Ask for approval before running tools" },
-  { id: "plan", label: "Plan", desc: "Plan first without mutating files or state" },
-];
-
-type ComposerMenu = "none" | "model" | "effort" | "permission";
-
-const BUILTIN_COMMANDS: ComposerCommand[] = [
-  { name: "compact", kind: "builtin", description: "Summarize conversation to save context" },
-  { name: "clear", kind: "builtin", description: "Clear conversation history in this session" },
-  { name: "fork", kind: "builtin", description: "Branch from an earlier message" },
-];
+} from "../lib/wails";
 
 export class MetamongChat extends LitElement {
   static override properties = {
@@ -773,21 +731,7 @@ export class MetamongChat extends LitElement {
   }
 
   private filteredSlashCommands(): ComposerCommand[] {
-    if (this.slashDismissed) return [];
-    const match = /^\/([^\s]*)$/.exec(this.draft);
-    if (!match) return [];
-    const query = match[1].toLowerCase();
-    const seen = new Set<string>();
-    const all: ComposerCommand[] = [];
-    for (const c of [...BUILTIN_COMMANDS, ...this.commands]) {
-      if (!c.name || seen.has(c.name)) continue;
-      seen.add(c.name);
-      all.push(c);
-    }
-    return all.filter(
-      (c) =>
-        c.name.toLowerCase().includes(query) || (c.description ?? "").toLowerCase().includes(query),
-    );
+    return filterSlashCommands(this.commands, this.draft, this.slashDismissed);
   }
 
   private selectSlashCommand(cmd: ComposerCommand): void {
@@ -962,272 +906,6 @@ export class MetamongChat extends LitElement {
     }, 1800);
   }
 
-  private toolIcon(name: string) {
-    const n = name.toLowerCase();
-    if (n.includes("render_ui") || n.includes("request_input") || n.includes("canvas")) {
-      return screenIcon(13);
-    }
-    if (n.includes("bash") || n.includes("shell") || n.includes("exec")) {
-      return terminalIcon(13);
-    }
-    if (n.includes("edit") || n.includes("write")) {
-      return pencilIcon(13);
-    }
-    if (n.includes("search") || n.includes("grep") || n.includes("find") || n.includes("glob")) {
-      return searchIcon(13);
-    }
-    if (n.includes("web") || n.includes("fetch") || n.includes("http")) {
-      return globeIcon(13);
-    }
-    return wrenchIcon(13);
-  }
-
-  private renderTool(t: ToolCallItem) {
-    return html`
-      <details class="tool ${t.is_error ? "tool-err" : ""}">
-        <summary>
-          <span class="tool-icon ${t.running ? "running" : ""}">${this.toolIcon(t.name)}</span>
-          <span class="tool-label">
-            <span class="tool-name">${t.name}</span>
-            ${t.args ? html`<span class="tool-args">${t.args}</span>` : ""}
-          </span>
-          ${t.duration_ms ? html`<span class="tool-dur">${t.duration_ms}ms</span>` : ""}
-          ${t.running ? html`<span class="tool-dot running"></span>` : ""}
-          ${t.output ? html`<span class="tool-chev" aria-hidden="true">›</span>` : ""}
-        </summary>
-        ${t.output ? html`<pre class="tool-out">${t.output}</pre>` : ""}
-      </details>
-    `;
-  }
-
-  private formatDuration(ms: number): string {
-    if (ms >= 60000) {
-      const mins = Math.floor(ms / 60000);
-      const secs = Math.round((ms % 60000) / 1000);
-      return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-    }
-    if (ms >= 1000) {
-      const secs = ms >= 10000 ? Math.round(ms / 1000) : Number((ms / 1000).toFixed(1));
-      return `${secs}s`;
-    }
-    return `${ms}ms`;
-  }
-
-  private formatWorkLabel(m: ChatMessage): string {
-    const tools = m.tools ?? [];
-    const running = m.streaming || tools.some((t) => t.running);
-    if (running) {
-      return this.liveElapsedSec > 0
-        ? `${msg("Working…")} ${this.formatDuration(this.liveElapsedSec * 1000)}`
-        : msg("Working…");
-    }
-    const toolMs = tools.reduce((acc, t) => acc + (t.duration_ms ?? 0), 0);
-    const totalMs = m.duration_ms && m.duration_ms > 0 ? m.duration_ms : toolMs;
-    if (totalMs > 0) {
-      return `${this.formatDuration(totalMs)} ${msg("work completed")}`;
-    }
-    if (tools.length > 0) {
-      return msg(str`${tools.length} steps completed`);
-    }
-    return msg("Thinking completed");
-  }
-
-  private formatTimestamp(ts?: string): string {
-    if (!ts) return "";
-    const d = new Date(ts);
-    if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  }
-
-  private renderWorkSummary(m: ChatMessage) {
-    const tools = m.tools ?? [];
-    const hasTools = tools.length > 0;
-    const hasThinking = Boolean(m.thinking);
-    const hasDuration = Boolean(m.duration_ms && m.duration_ms > 0);
-    if (!hasTools && !hasThinking) {
-      if (!hasDuration) return "";
-      return html`<div class="work-summary-static">${this.formatWorkLabel(m)}</div>`;
-    }
-    const allDone = !m.streaming && tools.every((t) => !t.running);
-
-    return html`
-      <details class="work-summary">
-        <summary class="work-toggle">
-          <span>${this.formatWorkLabel(m)}</span>
-          <span class="work-chev" aria-hidden="true">›</span>
-        </summary>
-        <div class="work-details">
-          ${
-            hasTools
-              ? html`
-                  <div class="work-group-head">
-                    <span class="tool-icon">${terminalIcon(13)}</span>
-                    <span>${msg(str`${tools.length} commands ran`)}</span>
-                    ${allDone ? html`<span class="work-check">${checkIcon(12)}</span>` : ""}
-                  </div>
-                  <div class="tools">${tools.map((t) => this.renderTool(t))}</div>
-                `
-              : ""
-          }
-          ${
-            hasThinking
-              ? html`
-                  <details class="thinking">
-                    <summary>
-                      <span class="think-icon">${sparkleIcon(12)}</span>
-                      <span>${msg("Thinking")}</span>
-                      <span class="tool-chev" aria-hidden="true">›</span>
-                    </summary>
-                    <pre>${m.thinking}</pre>
-                  </details>
-                `
-              : ""
-          }
-        </div>
-      </details>
-    `;
-  }
-
-  private renderMessage(m: ChatMessage, idx: number) {
-    if (m.compacted) {
-      return html`<div class="compact-divider">${msg("Conversation compacted")}</div>`;
-    }
-    const copyKey = `msg-${m.id}`;
-    const isCopied = this.copiedKey === copyKey;
-    const isAssistant = m.role === "assistant";
-    const timeLabel = this.formatTimestamp(m.timestamp);
-
-    return html`
-      <article class="msg msg-${m.role} ${m.is_error ? "msg-err" : ""}">
-        ${isAssistant ? this.renderWorkSummary(m) : ""}
-        ${
-          m.text
-            ? isAssistant
-              ? html`<div class="msg-md">
-                  ${renderMarkdown(m.text, m.id, {
-                    copiedKey: this.copiedKey,
-                    onCopyCode: (k, code) => void this.copyText(k, code),
-                    onOpenURL: (url) => void openURL(url),
-                  })}
-                </div>`
-              : html`<div class="user-bubble">${m.text}</div>`
-            : ""
-        }
-        ${m.streaming ? html`<span class="stream-cursor" aria-label=${msg("Streaming")}></span>` : ""}
-        ${
-          !isAssistant && m.text
-            ? html`<div class="msg-footer msg-footer-user ${isCopied ? "copied" : ""}">
-                <button
-                  type="button"
-                  class="msg-icon-btn"
-                  aria-label=${msg("Copy message")}
-                  data-tooltip=${isCopied ? msg("Copied") : msg("Copy message")}
-                  @click=${() => void this.copyText(copyKey, m.text)}
-                >
-                  ${isCopied ? checkIcon(13) : copyIcon(13)}
-                </button>
-                ${timeLabel ? html`<span class="msg-time">${timeLabel}</span>` : ""}
-                <button
-                  type="button"
-                  class="msg-icon-btn"
-                  aria-label=${msg("Rewind to this message")}
-                  data-tooltip=${msg("Rewind to this message. Restores the conversation to this point.")}
-                  @click=${() => void this.openForkForMessage(m.text)}
-                >
-                  ${rewindIcon(13)}
-                </button>
-              </div>`
-            : ""
-        }
-        ${
-          isAssistant && m.text && !m.streaming
-            ? html`<div class="msg-footer msg-footer-assistant ${isCopied ? "copied" : ""}">
-                <button
-                  type="button"
-                  class="msg-icon-btn"
-                  aria-label=${msg("Copy message")}
-                  data-tooltip=${isCopied ? msg("Copied") : msg("Copy response")}
-                  @click=${() => void this.copyText(copyKey, m.text)}
-                >
-                  ${isCopied ? checkIcon(13) : copyIcon(13)}
-                </button>
-                <button
-                  type="button"
-                  class="msg-icon-btn"
-                  aria-label=${msg("Fork conversation")}
-                  data-tooltip=${msg("Fork from this response. The new chat includes the full response through the end of this turn.")}
-                  @click=${() => {
-                    let prevUserText: string | undefined;
-                    for (let j = idx - 1; j >= 0; j--) {
-                      if (this.messages[j]?.role === "user" && this.messages[j]?.text) {
-                        prevUserText = this.messages[j].text;
-                        break;
-                      }
-                    }
-                    void this.openForkForMessage(prevUserText);
-                  }}
-                >
-                  ${forkIcon(13)}
-                </button>
-                <button
-                  type="button"
-                  class="msg-icon-btn"
-                  aria-label=${msg("Scroll to top")}
-                  data-tooltip=${msg("Scroll to the top of this conversation.")}
-                  @click=${() => {
-                    const scroller = this.renderRoot.querySelector(".messages");
-                    scroller?.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                >
-                  ${arrowUpIcon(13)}
-                </button>
-                ${timeLabel ? html`<span class="msg-time">${timeLabel}</span>` : ""}
-              </div>`
-            : ""
-        }
-      </article>
-    `;
-  }
-
-  private renderPermissions() {
-    if (this.permissions.length === 0) return "";
-    return html`
-      <div class="permissions">
-        ${this.permissions.map(
-          (p) => html`
-            <div class="perm-card">
-              <div class="perm-title">${p.title || p.tool || msg("Permission required")}</div>
-              ${p.detail ? html`<pre class="perm-detail">${p.detail}</pre>` : ""}
-              <input
-                class="perm-reason"
-                type="text"
-                placeholder=${msg("Optional deny reason")}
-                .value=${this.denyReasons[p.id] ?? ""}
-                @input=${(e: Event) => {
-                  this.denyReasons = {
-                    ...this.denyReasons,
-                    [p.id]: (e.target as HTMLInputElement).value,
-                  };
-                }}
-              />
-              <div class="perm-actions">
-                <button class="btn-primary" @click=${() => void this.handlePermission(p, "allow")}>
-                  ${msg("Allow once")}
-                </button>
-                <button @click=${() => void this.handlePermission(p, "allow_session")}>
-                  ${msg("Allow for session")}
-                </button>
-                <button class="btn-danger" @click=${() => void this.handlePermission(p, "deny")}>
-                  ${msg("Deny")}
-                </button>
-              </div>
-            </div>
-          `,
-        )}
-      </div>
-    `;
-  }
-
   private visibleModels(): ModelOption[] {
     const allowed = this.enabledModels ?? [];
     if (allowed.length === 0) return this.models;
@@ -1241,183 +919,86 @@ export class MetamongChat extends LitElement {
     return filtered.length > 0 ? filtered : this.models;
   }
 
-  private renderEffortBars(bars: number) {
-    return html`<span class="effort-bars" aria-hidden="true">
-      <span class="bar b1 ${bars >= 1 ? "on" : ""}"></span>
-      <span class="bar b2 ${bars >= 2 ? "on" : ""}"></span>
-      <span class="bar b3 ${bars >= 3 ? "on" : ""}"></span>
-    </span>`;
-  }
-
-  private renderSlashMenu() {
-    const items = this.filteredSlashCommands();
-    if (items.length === 0) return "";
-    const activeIdx = Math.min(this.slashIndex, items.length - 1);
-
-    return html`
-      <div class="slash-popover" role="listbox" aria-label=${msg("Slash commands")}>
-        <div class="slash-head">
-          <span class="slash-title">${msg("Commands")}</span>
-          <span class="slash-kbd">↑↓ · Tab · ↵ · Esc</span>
-        </div>
-        <div class="slash-list">
-          ${items.map(
-            (c, i) => html`
-              <button
-                type="button"
-                role="option"
-                class="slash-item ${i === activeIdx ? "active" : ""}"
-                data-slash-name=${c.name}
-                aria-selected=${i === activeIdx ? "true" : "false"}
-                @mouseenter=${() => {
-                  this.slashIndex = i;
-                }}
-                @mousedown=${(e: MouseEvent) => {
-                  e.preventDefault();
-                  this.selectSlashCommand(c);
-                }}
-              >
-                <span class="slash-main">
-                  <span class="slash-name">/${c.name}</span>
-                  ${c.description ? html`<span class="slash-desc">${c.description}</span>` : ""}
-                </span>
-                ${c.kind ? html`<span class="slash-kind slash-kind-${c.kind}">${c.kind}</span>` : ""}
-              </button>
-            `,
-          )}
-        </div>
-      </div>
-    `;
-  }
-
-  private renderComposerPopover() {
-    if (this.openMenu === "none") return "";
-    const curProvider = this.session?.provider ?? "";
-    const curModel = this.session?.model_id ?? "";
-    const curThinking = this.session?.thinking_level || "medium";
-    const curPerm = this.session?.permission_mode || "auto";
-
-    if (this.openMenu === "model") {
-      const modelOptions = this.visibleModels();
-      return html`
-        <div class="popover model-popover" role="dialog" aria-label=${msg("Model settings")}>
-          <div class="pop-section">
-            <div class="pop-label">${msg("Model")}</div>
-            <div class="model-option-list" role="listbox" aria-label=${msg("Model")}>
-              ${
-                modelOptions.length === 0
-                  ? html`<div class="model-opt active" role="option" aria-selected="true">
-                      <span class="model-opt-main">
-                        <span class="model-opt-name">
-                          ${this.session?.model_name || curModel || msg("Default")}
-                        </span>
-                        ${curProvider ? html`<span class="model-opt-prov">${curProvider}</span>` : ""}
-                      </span>
-                      <span class="model-opt-check">${checkIcon(13)}</span>
-                    </div>`
-                  : modelOptions.map((m) => {
-                      const selected = m.provider === curProvider && m.id === curModel;
-                      return html`
-                        <button
-                          type="button"
-                          role="option"
-                          class="model-opt ${selected ? "active" : ""}"
-                          data-model-value="${m.provider}/${m.id}"
-                          aria-selected=${selected ? "true" : "false"}
-                          @click=${() => {
-                            void this.handleSelectModel(m.provider, m.id);
-                            this.openMenu = "none";
-                          }}
-                        >
-                          <span class="model-opt-main">
-                            <span class="model-opt-name">${m.name || m.id}</span>
-                            <span class="model-opt-prov">${m.provider}</span>
-                          </span>
-                          ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
-                        </button>
-                      `;
-                    })
-              }
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    if (this.openMenu === "effort") {
-      return html`
-        <div class="popover effort-popover" role="dialog" aria-label=${msg("Thinking effort")}>
-          <div class="pop-section">
-            <div class="pop-label">${msg("Thinking effort")}</div>
-            <div class="choice-list" role="listbox" aria-label=${msg("Thinking effort")}>
-              ${THINKING_LEVELS.map((lvl) => {
-                const selected = curThinking === lvl.id;
-                return html`
-                  <button
-                    type="button"
-                    role="option"
-                    class="choice-opt ${selected ? "active" : ""}"
-                    data-effort-value=${lvl.id}
-                    aria-selected=${selected ? "true" : "false"}
-                    @click=${() => {
-                      void this.handleSelectThinking(lvl.id);
-                      this.openMenu = "none";
-                    }}
-                  >
-                    ${this.renderEffortBars(lvl.bars)}
-                    <span class="choice-text">
-                      <span class="choice-title">${lvl.label}</span>
-                      <span class="choice-desc">${lvl.desc}</span>
-                    </span>
-                    ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
-                  </button>
-                `;
-              })}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    return html`
-      <div class="popover perm-popover" role="dialog" aria-label=${msg("Permission mode")}>
-        <div class="pop-section">
-          <div class="pop-label">${msg("Permission mode")}</div>
-          <div class="choice-list" role="listbox" aria-label=${msg("Permission mode")}>
-            ${PERMISSION_MODES.map((mode) => {
-              const selected = curPerm === mode.id;
-              return html`
-                <button
-                  type="button"
-                  role="option"
-                  class="choice-opt ${selected ? "active" : ""}"
-                  data-perm-value=${mode.id}
-                  aria-selected=${selected ? "true" : "false"}
-                  @click=${() => {
-                    void this.handleSelectPermissionMode(mode.id);
-                    this.openMenu = "none";
-                  }}
-                >
-                  <span class="perm-dot perm-dot-${mode.id}" aria-hidden="true"></span>
-                  <span class="choice-text">
-                    <span class="choice-title">${mode.label}</span>
-                    <span class="choice-desc">${mode.desc}</span>
-                  </span>
-                  ${selected ? html`<span class="model-opt-check">${checkIcon(13)}</span>` : ""}
-                </button>
-              `;
-            })}
-          </div>
-        </div>
-      </div>
-    `;
+  private composerCtx(working: boolean, closed: boolean, exited: boolean): ChatComposerRenderCtx {
+    return {
+      session: this.session,
+      working,
+      closed,
+      exited,
+      sending: this.sending,
+      draft: this.draft,
+      attachments: this.attachments,
+      draggingFiles: this.draggingFiles,
+      openMenu: this.openMenu,
+      models: this.visibleModels(),
+      showForkMenu: this.showForkMenu,
+      forkCandidates: this.forkCandidates,
+      slashItems: this.filteredSlashCommands(),
+      slashIndex: this.slashIndex,
+      mentionActive: this.mentionActive,
+      mentionFiles: this.mentionFiles,
+      mentionIndex: this.mentionIndex,
+      permissions: this.permissions,
+      denyReasons: this.denyReasons,
+      onDenyReason: (id, reason) => {
+        this.denyReasons = { ...this.denyReasons, [id]: reason };
+      },
+      onPermissionDecision: (req, decision) => void this.handlePermission(req, decision),
+      onFork: (entryId) => void this.handleFork(entryId),
+      onMentionHover: (idx) => {
+        this.mentionIndex = idx;
+      },
+      onMentionSelect: (file) => this.insertMention(file),
+      onSlashHover: (idx) => {
+        this.slashIndex = idx;
+      },
+      onSlashSelect: (cmd) => this.selectSlashCommand(cmd),
+      onFiles: (files) => void this.handleFiles(files),
+      onRemoveAttachment: (idx) => {
+        this.revokeAllPreviews([this.attachments[idx]]);
+        this.attachments = this.attachments.filter((_, j) => j !== idx);
+      },
+      onSetDraggingFiles: (dragging) => {
+        this.draggingFiles = dragging;
+      },
+      onInput: (e) => void this.handleInput(e),
+      onKeyDown: (e) => this.handleKeyDown(e),
+      onPaste: (e) => this.handlePaste(e),
+      onToggleMenu: (menu) => {
+        if (menu === "none") {
+          this.openMenu = "none";
+          return;
+        }
+        this.openMenu = this.openMenu === menu ? "none" : menu;
+        if (this.openMenu === "model" && this.models.length === 0) {
+          void this.refreshCatalogs(this.sessionId);
+        }
+      },
+      onSelectModel: (provider, modelId) => void this.handleSelectModel(provider, modelId),
+      onSelectThinking: (level) => void this.handleSelectThinking(level),
+      onSelectPermissionMode: (mode) => void this.handleSelectPermissionMode(mode),
+      onSend: (mode) => void this.handleSend(mode),
+      onStop: () => void this.runAction(() => interruptSession(this.sessionId)),
+    };
   }
 
   override render() {
     const working = this.status === "working";
     const closed = this.status === "closed";
     const exited = this.status === "exited" || closed;
-    const modelLabel = this.session?.model_name || this.session?.model_id || msg("Default model");
+    const composer = this.composerCtx(working, closed, exited);
+    const msgCtx: ChatMessageRenderCtx = {
+      messages: this.messages,
+      copiedKey: this.copiedKey,
+      liveElapsedSec: this.liveElapsedSec,
+      onCopy: (k, text) => void this.copyText(k, text),
+      onOpenURL: (url) => void openURL(url),
+      onForkMessage: (userText) => void this.openForkForMessage(userText),
+      onScrollTop: () => {
+        const scroller = this.renderRoot.querySelector(".messages");
+        scroller?.scrollTo({ top: 0, behavior: "smooth" });
+      },
+    };
 
     return html`
       <div class="chat-root">
@@ -1471,7 +1052,7 @@ export class MetamongChat extends LitElement {
                     </button>
                   </div>
                 </div>`
-              : this.messages.map((m, idx) => this.renderMessage(m, idx))
+              : this.messages.map((m, idx) => renderChatMessage(m, idx, msgCtx))
           }
           ${
             working
@@ -1480,7 +1061,7 @@ export class MetamongChat extends LitElement {
                   <span>
                     ${
                       this.liveElapsedSec > 0
-                        ? `${msg("Pi is working…")} ${this.formatDuration(this.liveElapsedSec * 1000)}`
+                        ? `${msg("Pi is working…")} ${formatDuration(this.liveElapsedSec * 1000)}`
                         : msg("Pi is working…")
                     }
                   </span>
@@ -1501,254 +1082,9 @@ export class MetamongChat extends LitElement {
               </button>`
             : ""
         }
-        ${this.renderPermissions()}
+        ${renderPermissionsPanel(composer)}
         ${this.error ? html`<div class="err-bar" role="alert">${this.error}</div>` : ""}
-        ${
-          this.showForkMenu
-            ? html`
-                <div class="popover">
-                  <div class="pop-label">${msg("Fork conversation from message")}</div>
-                  ${
-                    this.forkCandidates.length === 0
-                      ? html`<div class="muted">${msg("No messages to fork")}</div>`
-                      : this.forkCandidates.map(
-                          (f) => html`
-                            <button
-                              class="fork-item"
-                              @click=${() => void this.handleFork(f.entryId)}
-                            >
-                              ${f.text}
-                            </button>
-                          `,
-                        )
-                  }
-                </div>
-              `
-            : ""
-        }
-        ${this.renderComposerPopover()}
-        ${
-          this.mentionActive
-            ? html`
-                <div class="mentions mention-pop" role="listbox" aria-label=${msg("File mentions")}>
-                  ${
-                    this.mentionFiles.length > 0
-                      ? this.mentionFiles.map(
-                          (f, idx) =>
-                            html`<button
-                              type="button"
-                              class="mention-item ${idx === this.mentionIndex ? "active" : ""}"
-                              @mouseenter=${() => {
-                                this.mentionIndex = idx;
-                              }}
-                              @click=${() => this.insertMention(f)}
-                            >
-                              @${f}
-                            </button>`,
-                        )
-                      : html`<span class="mention-empty">${msg("No matching files")}</span>`
-                  }
-                </div>
-              `
-            : ""
-        }
-
-        <div class="composer">
-          ${this.renderSlashMenu()}
-          <div
-            class="composer-box ${this.draft.trimStart().startsWith("!") ? "shell-mode" : ""} ${this.draggingFiles ? "dragging" : ""}"
-            @dragover=${(e: DragEvent) => {
-              if (e.dataTransfer?.types.includes("Files")) {
-                e.preventDefault();
-                this.draggingFiles = true;
-              }
-            }}
-            @dragleave=${() => {
-              this.draggingFiles = false;
-            }}
-            @drop=${(e: DragEvent) => {
-              e.preventDefault();
-              this.draggingFiles = false;
-              if (e.dataTransfer?.files?.length) {
-                void this.handleFiles(e.dataTransfer.files);
-              }
-            }}
-          >
-            ${
-              this.draft.trimStart().startsWith("!")
-                ? html`<div class="shell-banner">
-                    <span class="shell-icon">${terminalIcon(12)}</span>
-                    <span>${msg("Shell mode · runs directly without LLM")}</span>
-                  </div>`
-                : ""
-            }
-            ${
-              this.attachments.length > 0
-                ? html`
-                    <div class="att-row">
-                      ${this.attachments.map(
-                        (a, i) => html`
-                          <span class="att-chip">
-                            ${
-                              a.previewUrl
-                                ? html`<img class="att-thumb" src=${a.previewUrl} alt="" />`
-                                : ""
-                            }
-                            <span>${a.name}</span>
-                            <button
-                              type="button"
-                              aria-label=${msg(str`Remove ${a.name}`)}
-                              @click=${() => {
-                                if (a.previewUrl) this.revokeAllPreviews([a]);
-                                this.attachments = this.attachments.filter((_, idx) => idx !== i);
-                              }}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        `,
-                      )}
-                    </div>
-                  `
-                : ""
-            }
-            <textarea
-              aria-label=${msg("Message input")}
-              placeholder=${
-                closed
-                  ? msg("Session closed.")
-                  : exited
-                    ? msg("Send a message to resume this session…")
-                    : msg("Ask anything… (/command, !shell, @file)")
-              }
-              .value=${this.draft}
-              ?disabled=${closed}
-              rows="1"
-              @input=${this.handleInput}
-              @keydown=${this.handleKeyDown}
-              @paste=${this.handlePaste}
-            ></textarea>
-            <div class="toolbar">
-              <div class="toolbar-left">
-                <label
-                  class="file-btn"
-                  aria-label=${msg("Attach file")}
-                  data-tooltip=${msg("Attach files or images. You can also drag and drop or paste with ⌘V.")}
-                >
-                  ${plusIcon(14)}
-                  <input
-                    type="file"
-                    multiple
-                    hidden
-                    ?disabled=${closed}
-                    @change=${(e: Event) => {
-                      const input = e.target as HTMLInputElement;
-                      void this.handleFiles(input.files);
-                      input.value = "";
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  class="pill-btn model-btn ${this.openMenu === "model" ? "active" : ""}"
-                  ?disabled=${exited}
-                  @click=${() => {
-                    this.openMenu = this.openMenu === "model" ? "none" : "model";
-                    if (this.openMenu === "model" && this.models.length === 0) {
-                      void this.refreshCatalogs(this.sessionId);
-                    }
-                  }}
-                >
-                  <span class="model-name">${modelLabel}</span>
-                  <span class="model-chev">${chevronIcon(11, this.openMenu !== "model")}</span>
-                </button>
-                <button
-                  type="button"
-                  class="pill-btn effort-btn ${this.openMenu === "effort" ? "active" : ""}"
-                  data-tooltip=${msg("Adjust the model's reasoning effort level.")}
-                  aria-label=${msg("Thinking effort")}
-                  ?disabled=${exited}
-                  @click=${() => {
-                    this.openMenu = this.openMenu === "effort" ? "none" : "effort";
-                  }}
-                >
-                  ${this.renderEffortBars(
-                    THINKING_LEVELS.find((l) => l.id === (this.session?.thinking_level || "medium"))
-                      ?.bars ?? 2,
-                  )}
-                  <span>
-                    ${
-                      THINKING_LEVELS.find(
-                        (l) => l.id === (this.session?.thinking_level || "medium"),
-                      )?.short ?? "Med"
-                    }
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  class="pill-btn perm-btn perm-mode-${this.session?.permission_mode || "auto"} ${this.openMenu === "permission" ? "active" : ""}"
-                  data-tooltip=${msg("Choose how tool and shell execution permissions are approved.")}
-                  aria-label=${msg("Permission mode")}
-                  ?disabled=${exited}
-                  @click=${() => {
-                    this.openMenu = this.openMenu === "permission" ? "none" : "permission";
-                  }}
-                >
-                  ${shieldIcon(12)}
-                  <span>
-                    ${
-                      PERMISSION_MODES.find(
-                        (p) => p.id === (this.session?.permission_mode || "auto"),
-                      )?.label ?? msg("Auto")
-                    }
-                  </span>
-                </button>
-                ${
-                  this.session?.usage
-                    ? html`<metamong-usage-ring .usage=${this.session.usage}></metamong-usage-ring>`
-                    : ""
-                }
-              </div>
-              <div class="toolbar-right">
-                ${
-                  working
-                    ? html`
-                        <button
-                          type="button"
-                          class="btn-secondary"
-                          ?disabled=${!this.draft.trim()}
-                          @click=${() => void this.handleSend("steer")}
-                        >
-                          ${msg("Steer")}
-                        </button>
-                        <button
-                          type="button"
-                          class="btn-danger stop-btn"
-                          aria-label=${msg("Stop")}
-                          data-tooltip=${msg("Stop the current response.")}
-                          @click=${() => void this.runAction(() => interruptSession(this.sessionId))}
-                        >
-                          ${stopIcon(12)}
-                        </button>
-                      `
-                    : html`
-                        <button
-                          type="button"
-                          class="btn-primary send-btn"
-                          aria-label=${msg("Send")}
-                          data-tooltip=${msg("Send message (Enter). Use Shift+Enter for a new line.")}
-                          ?disabled=${closed || this.sending || (!this.draft.trim() && this.attachments.length === 0)}
-                          @click=${() => void this.handleSend("send")}
-                        >
-                          ${arrowUpIcon(14)}
-                        </button>
-                      `
-                }
-              </div>
-            </div>
-          </div>
-        </div>
-        ${this.tooltip.render()}
+        ${renderChatComposer(composer)} ${this.tooltip.render()}
       </div>
     `;
   }

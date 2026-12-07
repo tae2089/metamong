@@ -1,8 +1,8 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { noticeText, type Notice } from "./notices";
-import { controls } from "./styles";
+import { noticeText, type Notice } from "../lib/notices";
+import { controls } from "../lib/styles";
 import { TooltipController, tooltipStyles } from "./tooltip";
 
 /** How long a new notice stays as a toast, in ms (docs/frontend.md). */

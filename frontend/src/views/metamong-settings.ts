@@ -1,9 +1,9 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
-import { errorText } from "./errors";
-import { preferredLocale, setLocale } from "./i18n";
+import { errorText } from "../lib/errors";
+import { preferredLocale, setLocale } from "../lib/i18n";
 import "./metamong-api-settings";
-import { controls } from "./styles";
+import { controls } from "../lib/styles";
 import {
   deleteProviderAPIKey,
   getSettings,
@@ -15,7 +15,7 @@ import {
   type ProviderStatus,
   type RuntimeInfo,
   type SettingsView,
-} from "./wails";
+} from "../lib/wails";
 
 type SettingsTab = "general" | "models" | "accounts" | "canvas-api";
 

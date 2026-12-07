@@ -1,11 +1,11 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
-import "./metamong-canvas";
-import type { WaitingForm } from "./metamong-canvas";
-import "./metamong-chat";
-import type { CanvasAgentRequest } from "./metamong-surface-card";
-import { controls } from "./styles";
-import { sendMessage, type SessionInfo, type SessionStatus } from "./wails";
+import "../canvas/metamong-canvas";
+import type { WaitingForm } from "../canvas/metamong-canvas";
+import "../chat/metamong-chat";
+import type { CanvasAgentRequest } from "../canvas/metamong-surface-card";
+import { controls } from "../lib/styles";
+import { sendMessage, type SessionInfo, type SessionStatus } from "../lib/wails";
 
 const widthKey = "metamong.chatPanelWidth";
 const defaultPanelWidth = 380;

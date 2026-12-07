@@ -6,9 +6,9 @@ import {
   displayChangeEvent,
   loadDisplay,
   parseDisplay,
-} from "./chat-display";
-import { gearIcon } from "./icons";
-import { controls } from "./styles";
+} from "../chat/chat-display";
+import { gearIcon } from "../lib/icons";
+import { controls } from "../lib/styles";
 
 /**
  * The gear in the agent panel head that opens the chat display settings

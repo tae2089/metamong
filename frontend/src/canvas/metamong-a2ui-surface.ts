@@ -2,7 +2,7 @@ import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import type { ActionPayload } from "@a2ui/web_core/v1_0";
 import "@a2ui/lit";
-import { buildSurface, buttonEventName, type Built } from "./a2ui";
+import { buildSurface, buttonEventName, type Built } from "../lib/a2ui";
 
 /** What a button action reports in the "metamong-action" event. */
 export interface SurfaceAction {

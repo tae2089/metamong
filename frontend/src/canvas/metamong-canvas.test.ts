@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { InputClose, InputEnd, InputState, Surface } from "./wails";
+import type { InputClose, InputEnd, InputState, Surface } from "../lib/wails";
 
 type Listener = (sessionId: string, s: Surface) => void;
 type CloseListener = (sessionId: string, c: InputClose) => void;
@@ -10,7 +10,7 @@ const fake = vi.hoisted(() => ({
   cancels: [] as unknown[][],
 }));
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   listSurfaces: (sessionId: string) => fake.load(sessionId),
   onSurfaceChanged: (cb: Listener) => {
     fake.listeners.add(cb);

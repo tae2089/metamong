@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModStatusView } from "./wails";
+import type { ModStatusView } from "../lib/wails";
 
 const listMods = vi.fn<() => Promise<ModStatusView[]>>();
 const listModOperations = vi.fn<() => Promise<string[]>>();
@@ -10,7 +10,7 @@ const setModEnabled = vi.fn(async () => {});
 const refreshModNow = vi.fn(async () => {});
 const deleteMod = vi.fn(async () => {});
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   listMods: () => listMods(),
   listModOperations: () => listModOperations(),
   promoteCardToMod: (...args: unknown[]) => promoteCardToMod(...(args as [])),

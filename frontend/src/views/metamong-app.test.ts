@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionInfo } from "./wails";
+import type { SessionInfo } from "../lib/wails";
 
 let sessionListener: ((s: SessionInfo) => void) | undefined;
 const listSessions = vi.fn<() => Promise<SessionInfo[]>>();
@@ -7,7 +7,7 @@ const newSession = vi.fn(async () => "s-new");
 const reopenSession = vi.fn(async () => {});
 const closeSession = vi.fn(async () => {});
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   listSessions: () => listSessions(),
   newSession: () => newSession(),
   reopenSession: (...args: unknown[]) => reopenSession(...(args as [])),

@@ -1,8 +1,8 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html, svg } from "lit";
-import { controls } from "./styles";
-import { renderRateDetail, usagePercent } from "./usage";
-import type { SessionUsage } from "./wails";
+import { controls } from "../lib/styles";
+import { renderRateDetail, usagePercent } from "../lib/usage";
+import type { SessionUsage } from "../lib/wails";
 
 /**
  * The context ring in the composer (spec §4.6). The ring fills by the share of

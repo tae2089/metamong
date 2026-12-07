@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppSettings, PiModelOption, SettingsView } from "./wails";
+import type { AppSettings, PiModelOption, SettingsView } from "../lib/wails";
 
 const baseView: SettingsView = {
   settings: {
@@ -50,7 +50,7 @@ const setProviderAPIKey = vi.fn<(provider: string, key: string) => Promise<Setti
 const deleteProviderAPIKey = vi.fn<(provider: string) => Promise<SettingsView>>();
 const listPiModels = vi.fn<() => Promise<PiModelOption[]>>();
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   getSettings: () => getSettings(),
   updateSettings: (next: AppSettings) => updateSettings(next),
   setProviderAPIKey: (p: string, k: string) => setProviderAPIKey(p, k),

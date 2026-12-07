@@ -19,7 +19,7 @@
 
 ## 2. 가짜 Wails 런타임 (E2E)
 
-- Vite에 e2e 모드를 둔다(`vite --mode e2e`, `frontend/vite.config.ts`). 이 모드에서 `./wails` import(`frontend/src/wails.ts`)를 테스트 대역 `frontend/e2e/fake-wails.ts`로 alias한다. 런타임과 바인딩은 `wails.ts`에서만 import하므로 이 모듈 하나만 바꾸면 된다.
+- Vite에 e2e 모드를 둔다(`vite --mode e2e`, `frontend/vite.config.ts`). 이 모드에서 `./wails` import(`frontend/src/lib/wails.ts`)를 테스트 대역 `frontend/e2e/fake-wails.ts`로 alias한다. 런타임과 바인딩은 `wails.ts`에서만 import하므로 이 모듈 하나만 바꾸면 된다.
 - 테스트 대역이 하는 일:
   - `Surfaces()` 응답을 제공한다.
   - 테스트에서 `surface:changed` 이벤트를 발행할 수 있게 한다: `window.__metamong.surface(sessionId, surface)`. 이 surface는 다음 `Surfaces()` 응답에도 들어간다.

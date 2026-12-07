@@ -1,4 +1,4 @@
-import { preferredLocale, setLocale } from "./i18n";
+import { preferredLocale, setLocale } from "./lib/i18n";
 
 // The language is set before any component module loads, so module-level
 // msg() calls see it too. It does not change while the app runs (spec §4.14).
@@ -12,7 +12,7 @@ async function start(): Promise<void> {
     console.warn("UI language could not load; using English", err);
     document.documentElement.lang = "en";
   }
-  await import("./metamong-app");
+  await import("./views/metamong-app");
 }
 
 void start();

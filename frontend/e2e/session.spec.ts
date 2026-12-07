@@ -33,6 +33,7 @@ test("streams Pi messages, switches models, and resolves permission cards", asyn
   );
 
   await expect(page.getByText("Chart rendered on canvas.")).toBeVisible();
+  await page.locator(".work-toggle").click();
   await expect(page.getByText("render_ui")).toBeVisible();
 
   await page.evaluate(() =>

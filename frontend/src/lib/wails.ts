@@ -7,7 +7,7 @@ import {
   API as CanvasAPI,
   Service as CanvasService,
   type APICall,
-} from "../bindings/github.com/tae2089/metamong/internal/canvas";
+} from "../../bindings/github.com/tae2089/metamong/internal/canvas";
 import {
   NotificationService,
   SessionService,
@@ -18,10 +18,10 @@ import {
   type SessionInfo as RawSessionInfo,
   type ToolCallItem,
   type UsageInfo,
-} from "../bindings/github.com/tae2089/metamong/internal/desktop";
-import { Service as ModService } from "../bindings/github.com/tae2089/metamong/internal/mod";
-import { Service as SettingsService } from "../bindings/github.com/tae2089/metamong/internal/settings";
-import type { ForkMessage } from "../bindings/github.com/tae2089/metamong/internal/pirpc";
+} from "../../bindings/github.com/tae2089/metamong/internal/desktop";
+import { Service as ModService } from "../../bindings/github.com/tae2089/metamong/internal/mod";
+import { Service as SettingsService } from "../../bindings/github.com/tae2089/metamong/internal/settings";
+import type { ForkMessage } from "../../bindings/github.com/tae2089/metamong/internal/pirpc";
 import {
   ChatMessages,
   FormCancel,
@@ -32,7 +32,7 @@ import {
   PermissionChanged,
   SessionChanged,
   SurfaceChanged,
-} from "../bindings/events";
+} from "../../bindings/events";
 
 export type {
   APICall,

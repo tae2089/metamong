@@ -23,7 +23,7 @@ import type {
   SurfaceReference,
   ToolCallItem,
   UsageInfo,
-} from "../src/wails";
+} from "../src/lib/wails";
 
 export type {
   APICall,

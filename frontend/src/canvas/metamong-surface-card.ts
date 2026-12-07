@@ -13,9 +13,9 @@ import {
   type InputEnd,
   type SessionStatus,
   type Surface,
-} from "./wails";
-import { errorText } from "./errors";
-import { TooltipController, tooltipStyles } from "./tooltip";
+} from "../lib/wails";
+import { errorText } from "../lib/errors";
+import { TooltipController, tooltipStyles } from "../components/tooltip";
 
 function endedLabel(end: InputEnd): string {
   switch (end) {

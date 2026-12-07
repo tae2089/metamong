@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metamong-notices";
 import type { MetamongNotices } from "./metamong-notices";
-import type { Notice } from "./notices";
+import type { Notice } from "../lib/notices";
 
 function notice(id: string, sessionId = "s1"): Notice {
   return {

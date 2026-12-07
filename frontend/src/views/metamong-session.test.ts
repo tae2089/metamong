@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionInfo } from "./wails";
+import type { SessionInfo } from "../lib/wails";
 
 const sendMessage = vi.fn(async () => {});
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   sendMessage: (...args: unknown[]) => sendMessage(...(args as [])),
   listMessages: vi.fn(async () => []),
   listPermissions: vi.fn(async () => []),

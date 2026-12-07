@@ -1,9 +1,9 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import type { Result } from "vega-embed";
-import { cssTokens } from "./styles";
-import { prepareSpec } from "./vega";
-import { errorText } from "./errors";
+import { cssTokens } from "../lib/styles";
+import { prepareSpec } from "../lib/vega";
+import { errorText } from "../lib/errors";
 
 /** Vega is large, so it loads with the first chart, not with the app. */
 const vega = () => Promise.all([import("vega-embed"), import("vega")]);

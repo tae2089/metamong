@@ -40,7 +40,7 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.ts", "e2e/**/*.ts"],
-    ignores: ["src/wails.ts", "e2e/fake-wails.ts"],
+    ignores: ["src/lib/wails.ts", "e2e/fake-wails.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -48,7 +48,7 @@ export default tseslint.config(
           patterns: [
             {
               group: ["@wailsio/runtime", "**/bindings/**"],
-              message: "Import the runtime only in src/wails.ts.",
+              message: "Import the runtime only in src/lib/wails.ts.",
             },
           ],
           paths: [

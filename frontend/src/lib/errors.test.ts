@@ -51,7 +51,7 @@ describe("binding error codes", () => {
   it("has a text for every code the Go side sends", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const root = join(__dirname, "../../internal");
+    const root = join(__dirname, "../../../internal");
     const goFiles = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const path = join(dir, entry.name);

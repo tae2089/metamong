@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => ({
       ? {
           alias: [
             {
-              find: /^\.\/wails$/,
+              find: /^(?:\.\.\/lib\/|\.\/)wails$/,
               replacement: fileURLToPath(new URL("./e2e/fake-wails.ts", import.meta.url)),
             },
           ],

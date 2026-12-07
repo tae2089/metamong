@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { InputState, Surface } from "./wails";
+import type { InputState, Surface } from "../lib/wails";
 
 const fake = vi.hoisted(() => ({
   submits: [] as unknown[][],
@@ -8,7 +8,7 @@ const fake = vi.hoisted(() => ({
   rejected: new Set<(sessionId: string, surfaceId: string, revision: number) => void>(),
 }));
 
-vi.mock("./wails", () => ({
+vi.mock("../lib/wails", () => ({
   submitForm: (...args: unknown[]) => {
     fake.submits.push(args);
     return fake.fail ? Promise.reject(new Error("emit failed")) : Promise.resolve();

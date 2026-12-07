@@ -1,7 +1,7 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
-import { errorText } from "./errors";
-import { controls } from "./styles";
+import { errorText } from "../lib/errors";
+import { controls } from "../lib/styles";
 import {
   approveAndEnableMod,
   deleteMod,
@@ -14,7 +14,7 @@ import {
   setModEnabled,
   type DiffLine,
   type ModStatusView,
-} from "./wails";
+} from "../lib/wails";
 
 export interface PromoteModTarget {
   sessionId: string;
