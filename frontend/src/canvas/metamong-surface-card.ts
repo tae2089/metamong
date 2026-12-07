@@ -5,6 +5,7 @@ import type { SurfaceAction } from "./metamong-a2ui-surface";
 import "./metamong-custom-mod";
 import type { CustomModPayload } from "./metamong-custom-mod";
 import "./metamong-vega-chart";
+import "./metamong-whiteboard";
 import {
   cancelForm,
   copyCanvasRequest,
@@ -306,6 +307,9 @@ export class MetamongSurfaceCard extends LitElement {
     }
     if (this.surface.kind === "vega-lite") {
       return html`<metamong-vega-chart .spec=${this.surface.payload}></metamong-vega-chart>`;
+    }
+    if (this.surface.kind === "whiteboard") {
+      return html`<metamong-whiteboard .payload=${this.surface.payload}></metamong-whiteboard>`;
     }
     return html`<metamong-a2ui-surface
       .surfaceId=${this.surface.id}

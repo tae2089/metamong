@@ -61,6 +61,27 @@ func TestStore_Upsert_NewIDIsCreated(t *testing.T) {
 	}
 }
 
+func TestStore_Upsert_WhiteboardSucceeds(t *testing.T) {
+	store := surface.NewStore()
+	s := surface.Surface{
+		ID:      "wb1",
+		Kind:    surface.KindWhiteboard,
+		Title:   "Architecture",
+		Payload: json.RawMessage(`{"elements":[{"id":"n1","type":"rect","x":20,"y":20,"w":120,"h":60,"label":"API"}]}`),
+	}
+
+	stored, status, err := store.Upsert(s)
+	if err != nil {
+		t.Fatalf("Upsert() error = %v", err)
+	}
+	if status != surface.StatusCreated {
+		t.Errorf("Upsert() status = %q, want %q", status, surface.StatusCreated)
+	}
+	if stored.Kind != surface.KindWhiteboard {
+		t.Errorf("stored.Kind = %q, want %q", stored.Kind, surface.KindWhiteboard)
+	}
+}
+
 func TestStore_UndoDeleteDoesNotOverwriteRedrawnCard(t *testing.T) {
 	store := surface.NewStore()
 	card := mustUpsert(t, store, vegaLite(t, "old order"))
@@ -162,6 +183,10 @@ func TestStore_Upsert_RejectsInvalidSurface(t *testing.T) {
 		{"vega-lite data url", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"data":{"url":"https://example.com/d.csv"},"mark":"bar"}`)}},
 		{"vega-lite url in a layer", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"layer":[{"data":{"url":"d.json"},"mark":"bar"}]}`)}},
 		{"vega-lite url in inline values", surface.Surface{ID: "x", Kind: surface.KindVegaLite, Payload: json.RawMessage(`{"data":{"values":[{"url":"/home"}]},"mark":"bar"}`)}},
+		{"whiteboard payload is an array", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`[]`)}},
+		{"whiteboard payload is a string", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`"str"`)}},
+		{"whiteboard elements is not an array", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`{"elements":{}}`)}},
+		{"whiteboard url key", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`{"elements":[{"id":"n1","type":"rect","url":"https://evil.example/x.png"}]}`)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

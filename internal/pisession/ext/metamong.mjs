@@ -93,12 +93,12 @@ export default function metamongExtension(pi) {
     name: "render_ui",
     label: "Render UI",
     description:
-      'Draw or update one card (surface) on the Metamong canvas. Use kind "vega-lite" for charts (inline data only; no external URLs) and kind "a2ui" for A2UI v1.0 screens. Calling again with the same surface_id replaces that card.',
+      'Draw or update one card (surface) on the Metamong canvas. Use kind "vega-lite" for charts (inline data only; no external URLs), kind "a2ui" for A2UI v1.0 screens, and kind "whiteboard" for Excalidraw-style diagrams/sketches. Calling again with the same surface_id replaces that card.',
     promptSnippet:
-      "Draw or update an A2UI screen or Vega-Lite chart on the Metamong canvas next to the chat.",
+      "Draw or update an A2UI screen, Vega-Lite chart, or interactive Whiteboard diagram on the Metamong canvas next to the chat.",
     promptGuidelines: [
-      "When the user asks for a UI, screen, chart, graph, table, or dashboard, draw it on the canvas with render_ui instead of writing HTML files or ASCII art.",
-      'Use kind "vega-lite" for charts (inline data.values only) and kind "a2ui" for interactive screens or tables.',
+      "When the user asks for a UI, screen, chart, graph, table, diagram, flowchart, architecture sketch, or dashboard, draw it on the canvas with render_ui instead of writing HTML files or ASCII art.",
+      'Use kind "vega-lite" for charts (inline data.values only), kind "a2ui" for interactive screens or tables, and kind "whiteboard" for diagrams/architecture sketches/flowcharts ({ elements: [{ id, type: "rect"|"ellipse"|"diamond"|"arrow"|"line"|"text"|"path", x, y, w, h, x2, y2, from, to, points, label, stroke, fill }] }).',
       "Reuse the same surface_id to update an existing card in place. Use layout (12-column grid) and page (named tabs) to organize multiple cards.",
       'For row details, draw a surface with display "panel" and trigger it with an A2UI event action named "open" and context {"surface_id": "detail-id"}.',
       'For Agent follow-up buttons on a card, use A2UI event "metamong_agent" with context {"action": "name", "arguments": {}}. When the user sends "[canvas] " followed by JSON, handle the action and update the target surface.',
@@ -113,8 +113,8 @@ export default function metamongExtension(pi) {
         },
         kind: {
           type: "string",
-          enum: ["a2ui", "vega-lite"],
-          description: 'Payload format: "a2ui" or "vega-lite".',
+          enum: ["a2ui", "vega-lite", "whiteboard"],
+          description: 'Payload format: "a2ui", "vega-lite", or "whiteboard".',
         },
         title: {
           type: "string",
@@ -126,7 +126,7 @@ export default function metamongExtension(pi) {
             { type: "array" },
           ],
           description:
-            'A2UI v1.0 message list array (for kind "a2ui") or Vega-Lite spec JSON object (for kind "vega-lite").',
+            'A2UI v1.0 message list array (for "a2ui"), Vega-Lite spec JSON object (for "vega-lite"), or { elements: [...] } diagram JSON object (for "whiteboard").',
         },
         layout: {
           type: "object",

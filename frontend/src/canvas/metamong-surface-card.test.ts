@@ -304,4 +304,17 @@ describe("metamong-surface-card form", () => {
     expect(cancelButton(el)).toBeNull();
     expect(statusText(el)).toBe("");
   });
+
+  it("renders metamong-whiteboard for whiteboard surface kind", async () => {
+    const el = await mount({
+      id: "wb1",
+      kind: "whiteboard",
+      title: "Architecture",
+      payload: {
+        elements: [{ id: "n1", type: "rect", x: 10, y: 10, w: 100, h: 50, label: "App" }],
+      },
+      revision: 1,
+    });
+    expect(el.shadowRoot?.querySelector("metamong-whiteboard")).not.toBeNull();
+  });
 });

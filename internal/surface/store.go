@@ -25,6 +25,8 @@ const (
 	KindA2UI Kind = "a2ui"
 	// KindVegaLite is a Vega-Lite spec payload.
 	KindVegaLite Kind = "vega-lite"
+	// KindWhiteboard is an interactive whiteboard diagram payload.
+	KindWhiteboard Kind = "whiteboard"
 	// KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
 	// isolated iframe. Rejected by agent render_ui tool calls.
 	KindCustomMod Kind = "custom-mod"
@@ -142,7 +144,7 @@ func (s Surface) Validate() error {
 	switch {
 	case s.ID == "":
 		return fmt.Errorf("%w: id is required", ErrInvalidSurface)
-	case s.Kind != KindA2UI && s.Kind != KindVegaLite && s.Kind != KindCustomMod:
+	case s.Kind != KindA2UI && s.Kind != KindVegaLite && s.Kind != KindWhiteboard && s.Kind != KindCustomMod:
 		return fmt.Errorf("%w: unknown kind %q", ErrInvalidSurface, s.Kind)
 	case s.Input != "" && s.Input != InputWaiting:
 		return fmt.Errorf("%w: input must be empty or %q, got %q", ErrInvalidSurface, InputWaiting, s.Input)
@@ -154,8 +156,13 @@ func (s Surface) Validate() error {
 	if err := s.validatePlacement(); err != nil {
 		return err
 	}
-	if s.Kind == KindVegaLite {
+	switch s.Kind {
+	case KindVegaLite:
 		return validateVegaLite(s.Payload)
+	case KindWhiteboard:
+		return validateWhiteboard(s.Payload)
+	case KindA2UI, KindCustomMod:
+		return nil
 	}
 	return nil
 }
@@ -205,6 +212,28 @@ func validateVegaLite(payload json.RawMessage) error {
 	}
 	if path, ok := findURL(spec, ""); ok {
 		return fmt.Errorf("%w: vega-lite payload must not load external data: remove %q and put the data in data.values (a row field named url must be renamed too)", ErrInvalidSurface, path)
+	}
+	return nil
+}
+
+// validateWhiteboard refuses a payload that is not a JSON object, has a
+// non-array "elements" field, or contains any "url" key.
+func validateWhiteboard(payload json.RawMessage) error {
+	var spec any
+	if err := json.Unmarshal(payload, &spec); err != nil {
+		return fmt.Errorf("%w: decode whiteboard payload: %w", ErrInvalidSurface, err)
+	}
+	obj, ok := spec.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: whiteboard payload must be a JSON object", ErrInvalidSurface)
+	}
+	if elems, exists := obj["elements"]; exists {
+		if _, ok := elems.([]any); !ok {
+			return fmt.Errorf("%w: whiteboard elements must be a JSON array", ErrInvalidSurface)
+		}
+	}
+	if path, ok := findURL(spec, ""); ok {
+		return fmt.Errorf("%w: whiteboard payload must not load external data: remove %q", ErrInvalidSurface, path)
 	}
 	return nil
 }

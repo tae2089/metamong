@@ -135,8 +135,8 @@ type renderUIOutput struct {
 }
 
 func handleRenderUI(r Renderer, in renderUIInput) (renderUIOutput, error) {
-	if in.Kind != string(surface.KindA2UI) && in.Kind != string(surface.KindVegaLite) {
-		return renderUIOutput{}, fmt.Errorf("%w: kind must be a2ui or vega-lite", errInvalidInput)
+	if in.Kind != string(surface.KindA2UI) && in.Kind != string(surface.KindVegaLite) && in.Kind != string(surface.KindWhiteboard) {
+		return renderUIOutput{}, fmt.Errorf("%w: kind must be a2ui, vega-lite, or whiteboard", errInvalidInput)
 	}
 	page, err := pageName(in.Page)
 	if err != nil {
