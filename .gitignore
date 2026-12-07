@@ -13,3 +13,8 @@ _workspace/
 
 # Local tool state
 .serena/
+
+# Local build & cache artifacts
+/metamong
+**/__pycache__/
+build/android/.gradle/

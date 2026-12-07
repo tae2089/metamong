@@ -76,6 +76,11 @@ export enum Kind {
     KindVegaLite = "vega-lite",
 
     /**
+     * KindWhiteboard is an interactive whiteboard diagram payload.
+     */
+    KindWhiteboard = "whiteboard",
+
+    /**
      * KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
      * isolated iframe. Rejected by agent render_ui tool calls.
      */
