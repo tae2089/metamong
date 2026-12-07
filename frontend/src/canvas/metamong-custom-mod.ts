@@ -1,4 +1,5 @@
 import { LitElement, css, html, type PropertyValues } from "lit";
+import { HeightResizerController, heightResizerStyles } from "../components/height-resizer";
 
 export interface CustomModPayload {
   mod_id: string;
@@ -69,6 +70,11 @@ export class MetamongCustomMod extends LitElement {
   declare private srcdoc: string;
 
   private lastHash = "";
+  private resizer = new HeightResizerController(this, {
+    initialHeight: 320,
+    min: 140,
+    measure: () => this.shadowRoot?.querySelector("iframe")?.clientHeight ?? 320,
+  });
 
   constructor() {
     super();
@@ -95,31 +101,47 @@ export class MetamongCustomMod extends LitElement {
   override render() {
     if (!this.payload) return html``;
     return html`
-      <iframe
-        title=${this.payload.mod_id || "Custom Mod"}
-        sandbox="allow-scripts"
-        referrerpolicy="no-referrer"
-        .srcdoc=${this.srcdoc}
-      ></iframe>
+      <div class="cm-wrap">
+        <iframe
+          class=${this.resizer.resizing ? "resizing" : ""}
+          style=${this.resizer.bodyStyle()}
+          title=${this.payload.mod_id || "Custom Mod"}
+          sandbox="allow-scripts"
+          referrerpolicy="no-referrer"
+          .srcdoc=${this.srcdoc}
+        ></iframe>
+        ${this.resizer.render()}
+      </div>
     `;
   }
 
-  static override styles = css`
-    :host {
-      display: block;
-      width: 100%;
-      height: 100%;
-      min-height: 160px;
-    }
-    iframe {
-      width: 100%;
-      height: 100%;
-      min-height: 160px;
-      border: 0;
-      background: transparent;
-      display: block;
-    }
-  `;
+  static override styles = [
+    heightResizerStyles,
+    css`
+      :host {
+        display: block;
+        width: 100%;
+      }
+      .cm-wrap {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--mm-border, #2a303b);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      iframe {
+        width: 100%;
+        height: 320px;
+        min-height: 140px;
+        border: 0;
+        background: transparent;
+        display: block;
+      }
+      iframe.resizing {
+        pointer-events: none;
+      }
+    `,
+  ];
 }
 
 customElements.define("metamong-custom-mod", MetamongCustomMod);

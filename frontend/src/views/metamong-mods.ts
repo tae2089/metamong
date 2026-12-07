@@ -1,6 +1,7 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
 import { errorText } from "../lib/errors";
+import { CUSTOM_MOD_TEMPLATES } from "../lib/mod-templates";
 import { controls } from "../lib/styles";
 import {
   approveAndEnableMod,
@@ -251,6 +252,26 @@ export class MetamongMods extends LitElement {
     return html`
       <form class="promote-form" @submit=${this.handleSaveCustom}>
         <h3>${msg("Sandboxed Custom Mod (HTML/CSS/JS)")}</h3>
+        <div class="template-strip">
+          <span class="template-label">${msg("Starter templates")}</span>
+          ${CUSTOM_MOD_TEMPLATES.map(
+            (tpl) => html`
+              <button
+                type="button"
+                class="template-btn"
+                data-template=${tpl.id}
+                @click=${() => {
+                  this.modId = tpl.id;
+                  this.modTitle = tpl.title;
+                  this.customCode = tpl.code;
+                  this.intervalSeconds = tpl.intervalSeconds;
+                }}
+              >
+                ${tpl.label}
+              </button>
+            `,
+          )}
+        </div>
         <label>
           <span>${msg("Mod ID")}</span>
           <input
@@ -649,6 +670,28 @@ export class MetamongMods extends LitElement {
         display: flex;
         gap: 8px;
         margin-top: 4px;
+      }
+      .template-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .template-label {
+        font-size: 11px;
+        color: #9aa0a6;
+      }
+      .template-btn {
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: transparent;
+        color: #e8eaed;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .template-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
       }
       .mod-list {
         display: flex;

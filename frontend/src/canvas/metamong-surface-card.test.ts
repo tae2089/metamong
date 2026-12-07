@@ -330,4 +330,21 @@ describe("metamong-surface-card form", () => {
     });
     expect(el.shadowRoot?.querySelector("metamong-data-table")).not.toBeNull();
   });
+
+  it.each([
+    ["kpi", "metamong-kpi", { items: [{ label: "Users", value: 42 }] }],
+    ["kanban", "metamong-kanban", { columns: [{ id: "c1", title: "To Do", cards: [] }] }],
+    ["diff", "metamong-diff-viewer", { before: "a", after: "b" }],
+    ["markdown", "metamong-markdown-card", { content: "# Report" }],
+    ["timeline", "metamong-timeline", { items: [{ title: "Start", start: "2026-12-01" }] }],
+  ] as const)("renders %s for %s surface kind", async (kind, tag, payload) => {
+    const el = await mount({
+      id: `s-${kind}`,
+      kind,
+      title: kind,
+      payload,
+      revision: 1,
+    });
+    expect(el.shadowRoot?.querySelector(tag)).not.toBeNull();
+  });
 });

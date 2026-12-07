@@ -272,3 +272,102 @@ func TestHandler_RequestInputSubmitAndCancel(t *testing.T) {
 		t.Fatal("timed out waiting for notifier")
 	}
 }
+
+func TestHandler_RenderUINewKinds(t *testing.T) {
+	r := newFakeRenderer()
+	inputs := toolapi.NewInputs(nil)
+	h, err := toolapi.NewHandler("secret-token", r, inputs)
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{
+			name:       "valid kpi",
+			body:       `{"surface_id":"kpi1","kind":"kpi","payload":{"items":[{"label":"Users","value":"42","url":"https://example.com"}]}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid kpi",
+			body:       `{"surface_id":"kpi2","kind":"kpi","payload":{}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid kanban",
+			body:       `{"surface_id":"kb1","kind":"kanban","payload":{"columns":[{"id":"todo","title":"To Do"}]}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid kanban",
+			body:       `{"surface_id":"kb2","kind":"kanban","payload":{"columns":{}}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid diff before/after",
+			body:       `{"surface_id":"diff1","kind":"diff","payload":{"before":"a","after":"b"}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "valid diff json",
+			body:       `{"surface_id":"diff2","kind":"diff","payload":{"json":{"a":1}}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid diff",
+			body:       `{"surface_id":"diff3","kind":"diff","payload":{"before":"a"}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid markdown",
+			body:       `{"surface_id":"md1","kind":"markdown","payload":{"content":"# Title"}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid markdown",
+			body:       `{"surface_id":"md2","kind":"markdown","payload":{"content":123}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid timeline",
+			body:       `{"surface_id":"tl1","kind":"timeline","payload":{"items":[{"title":"Step 1"}]}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid timeline",
+			body:       `{"surface_id":"tl2","kind":"timeline","payload":{}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "reject custom-mod",
+			body:       `{"surface_id":"cm1","kind":"custom-mod","payload":{}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "reject unknown kind",
+			body:       `{"surface_id":"unk1","kind":"html","payload":{}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/api/render_ui", strings.NewReader(tt.body))
+			req.Header.Set("Authorization", "Bearer secret-token")
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("post render_ui: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+		})
+	}
+}

@@ -29,6 +29,16 @@ const (
 	KindWhiteboard Kind = "whiteboard"
 	// KindTable is an interactive data table payload.
 	KindTable Kind = "table"
+	// KindKPI is a key performance indicator summary card payload.
+	KindKPI Kind = "kpi"
+	// KindKanban is an interactive kanban board payload.
+	KindKanban Kind = "kanban"
+	// KindDiff is a side-by-side or unified diff payload.
+	KindDiff Kind = "diff"
+	// KindMarkdown is a rich markdown document payload.
+	KindMarkdown Kind = "markdown"
+	// KindTimeline is a chronological timeline payload.
+	KindTimeline Kind = "timeline"
 	// KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
 	// isolated iframe. Rejected by agent render_ui tool calls.
 	KindCustomMod Kind = "custom-mod"
@@ -36,7 +46,9 @@ const (
 
 func (k Kind) isValid() bool {
 	switch k {
-	case KindA2UI, KindVegaLite, KindWhiteboard, KindTable, KindCustomMod:
+	case KindA2UI, KindVegaLite, KindWhiteboard, KindTable,
+		KindKPI, KindKanban, KindDiff, KindMarkdown, KindTimeline,
+		KindCustomMod:
 		return true
 	default:
 		return false
@@ -167,6 +179,10 @@ func (s Surface) Validate() error {
 	if err := s.validatePlacement(); err != nil {
 		return err
 	}
+	return s.validatePayload()
+}
+
+func (s Surface) validatePayload() error {
 	switch s.Kind {
 	case KindVegaLite:
 		return validateVegaLite(s.Payload)
@@ -174,6 +190,16 @@ func (s Surface) Validate() error {
 		return validateWhiteboard(s.Payload)
 	case KindTable:
 		return validateTable(s.Payload)
+	case KindKPI:
+		return validateKPI(s.Payload)
+	case KindKanban:
+		return validateKanban(s.Payload)
+	case KindDiff:
+		return validateDiff(s.Payload)
+	case KindMarkdown:
+		return validateMarkdown(s.Payload)
+	case KindTimeline:
+		return validateTimeline(s.Payload)
 	case KindA2UI, KindCustomMod:
 		return nil
 	}
@@ -275,6 +301,80 @@ func validateTable(payload json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+func decodeObject(kind string, payload json.RawMessage) (map[string]any, error) {
+	var spec any
+	if err := json.Unmarshal(payload, &spec); err != nil {
+		return nil, fmt.Errorf("%w: decode %s payload: %w", ErrInvalidSurface, kind, err)
+	}
+	obj, ok := spec.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s payload must be a JSON object", ErrInvalidSurface, kind)
+	}
+	return obj, nil
+}
+
+func requireArrayField(kind string, obj map[string]any, key string) error {
+	val, exists := obj[key]
+	if !exists {
+		return fmt.Errorf("%w: %s payload must contain %s", ErrInvalidSurface, kind, key)
+	}
+	if _, ok := val.([]any); !ok {
+		return fmt.Errorf("%w: %s %s must be a JSON array", ErrInvalidSurface, kind, key)
+	}
+	return nil
+}
+
+func validateKPI(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindKPI), payload)
+	if err != nil {
+		return err
+	}
+	return requireArrayField(string(KindKPI), obj, "items")
+}
+
+func validateKanban(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindKanban), payload)
+	if err != nil {
+		return err
+	}
+	return requireArrayField(string(KindKanban), obj, "columns")
+}
+
+func validateDiff(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindDiff), payload)
+	if err != nil {
+		return err
+	}
+	if _, hasJSON := obj["json"]; hasJSON {
+		return nil
+	}
+	_, hasBefore := obj["before"].(string)
+	_, hasAfter := obj["after"].(string)
+	if hasBefore && hasAfter {
+		return nil
+	}
+	return fmt.Errorf("%w: diff payload must contain before and after strings, or json", ErrInvalidSurface)
+}
+
+func validateMarkdown(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindMarkdown), payload)
+	if err != nil {
+		return err
+	}
+	if _, ok := obj["content"].(string); !ok {
+		return fmt.Errorf("%w: markdown payload must contain content string", ErrInvalidSurface)
+	}
+	return nil
+}
+
+func validateTimeline(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindTimeline), payload)
+	if err != nil {
+		return err
+	}
+	return requireArrayField(string(KindTimeline), obj, "items")
 }
 
 // findURL returns the path of the first "url" key in v, visiting object

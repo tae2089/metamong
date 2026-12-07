@@ -93,12 +93,12 @@ export default function metamongExtension(pi) {
     name: "render_ui",
     label: "Render UI",
     description:
-      'Draw or update one card (surface) on the Metamong canvas. Use kind "vega-lite" for charts (inline data only; no external URLs), kind "table" for sortable/filterable data tables, kind "a2ui" for A2UI v1.0 screens, and kind "whiteboard" for Excalidraw-style diagrams/sketches. Calling again with the same surface_id replaces that card.',
+      'Draw or update one card (surface) on the Metamong canvas. Supported kinds: "vega-lite" (charts, inline data only), "table" (sortable/filterable tables), "kpi" (metric scorecards + sparklines), "kanban" (drag-and-drop boards), "diff" (text diff or JSON tree), "markdown" (formatted report with TOC), "timeline" (milestones/gantt), "a2ui" (interactive A2UI v1.0 screens), and "whiteboard" (diagrams/sketches). Calling again with the same surface_id replaces that card.',
     promptSnippet:
-      "Draw or update an A2UI screen, Vega-Lite chart, interactive data table, or Whiteboard diagram on the Metamong canvas next to the chat.",
+      "Draw or update a chart, KPI scorecard, data table, Kanban board, diff/JSON viewer, Markdown report, timeline, A2UI screen, or Whiteboard diagram on the Metamong canvas.",
     promptGuidelines: [
-      "When the user asks for a UI, screen, chart, graph, table, diagram, flowchart, architecture sketch, or dashboard, draw it on the canvas with render_ui instead of writing HTML files or ASCII art.",
-      'Use kind "vega-lite" for charts (inline data.values only), kind "table" for tabular data ({ columns?: [{ key, label?, align?, format? }], rows: [...], caption?, pageSize?, defaultSort?: { key, dir } }), kind "a2ui" for interactive screens or forms, and kind "whiteboard" for diagrams/architecture sketches/flowcharts ({ elements: [{ id, type: "rect"|"ellipse"|"diamond"|"arrow"|"line"|"text"|"path", x, y, w, h, x2, y2, from, to, points, label, stroke, fill }] }).',
+      "When the user asks for a UI, screen, chart, metrics, table, board, diff, JSON explorer, report, timeline, diagram, or dashboard, draw it on the canvas with render_ui instead of writing HTML files or ASCII art.",
+      'Choose the best kind: "kpi" ({ items: [{ label, value, delta?, trend?, unit?, status?, sparkline?, subtitle? }], columns? }), "vega-lite" (inline data.values only), "table" ({ columns?: [{ key, label?, align?, format? }], rows: [...], caption?, pageSize?, defaultSort?: { key, dir } }), "kanban" ({ columns: [{ id, title, color?, cards: [{ id, title, description?, tag?, priority?, assignee? }] }] }), "diff" ({ before, after, beforeLabel?, afterLabel?, mode? } or { json, label? }), "markdown" ({ content, showToc? }), "timeline" ({ items: [{ id?, title, start, end?, group?, status?, description? }], view? }), "a2ui" (interactive screens/forms), and "whiteboard" ({ elements: [...] }).',
       "Reuse the same surface_id to update an existing card in place. Use layout (12-column grid) and page (named tabs) to organize multiple cards.",
       'For row details, draw a surface with display "panel" and trigger it with an A2UI event action named "open" and context {"surface_id": "detail-id"}.',
       'For Agent follow-up buttons on a card, use A2UI event "metamong_agent" with context {"action": "name", "arguments": {}}. When the user sends "[canvas] " followed by JSON, handle the action and update the target surface.',
@@ -113,9 +113,19 @@ export default function metamongExtension(pi) {
         },
         kind: {
           type: "string",
-          enum: ["a2ui", "vega-lite", "whiteboard", "table"],
+          enum: [
+            "a2ui",
+            "vega-lite",
+            "whiteboard",
+            "table",
+            "kpi",
+            "kanban",
+            "diff",
+            "markdown",
+            "timeline",
+          ],
           description:
-            'Payload format: "a2ui", "vega-lite", "whiteboard", or "table".',
+            'Payload format: "a2ui", "vega-lite", "whiteboard", "table", "kpi", "kanban", "diff", "markdown", or "timeline".',
         },
         title: {
           type: "string",
@@ -127,7 +137,7 @@ export default function metamongExtension(pi) {
             { type: "array" },
           ],
           description:
-            'A2UI v1.0 message list array (for "a2ui"), Vega-Lite spec JSON object (for "vega-lite"), { elements: [...] } diagram JSON object (for "whiteboard"), or { columns?: [...], rows: [...] } JSON object (for "table").',
+            'Payload matching kind: A2UI v1.0 array ("a2ui"), Vega-Lite spec ("vega-lite"), { elements } ("whiteboard"), { columns?, rows } ("table"), { items } ("kpi" / "timeline"), { columns } ("kanban"), { before, after } or { json } ("diff"), or { content } ("markdown").',
         },
         layout: {
           type: "object",

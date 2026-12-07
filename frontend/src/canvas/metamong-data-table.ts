@@ -1,5 +1,6 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html, type PropertyValues } from "lit";
+import { HeightResizerController, heightResizerStyles } from "../components/height-resizer";
 
 export type TableAlign = "left" | "center" | "right";
 export type TableFormat = "text" | "number" | "currency" | "percent" | "badge";
@@ -216,6 +217,9 @@ export class MetamongDataTable extends LitElement {
 
   private table: NormalizedTable = { columns: [], rows: [], valid: false };
   private copyTimer: number | undefined;
+  private resizer = new HeightResizerController(this, {
+    measure: () => this.shadowRoot?.querySelector(".dt-wrap")?.clientHeight ?? 320,
+  });
 
   constructor() {
     super();
@@ -228,188 +232,191 @@ export class MetamongDataTable extends LitElement {
     this.expanded = false;
   }
 
-  static override styles = css`
-    :host {
-      display: flex;
-      flex-direction: column;
-      border: 1px solid var(--mm-border, #2a303b);
-      border-radius: 8px;
-      background: var(--mm-bg, #0d1016);
-      overflow: hidden;
-      font-size: 12px;
-    }
-    :host(.expanded) {
-      position: fixed;
-      inset: 16px;
-      z-index: 9999;
-      border-radius: 12px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-    }
-    .dt-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 8px;
-      background: var(--mm-panel, #131720);
-      border-bottom: 1px solid var(--mm-border, #2a303b);
-    }
-    .dt-caption {
-      font-weight: 600;
-      color: var(--mm-text, #e8eaed);
-      margin-right: 4px;
-    }
-    .dt-search {
-      flex: 1 1 140px;
-      min-width: 110px;
-      max-width: 260px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--mm-border, #2a303b);
-      background: var(--mm-bg, #0d1016);
-      color: var(--mm-text, #e8eaed);
-      font-size: 12px;
-      outline: none;
-    }
-    .dt-search:focus {
-      border-color: var(--mm-accent, #60a5fa);
-    }
-    .dt-spacer {
-      flex: 1 1 auto;
-    }
-    .dt-count {
-      color: var(--mm-muted, #9aa0a6);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .dt-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--mm-border, #2a303b);
-      background: transparent;
-      color: var(--mm-text, #e8eaed);
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .dt-btn:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.08);
-    }
-    .dt-btn:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
-    .dt-wrap {
-      overflow: auto;
-      max-height: 420px;
-    }
-    :host(.expanded) .dt-wrap {
-      max-height: none;
-      flex: 1 1 auto;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-    }
-    thead th {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      background: var(--mm-panel, #131720);
-      border-bottom: 1px solid var(--mm-border, #2a303b);
-      padding: 0;
-      white-space: nowrap;
-    }
-    .dt-sort-btn {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 7px 10px;
-      border: 0;
-      background: transparent;
-      color: var(--mm-text, #e8eaed);
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-      text-align: inherit;
-    }
-    .dt-sort-btn:hover {
-      background: rgba(255, 255, 255, 0.05);
-    }
-    th[data-align="right"] .dt-sort-btn {
-      justify-content: flex-end;
-    }
-    th[data-align="center"] .dt-sort-btn {
-      justify-content: center;
-    }
-    .dt-sort-ind {
-      color: var(--mm-muted, #9aa0a6);
-      font-size: 10px;
-    }
-    tbody td {
-      padding: 6px 10px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-      color: var(--mm-text, #e8eaed);
-      vertical-align: middle;
-      max-width: 340px;
-      overflow-wrap: anywhere;
-    }
-    tbody tr:hover td {
-      background: rgba(255, 255, 255, 0.03);
-    }
-    td[data-align="right"] {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-    td[data-align="center"] {
-      text-align: center;
-    }
-    .dt-badge {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(96, 165, 250, 0.16);
-      color: var(--mm-accent, #60a5fa);
-      font-size: 11px;
-      font-weight: 500;
-      white-space: nowrap;
-    }
-    .dt-empty {
-      margin: 0;
-      padding: 24px 12px;
-      text-align: center;
-      color: var(--mm-muted, #9aa0a6);
-    }
-    .dt-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 8px;
-      background: var(--mm-panel, #131720);
-      border-top: 1px solid var(--mm-border, #2a303b);
-      color: var(--mm-muted, #9aa0a6);
-      font-size: 11px;
-    }
-    .dt-pager {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .dt-select {
-      padding: 3px 6px;
-      border-radius: 5px;
-      border: 1px solid var(--mm-border, #2a303b);
-      background: var(--mm-bg, #0d1016);
-      color: var(--mm-text, #e8eaed);
-      font-size: 11px;
-    }
-  `;
+  static override styles = [
+    heightResizerStyles,
+    css`
+      :host {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--mm-border, #2a303b);
+        border-radius: 8px;
+        background: var(--mm-bg, #0d1016);
+        overflow: hidden;
+        font-size: 12px;
+      }
+      :host(.expanded) {
+        position: fixed;
+        inset: 16px;
+        z-index: 9999;
+        border-radius: 12px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      }
+      .dt-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        background: var(--mm-panel, #131720);
+        border-bottom: 1px solid var(--mm-border, #2a303b);
+      }
+      .dt-caption {
+        font-weight: 600;
+        color: var(--mm-text, #e8eaed);
+        margin-right: 4px;
+      }
+      .dt-search {
+        flex: 1 1 140px;
+        min-width: 110px;
+        max-width: 260px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--mm-border, #2a303b);
+        background: var(--mm-bg, #0d1016);
+        color: var(--mm-text, #e8eaed);
+        font-size: 12px;
+        outline: none;
+      }
+      .dt-search:focus {
+        border-color: var(--mm-accent, #60a5fa);
+      }
+      .dt-spacer {
+        flex: 1 1 auto;
+      }
+      .dt-count {
+        color: var(--mm-muted, #9aa0a6);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .dt-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--mm-border, #2a303b);
+        background: transparent;
+        color: var(--mm-text, #e8eaed);
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .dt-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .dt-btn:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .dt-wrap {
+        overflow: auto;
+        max-height: 420px;
+      }
+      :host(.expanded) .dt-wrap {
+        max-height: none;
+        flex: 1 1 auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+      }
+      thead th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--mm-panel, #131720);
+        border-bottom: 1px solid var(--mm-border, #2a303b);
+        padding: 0;
+        white-space: nowrap;
+      }
+      .dt-sort-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 7px 10px;
+        border: 0;
+        background: transparent;
+        color: var(--mm-text, #e8eaed);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: inherit;
+      }
+      .dt-sort-btn:hover {
+        background: rgba(255, 255, 255, 0.05);
+      }
+      th[data-align="right"] .dt-sort-btn {
+        justify-content: flex-end;
+      }
+      th[data-align="center"] .dt-sort-btn {
+        justify-content: center;
+      }
+      .dt-sort-ind {
+        color: var(--mm-muted, #9aa0a6);
+        font-size: 10px;
+      }
+      tbody td {
+        padding: 6px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        color: var(--mm-text, #e8eaed);
+        vertical-align: middle;
+        max-width: 340px;
+        overflow-wrap: anywhere;
+      }
+      tbody tr:hover td {
+        background: rgba(255, 255, 255, 0.03);
+      }
+      td[data-align="right"] {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      td[data-align="center"] {
+        text-align: center;
+      }
+      .dt-badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(96, 165, 250, 0.16);
+        color: var(--mm-accent, #60a5fa);
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .dt-empty {
+        margin: 0;
+        padding: 24px 12px;
+        text-align: center;
+        color: var(--mm-muted, #9aa0a6);
+      }
+      .dt-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        background: var(--mm-panel, #131720);
+        border-top: 1px solid var(--mm-border, #2a303b);
+        color: var(--mm-muted, #9aa0a6);
+        font-size: 11px;
+      }
+      .dt-pager {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .dt-select {
+        padding: 3px 6px;
+        border-radius: 5px;
+        border: 1px solid var(--mm-border, #2a303b);
+        background: var(--mm-bg, #0d1016);
+        color: var(--mm-text, #e8eaed);
+        font-size: 11px;
+      }
+    `,
+  ];
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && this.expanded) {
@@ -571,7 +578,7 @@ export class MetamongDataTable extends LitElement {
         visibleRows.length === 0
           ? html`<p class="dt-empty">${msg("No matching rows.")}</p>`
           : html`
-              <div class="dt-wrap">
+              <div class="dt-wrap" style=${this.resizer.bodyStyle(this.expanded)}>
                 <table>
                   <thead>
                     <tr>
@@ -677,6 +684,7 @@ export class MetamongDataTable extends LitElement {
             `
           : null
       }
+      ${this.resizer.render(this.expanded)}
     `;
   }
 }

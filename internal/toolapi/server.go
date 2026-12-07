@@ -135,8 +135,8 @@ type renderUIOutput struct {
 }
 
 func handleRenderUI(r Renderer, in renderUIInput) (renderUIOutput, error) {
-	if in.Kind != string(surface.KindA2UI) && in.Kind != string(surface.KindVegaLite) && in.Kind != string(surface.KindWhiteboard) && in.Kind != string(surface.KindTable) {
-		return renderUIOutput{}, fmt.Errorf("%w: kind must be a2ui, vega-lite, whiteboard, or table", errInvalidInput)
+	if !isRenderableKind(in.Kind) {
+		return renderUIOutput{}, fmt.Errorf("%w: kind must be a2ui, vega-lite, whiteboard, table, kpi, kanban, diff, markdown, or timeline", errInvalidInput)
 	}
 	page, err := pageName(in.Page)
 	if err != nil {
@@ -174,6 +174,16 @@ func handleRenderUI(r Renderer, in renderUIInput) (renderUIOutput, error) {
 		return renderUIOutput{}, toolError("render_ui", err)
 	}
 	return renderUIOutput{SurfaceID: in.SurfaceID, Status: status}, nil
+}
+
+func isRenderableKind(kind string) bool {
+	switch surface.Kind(kind) {
+	case surface.KindA2UI, surface.KindVegaLite, surface.KindWhiteboard, surface.KindTable,
+		surface.KindKPI, surface.KindKanban, surface.KindDiff, surface.KindMarkdown, surface.KindTimeline:
+		return true
+	default:
+		return false
+	}
 }
 
 func pageName(page *string) (string, error) {

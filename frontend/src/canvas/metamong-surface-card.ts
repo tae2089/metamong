@@ -7,6 +7,11 @@ import type { CustomModPayload } from "./metamong-custom-mod";
 import "./metamong-vega-chart";
 import "./metamong-whiteboard";
 import "./metamong-data-table";
+import "./metamong-kpi";
+import "./metamong-kanban";
+import "./metamong-diff-viewer";
+import "./metamong-markdown-card";
+import "./metamong-timeline";
 import {
   cancelForm,
   copyCanvasRequest,
@@ -314,6 +319,23 @@ export class MetamongSurfaceCard extends LitElement {
     }
     if (this.surface.kind === "table") {
       return html`<metamong-data-table .payload=${this.surface.payload}></metamong-data-table>`;
+    }
+    if (this.surface.kind === "kpi") {
+      return html`<metamong-kpi .payload=${this.surface.payload}></metamong-kpi>`;
+    }
+    if (this.surface.kind === "kanban") {
+      return html`<metamong-kanban .payload=${this.surface.payload}></metamong-kanban>`;
+    }
+    if (this.surface.kind === "diff") {
+      return html`<metamong-diff-viewer .payload=${this.surface.payload}></metamong-diff-viewer>`;
+    }
+    if (this.surface.kind === "markdown") {
+      return html`<metamong-markdown-card
+        .payload=${this.surface.payload}
+      ></metamong-markdown-card>`;
+    }
+    if (this.surface.kind === "timeline") {
+      return html`<metamong-timeline .payload=${this.surface.payload}></metamong-timeline>`;
     }
     return html`<metamong-a2ui-surface
       .surfaceId=${this.surface.id}

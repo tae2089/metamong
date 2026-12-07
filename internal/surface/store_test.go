@@ -675,3 +675,110 @@ func TestRestoreStore_KeepsLayout(t *testing.T) {
 		t.Fatalf("List() layout = %v, want %+v", got, want)
 	}
 }
+
+func TestStore_Upsert_NewKindsSucceed(t *testing.T) {
+	tests := []struct {
+		name    string
+		kind    surface.Kind
+		payload string
+	}{
+		{
+			name:    "kpi with items and url",
+			kind:    surface.KindKPI,
+			payload: `{"items":[{"label":"Revenue","value":"$10k","url":"https://example.com/kpi"}]}`,
+		},
+		{
+			name:    "kanban with columns and url",
+			kind:    surface.KindKanban,
+			payload: `{"columns":[{"id":"todo","title":"To Do","cards":[{"title":"Task","url":"https://example.com/task"}]}]}`,
+		},
+		{
+			name:    "diff with before and after strings",
+			kind:    surface.KindDiff,
+			payload: `{"before":"line1\nline2","after":"line1\nline3","url":"https://example.com/diff"}`,
+		},
+		{
+			name:    "diff with json object",
+			kind:    surface.KindDiff,
+			payload: `{"json":{"before":{"a":1},"after":{"a":2},"url":"https://example.com/json"}}`,
+		},
+		{
+			name:    "diff with json null",
+			kind:    surface.KindDiff,
+			payload: `{"json":null}`,
+		},
+		{
+			name:    "markdown with content and url",
+			kind:    surface.KindMarkdown,
+			payload: `{"content":"# Hello\n[link](https://example.com)","url":"https://example.com/md"}`,
+		},
+		{
+			name:    "timeline with items and url",
+			kind:    surface.KindTimeline,
+			payload: `{"items":[{"time":"2026-01-01","title":"Launch","url":"https://example.com/event"}]}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+			s := surface.Surface{
+				ID:      "s1",
+				Kind:    tt.kind,
+				Title:   "Test",
+				Payload: json.RawMessage(tt.payload),
+			}
+
+			stored, status, err := store.Upsert(s)
+			if err != nil {
+				t.Fatalf("Upsert() error = %v", err)
+			}
+			if status != surface.StatusCreated {
+				t.Errorf("Upsert() status = %q, want %q", status, surface.StatusCreated)
+			}
+			if stored.Kind != tt.kind {
+				t.Errorf("stored.Kind = %q, want %q", stored.Kind, tt.kind)
+			}
+		})
+	}
+}
+
+func TestStore_Upsert_RejectsInvalidNewKinds(t *testing.T) {
+	tests := []struct {
+		name string
+		in   surface.Surface
+	}{
+		{"kpi payload is an array", surface.Surface{ID: "x", Kind: surface.KindKPI, Payload: json.RawMessage(`[]`)}},
+		{"kpi missing items", surface.Surface{ID: "x", Kind: surface.KindKPI, Payload: json.RawMessage(`{}`)}},
+		{"kpi items is not an array", surface.Surface{ID: "x", Kind: surface.KindKPI, Payload: json.RawMessage(`{"items":{}}`)}},
+		{"kanban payload is an array", surface.Surface{ID: "x", Kind: surface.KindKanban, Payload: json.RawMessage(`[]`)}},
+		{"kanban missing columns", surface.Surface{ID: "x", Kind: surface.KindKanban, Payload: json.RawMessage(`{}`)}},
+		{"kanban columns is not an array", surface.Surface{ID: "x", Kind: surface.KindKanban, Payload: json.RawMessage(`{"columns":{}}`)}},
+		{"diff payload is an array", surface.Surface{ID: "x", Kind: surface.KindDiff, Payload: json.RawMessage(`[]`)}},
+		{"diff empty object", surface.Surface{ID: "x", Kind: surface.KindDiff, Payload: json.RawMessage(`{}`)}},
+		{"diff missing after", surface.Surface{ID: "x", Kind: surface.KindDiff, Payload: json.RawMessage(`{"before":"a"}`)}},
+		{"diff missing before", surface.Surface{ID: "x", Kind: surface.KindDiff, Payload: json.RawMessage(`{"after":"b"}`)}},
+		{"diff before is not a string", surface.Surface{ID: "x", Kind: surface.KindDiff, Payload: json.RawMessage(`{"before":123,"after":"b"}`)}},
+		{"diff after is not a string", surface.Surface{ID: "x", Kind: surface.KindDiff, Payload: json.RawMessage(`{"before":"a","after":true}`)}},
+		{"markdown payload is an array", surface.Surface{ID: "x", Kind: surface.KindMarkdown, Payload: json.RawMessage(`[]`)}},
+		{"markdown missing content", surface.Surface{ID: "x", Kind: surface.KindMarkdown, Payload: json.RawMessage(`{}`)}},
+		{"markdown content is not a string", surface.Surface{ID: "x", Kind: surface.KindMarkdown, Payload: json.RawMessage(`{"content":123}`)}},
+		{"timeline payload is an array", surface.Surface{ID: "x", Kind: surface.KindTimeline, Payload: json.RawMessage(`[]`)}},
+		{"timeline missing items", surface.Surface{ID: "x", Kind: surface.KindTimeline, Payload: json.RawMessage(`{}`)}},
+		{"timeline items is not an array", surface.Surface{ID: "x", Kind: surface.KindTimeline, Payload: json.RawMessage(`{"items":"bad"}`)}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+
+			_, _, err := store.Upsert(tt.in)
+			if !errors.Is(err, surface.ErrInvalidSurface) {
+				t.Errorf("Upsert() error = %v, want ErrInvalidSurface", err)
+			}
+			if n := len(store.List()); n != 0 {
+				t.Errorf("List() len = %d, want 0 after rejected upsert", n)
+			}
+		})
+	}
+}

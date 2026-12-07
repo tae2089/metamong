@@ -86,6 +86,31 @@ export enum Kind {
     KindTable = "table",
 
     /**
+     * KindKPI is a key performance indicator summary card payload.
+     */
+    KindKPI = "kpi",
+
+    /**
+     * KindKanban is an interactive kanban board payload.
+     */
+    KindKanban = "kanban",
+
+    /**
+     * KindDiff is a side-by-side or unified diff payload.
+     */
+    KindDiff = "diff",
+
+    /**
+     * KindMarkdown is a rich markdown document payload.
+     */
+    KindMarkdown = "markdown",
+
+    /**
+     * KindTimeline is a chronological timeline payload.
+     */
+    KindTimeline = "timeline",
+
+    /**
      * KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
      * isolated iframe. Rejected by agent render_ui tool calls.
      */

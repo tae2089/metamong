@@ -1374,6 +1374,110 @@
   <source>Next</source>
   <target>다음</target>
 </trans-unit>
+<trans-unit id="s544d26bccb164fab">
+  <source>Copy path</source>
+  <target>경로 복사</target>
+</trans-unit>
+<trans-unit id="se9d999a31712cc2a">
+  <source>Invalid diff or JSON payload.</source>
+  <target>올바르지 않은 Diff 또는 JSON 데이터입니다.</target>
+</trans-unit>
+<trans-unit id="sa06026936ca92262">
+  <source>Filter keys or values…</source>
+  <target>키 또는 값 검색…</target>
+</trans-unit>
+<trans-unit id="sa73daf69ae72af30">
+  <source>Filter keys or values</source>
+  <target>키 또는 값 검색</target>
+</trans-unit>
+<trans-unit id="s5c4fecca1aa2e36d">
+  <source>Unified</source>
+  <target>통합 보기</target>
+</trans-unit>
+<trans-unit id="s1c3461f13244ede3">
+  <source>Split</source>
+  <target>분할 보기</target>
+</trans-unit>
+<trans-unit id="se6f84855e229e3e5">
+  <source>No Kanban columns to display.</source>
+  <target>표시할 칸반 컬럼이 없습니다.</target>
+</trans-unit>
+<trans-unit id="s15a7c822b5632b56">
+  <source>Filter cards…</source>
+  <target>카드 검색…</target>
+</trans-unit>
+<trans-unit id="s55150e654d82c074">
+  <source>Filter cards</source>
+  <target>카드 검색</target>
+</trans-unit>
+<trans-unit id="s471f5ce083e69274">
+  <source>Filter by priority</source>
+  <target>우선순위 필터</target>
+</trans-unit>
+<trans-unit id="sfe68ce74b839aae0">
+  <source>All priorities</source>
+  <target>모든 우선순위</target>
+</trans-unit>
+<trans-unit id="s9deeefd89ca8a81d">
+  <source>High</source>
+  <target>높음</target>
+</trans-unit>
+<trans-unit id="sac6bdc71f750ac96">
+  <source>Medium</source>
+  <target>보통</target>
+</trans-unit>
+<trans-unit id="s24f3a319b88552c1">
+  <source>Low</source>
+  <target>낮음</target>
+</trans-unit>
+<trans-unit id="s688f1fbd11ff4d93">
+  <source>Move card left</source>
+  <target>카드를 왼쪽으로 이동</target>
+</trans-unit>
+<trans-unit id="sc8a28ebf1916839c">
+  <source>Move card right</source>
+  <target>카드를 오른쪽으로 이동</target>
+</trans-unit>
+<trans-unit id="s13d3f1b8b74e3fd2">
+  <source>No KPI metrics to display.</source>
+  <target>표시할 KPI 지표가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s8bc207e17ee6a7d7">
+  <source>Invalid markdown payload.</source>
+  <target>올바르지 않은 마크다운 데이터입니다.</target>
+</trans-unit>
+<trans-unit id="sf0ca10f343249063">
+  <source>Contents</source>
+  <target>목차</target>
+</trans-unit>
+<trans-unit id="sf5d2e6be5b8bdc35">
+  <source>Copy Markdown</source>
+  <target>마크다운 복사</target>
+</trans-unit>
+<trans-unit id="s29ddccfc30f8e6e2">
+  <source>Table of contents</source>
+  <target>목차</target>
+</trans-unit>
+<trans-unit id="sc916bf8844bb993d">
+  <source>No timeline events to display.</source>
+  <target>표시할 타임라인 이벤트가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s3d249bb480032121">
+  <source>List</source>
+  <target>목록</target>
+</trans-unit>
+<trans-unit id="sfb54e6239f64ca91">
+  <source>Gantt</source>
+  <target>간트</target>
+</trans-unit>
+<trans-unit id="s67b638249ca7aaaf">
+  <source>Starter templates</source>
+  <target>기본 템플릿</target>
+</trans-unit>
+<trans-unit id="sfebaf8a504e6593c">
+  <source>Resize height</source>
+  <target>높이 조절</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

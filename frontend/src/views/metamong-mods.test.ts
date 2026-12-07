@@ -103,4 +103,31 @@ describe("metamong-mods", () => {
 
     expect(approveAndEnableMod).toHaveBeenCalledWith("s1", "kanban");
   });
+
+  it("populates custom mod editor fields when clicking a starter template", async () => {
+    const el = new MetamongMods();
+    el.sessionId = "s1";
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    const newBtn = el.shadowRoot?.querySelector(
+      ".header-actions .btn-primary",
+    ) as HTMLButtonElement;
+    newBtn.click();
+    await el.updateComplete;
+
+    const tplBtn = el.shadowRoot?.querySelector('[data-template="pr_inbox"]') as HTMLButtonElement;
+    expect(tplBtn).not.toBeNull();
+    tplBtn.click();
+    await el.updateComplete;
+
+    const idInput = el.shadowRoot?.querySelector(
+      'input[placeholder="e.g. live_kanban"]',
+    ) as HTMLInputElement;
+    expect(idInput.value).toBe("pr_inbox");
+    const textarea = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    expect(textarea.value).toContain("Filter PRs / issues...");
+  });
 });
