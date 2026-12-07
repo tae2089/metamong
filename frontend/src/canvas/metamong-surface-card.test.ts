@@ -4,6 +4,7 @@ import type { InputState, Surface } from "../lib/wails";
 const fake = vi.hoisted(() => ({
   submits: [] as unknown[][],
   cancels: [] as unknown[][],
+  updates: [] as unknown[][],
   fail: false,
   rejected: new Set<(sessionId: string, surfaceId: string, revision: number) => void>(),
 }));
@@ -16,6 +17,10 @@ vi.mock("../lib/wails", () => ({
   cancelForm: (...args: unknown[]) => {
     fake.cancels.push(args);
     return fake.fail ? Promise.reject(new Error("emit failed")) : Promise.resolve();
+  },
+  updateSurfacePayload: (...args: unknown[]) => {
+    fake.updates.push(args);
+    return Promise.resolve({});
   },
   onFormRejected: (cb: (sessionId: string, surfaceId: string, revision: number) => void) => {
     fake.rejected.add(cb);
@@ -337,6 +342,10 @@ describe("metamong-surface-card form", () => {
     ["diff", "metamong-diff-viewer", { before: "a", after: "b" }],
     ["markdown", "metamong-markdown-card", { content: "# Report" }],
     ["timeline", "metamong-timeline", { items: [{ title: "Start", start: "2026-12-01" }] }],
+    ["mermaid", "metamong-mermaid", { code: "graph TD; A-->B;" }],
+    ["logs", "metamong-logs", { entries: [{ message: "started" }] }],
+    ["checklist", "metamong-checklist", { items: [{ text: "Step 1", checked: false }] }],
+    ["calendar", "metamong-calendar", { events: [{ title: "Ship", date: "2026-12-15" }] }],
   ] as const)("renders %s for %s surface kind", async (kind, tag, payload) => {
     const el = await mount({
       id: `s-${kind}`,
@@ -346,5 +355,28 @@ describe("metamong-surface-card form", () => {
       revision: 1,
     });
     expect(el.shadowRoot?.querySelector(tag)).not.toBeNull();
+  });
+
+  it("persists payload edits via updateSurfacePayload when metamong-payload-edit fires", async () => {
+    fake.updates.length = 0;
+    const el = await mount({
+      id: "cl1",
+      kind: "checklist",
+      title: "Runbook",
+      payload: { items: [{ id: "1", text: "Check", checked: false }] },
+      revision: 1,
+    });
+    const checklist = el.shadowRoot?.querySelector("metamong-checklist") as HTMLElement;
+    checklist.dispatchEvent(
+      new CustomEvent("metamong-payload-edit", {
+        detail: { payload: { items: [{ id: "1", text: "Check", checked: true }] } },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fake.updates.length).toBe(1);
+    expect(fake.updates[0][0]).toBe(session);
+    expect(fake.updates[0][1]).toBe("cl1");
   });
 });

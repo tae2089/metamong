@@ -344,6 +344,46 @@ func TestHandler_RenderUINewKinds(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
+			name:       "valid mermaid",
+			body:       `{"surface_id":"mmd1","kind":"mermaid","payload":{"code":"graph TD; A-->B;","url":"https://example.com"}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid mermaid",
+			body:       `{"surface_id":"mmd2","kind":"mermaid","payload":{"code":""}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid logs",
+			body:       `{"surface_id":"log1","kind":"logs","payload":{"entries":[{"level":"info","message":"ok","url":"https://example.com"}]}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid logs",
+			body:       `{"surface_id":"log2","kind":"logs","payload":{}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid checklist",
+			body:       `{"surface_id":"chk1","kind":"checklist","payload":{"items":[{"id":"1","text":"Do","done":false,"url":"https://example.com"}]}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid checklist",
+			body:       `{"surface_id":"chk2","kind":"checklist","payload":{"items":{}}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "valid calendar",
+			body:       `{"surface_id":"cal1","kind":"calendar","payload":{"events":[{"title":"Sync","start":"2026-12-07T09:00:00Z","url":"https://example.com"}]}}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid calendar",
+			body:       `{"surface_id":"cal2","kind":"calendar","payload":{}}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
 			name:       "reject custom-mod",
 			body:       `{"surface_id":"cm1","kind":"custom-mod","payload":{}}`,
 			wantStatus: http.StatusBadRequest,

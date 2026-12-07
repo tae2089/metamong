@@ -322,6 +322,17 @@ export class MetamongWhiteboard extends LitElement {
     this.elements = prev;
     this.canUndo = this.undoStack.length > 0;
     this.selectedId = "";
+    this.emitEdit();
+  }
+
+  private emitEdit(): void {
+    this.dispatchEvent(
+      new CustomEvent("metamong-payload-edit", {
+        detail: { payload: { elements: this.elements } },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   private deleteElement(id: string): void {
@@ -329,6 +340,7 @@ export class MetamongWhiteboard extends LitElement {
     this.pushUndo();
     this.elements = this.elements.filter((e) => e.id !== id);
     if (this.selectedId === id) this.selectedId = "";
+    this.emitEdit();
   }
 
   private svgCoords(clientX: number, clientY: number): { x: number; y: number } {
@@ -402,6 +414,7 @@ export class MetamongWhiteboard extends LitElement {
     this.editingText = "";
     this.pushUndo();
     this.elements = this.elements.map((e) => (e.id === id ? { ...e, label: text } : e));
+    this.emitEdit();
   }
 
   private onElementPointerDown(e: PointerEvent, el: WhiteboardElement): void {
@@ -459,6 +472,7 @@ export class MetamongWhiteboard extends LitElement {
       this.elements = [...this.elements, created];
       this.selectedId = created.id;
       this.tool = "select";
+      this.emitEdit();
       this.startLabelEdit(created);
       return;
     }
@@ -555,7 +569,10 @@ export class MetamongWhiteboard extends LitElement {
         this.pushUndo();
         this.elements = [...this.elements, el];
         this.selectedId = el.id;
+        this.emitEdit();
       }
+    } else if (this.drag.kind === "move" && this.drag.pushedUndo) {
+      this.emitEdit();
     }
     this.drag = { kind: "none" };
   }

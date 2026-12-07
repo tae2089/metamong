@@ -28,6 +28,7 @@
     "lit": "^3.3.3",
     "lowlight": "^3.3.0",
     "marked": "^18.4.0",
+    "mermaid": "^12.4.1",
     "vega": "^6.4.0",
     "vega-embed": "^7.3.0",
     "vega-lite": "^6.5.0"

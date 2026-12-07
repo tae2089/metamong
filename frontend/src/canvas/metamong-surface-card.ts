@@ -12,11 +12,16 @@ import "./metamong-kanban";
 import "./metamong-diff-viewer";
 import "./metamong-markdown-card";
 import "./metamong-timeline";
+import "./metamong-mermaid";
+import "./metamong-logs";
+import "./metamong-checklist";
+import "./metamong-calendar";
 import {
   cancelForm,
   copyCanvasRequest,
   onFormRejected,
   submitForm,
+  updateSurfacePayload,
   type InputEnd,
   type SessionStatus,
   type Surface,
@@ -203,6 +208,10 @@ export class MetamongSurfaceCard extends LitElement {
   }
 
   override disconnectedCallback() {
+    if (this.editTimer !== undefined) {
+      window.clearTimeout(this.editTimer);
+      this.editTimer = undefined;
+    }
     this.observedSendState?.removeEventListener("change", this.onSendStateChanged);
     this.observedSendState = undefined;
     this.unsubscribeRejected?.();
@@ -247,6 +256,22 @@ export class MetamongSurfaceCard extends LitElement {
     this.sendState.addEventListener("change", this.onSendStateChanged);
   }
 
+  private editTimer: number | undefined;
+
+  private onPayloadEdit = (e: Event): void => {
+    const detail = (e as CustomEvent<{ payload?: unknown }>).detail;
+    if (!detail || !("payload" in detail) || !this.sessionId) return;
+    const { sessionId, surface } = this;
+    const nextPayload = detail.payload;
+    if (this.editTimer !== undefined) window.clearTimeout(this.editTimer);
+    this.editTimer = window.setTimeout(() => {
+      this.editTimer = undefined;
+      void updateSurfacePayload(sessionId, surface.id, nextPayload).catch((err) => {
+        this.actionError = errorText(err);
+      });
+    }, 250);
+  };
+
   override render() {
     const actionError =
       this.actionError === blockedAgentRequest ? this.agentBlocked() : this.actionError;
@@ -257,7 +282,7 @@ export class MetamongSurfaceCard extends LitElement {
         ${this.renderInputControls()}
         <slot name="header-actions"></slot>
       </header>
-      <div class="body">
+      <div class="body" @metamong-payload-edit=${this.onPayloadEdit}>
         ${this.renderBody()}
         ${this.agentRequestSent ? html`<p role="status">${msg("Claude received the request.")}</p>` : null}
         ${this.agentRequestPending ? html`<p role="status">${msg("Checking that Claude received the request…")}</p>` : null}
@@ -336,6 +361,18 @@ export class MetamongSurfaceCard extends LitElement {
     }
     if (this.surface.kind === "timeline") {
       return html`<metamong-timeline .payload=${this.surface.payload}></metamong-timeline>`;
+    }
+    if (this.surface.kind === "mermaid") {
+      return html`<metamong-mermaid .payload=${this.surface.payload}></metamong-mermaid>`;
+    }
+    if (this.surface.kind === "logs") {
+      return html`<metamong-logs .payload=${this.surface.payload}></metamong-logs>`;
+    }
+    if (this.surface.kind === "checklist") {
+      return html`<metamong-checklist .payload=${this.surface.payload}></metamong-checklist>`;
+    }
+    if (this.surface.kind === "calendar") {
+      return html`<metamong-calendar .payload=${this.surface.payload}></metamong-calendar>`;
     }
     return html`<metamong-a2ui-surface
       .surfaceId=${this.surface.id}

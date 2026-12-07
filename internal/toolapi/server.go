@@ -136,7 +136,7 @@ type renderUIOutput struct {
 
 func handleRenderUI(r Renderer, in renderUIInput) (renderUIOutput, error) {
 	if !isRenderableKind(in.Kind) {
-		return renderUIOutput{}, fmt.Errorf("%w: kind must be a2ui, vega-lite, whiteboard, table, kpi, kanban, diff, markdown, or timeline", errInvalidInput)
+		return renderUIOutput{}, fmt.Errorf("%w: kind must be a2ui, vega-lite, whiteboard, table, kpi, kanban, diff, markdown, timeline, mermaid, logs, checklist, or calendar", errInvalidInput)
 	}
 	page, err := pageName(in.Page)
 	if err != nil {
@@ -179,7 +179,8 @@ func handleRenderUI(r Renderer, in renderUIInput) (renderUIOutput, error) {
 func isRenderableKind(kind string) bool {
 	switch surface.Kind(kind) {
 	case surface.KindA2UI, surface.KindVegaLite, surface.KindWhiteboard, surface.KindTable,
-		surface.KindKPI, surface.KindKanban, surface.KindDiff, surface.KindMarkdown, surface.KindTimeline:
+		surface.KindKPI, surface.KindKanban, surface.KindDiff, surface.KindMarkdown, surface.KindTimeline,
+		surface.KindMermaid, surface.KindLogs, surface.KindChecklist, surface.KindCalendar:
 		return true
 	default:
 		return false

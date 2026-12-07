@@ -717,6 +717,26 @@ func TestStore_Upsert_NewKindsSucceed(t *testing.T) {
 			kind:    surface.KindTimeline,
 			payload: `{"items":[{"time":"2026-01-01","title":"Launch","url":"https://example.com/event"}]}`,
 		},
+		{
+			name:    "mermaid with code and url",
+			kind:    surface.KindMermaid,
+			payload: `{"code":"graph TD; A-->B;","url":"https://example.com/mermaid"}`,
+		},
+		{
+			name:    "logs with entries and url",
+			kind:    surface.KindLogs,
+			payload: `{"entries":[{"level":"info","message":"started","url":"https://example.com/log"}]}`,
+		},
+		{
+			name:    "checklist with items and url",
+			kind:    surface.KindChecklist,
+			payload: `{"items":[{"id":"1","text":"Write tests","done":true,"url":"https://example.com/task"}]}`,
+		},
+		{
+			name:    "calendar with events and url",
+			kind:    surface.KindCalendar,
+			payload: `{"events":[{"title":"Standup","start":"2026-12-07T09:00:00Z","url":"https://example.com/cal"}]}`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -766,6 +786,20 @@ func TestStore_Upsert_RejectsInvalidNewKinds(t *testing.T) {
 		{"timeline payload is an array", surface.Surface{ID: "x", Kind: surface.KindTimeline, Payload: json.RawMessage(`[]`)}},
 		{"timeline missing items", surface.Surface{ID: "x", Kind: surface.KindTimeline, Payload: json.RawMessage(`{}`)}},
 		{"timeline items is not an array", surface.Surface{ID: "x", Kind: surface.KindTimeline, Payload: json.RawMessage(`{"items":"bad"}`)}},
+		{"mermaid payload is an array", surface.Surface{ID: "x", Kind: surface.KindMermaid, Payload: json.RawMessage(`[]`)}},
+		{"mermaid missing code", surface.Surface{ID: "x", Kind: surface.KindMermaid, Payload: json.RawMessage(`{}`)}},
+		{"mermaid empty code", surface.Surface{ID: "x", Kind: surface.KindMermaid, Payload: json.RawMessage(`{"code":""}`)}},
+		{"mermaid whitespace code", surface.Surface{ID: "x", Kind: surface.KindMermaid, Payload: json.RawMessage(`{"code":"   "}`)}},
+		{"mermaid code is not a string", surface.Surface{ID: "x", Kind: surface.KindMermaid, Payload: json.RawMessage(`{"code":123}`)}},
+		{"logs payload is an array", surface.Surface{ID: "x", Kind: surface.KindLogs, Payload: json.RawMessage(`[]`)}},
+		{"logs missing entries", surface.Surface{ID: "x", Kind: surface.KindLogs, Payload: json.RawMessage(`{}`)}},
+		{"logs entries is not an array", surface.Surface{ID: "x", Kind: surface.KindLogs, Payload: json.RawMessage(`{"entries":{}}`)}},
+		{"checklist payload is an array", surface.Surface{ID: "x", Kind: surface.KindChecklist, Payload: json.RawMessage(`[]`)}},
+		{"checklist missing items", surface.Surface{ID: "x", Kind: surface.KindChecklist, Payload: json.RawMessage(`{}`)}},
+		{"checklist items is not an array", surface.Surface{ID: "x", Kind: surface.KindChecklist, Payload: json.RawMessage(`{"items":"bad"}`)}},
+		{"calendar payload is an array", surface.Surface{ID: "x", Kind: surface.KindCalendar, Payload: json.RawMessage(`[]`)}},
+		{"calendar missing events", surface.Surface{ID: "x", Kind: surface.KindCalendar, Payload: json.RawMessage(`{}`)}},
+		{"calendar events is not an array", surface.Surface{ID: "x", Kind: surface.KindCalendar, Payload: json.RawMessage(`{"events":123}`)}},
 	}
 
 	for _, tt := range tests {
@@ -778,6 +812,182 @@ func TestStore_Upsert_RejectsInvalidNewKinds(t *testing.T) {
 			}
 			if n := len(store.List()); n != 0 {
 				t.Errorf("List() len = %d, want 0 after rejected upsert", n)
+			}
+		})
+	}
+}
+
+func TestStore_UpdatePayload_EditableKindsSucceed(t *testing.T) {
+	tests := []struct {
+		name           string
+		kind           surface.Kind
+		initialPayload string
+		updatedPayload string
+	}{
+		{
+			name:           "whiteboard",
+			kind:           surface.KindWhiteboard,
+			initialPayload: `{"elements":[{"id":"1"}]}`,
+			updatedPayload: `{"elements":[{"id":"1"},{"id":"2"}]}`,
+		},
+		{
+			name:           "kanban",
+			kind:           surface.KindKanban,
+			initialPayload: `{"columns":[{"id":"todo","title":"To Do"}]}`,
+			updatedPayload: `{"columns":[{"id":"done","title":"Done"}]}`,
+		},
+		{
+			name:           "checklist",
+			kind:           surface.KindChecklist,
+			initialPayload: `{"items":[{"id":"1","text":"Task","done":false}]}`,
+			updatedPayload: `{"items":[{"id":"1","text":"Task","done":true}]}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+			initial := mustUpsert(t, store, surface.Surface{
+				ID:      "s1",
+				Kind:    tt.kind,
+				Title:   "Editable",
+				Payload: json.RawMessage(tt.initialPayload),
+				Layout:  &surface.Layout{X: 0, Y: 0, W: 4, H: 4},
+			})
+
+			updated, err := store.UpdatePayload("s1", json.RawMessage(tt.updatedPayload))
+			if err != nil {
+				t.Fatalf("UpdatePayload() error = %v", err)
+			}
+			if updated.Revision != initial.Revision+1 {
+				t.Errorf("UpdatePayload() Revision = %d, want %d", updated.Revision, initial.Revision+1)
+			}
+			if string(updated.Payload) != tt.updatedPayload {
+				t.Errorf("UpdatePayload() Payload = %s, want %s", updated.Payload, tt.updatedPayload)
+			}
+
+			// Mutating returned slice/layout must not affect store.
+			updated.Payload[0] = 'X'
+			updated.Layout.W = 12
+
+			listed := store.List()
+			if len(listed) != 1 {
+				t.Fatalf("List() len = %d, want 1", len(listed))
+			}
+			if string(listed[0].Payload) != tt.updatedPayload {
+				t.Errorf("List()[0].Payload = %s, want %s", listed[0].Payload, tt.updatedPayload)
+			}
+			if listed[0].Layout.W != 4 {
+				t.Errorf("List()[0].Layout.W = %d, want 4", listed[0].Layout.W)
+			}
+		})
+	}
+}
+
+func TestStore_UpdatePayload_Errors(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, st *surface.Store)
+		id      string
+		payload json.RawMessage
+		wantErr error
+	}{
+		{
+			name:    "unknown id",
+			setup:   func(_ *testing.T, _ *surface.Store) {},
+			id:      "missing",
+			payload: json.RawMessage(`{"items":[]}`),
+			wantErr: surface.ErrCanvasChanged,
+		},
+		{
+			name: "non-editable a2ui",
+			setup: func(t *testing.T, st *surface.Store) {
+				t.Helper()
+				mustUpsert(t, st, surface.Surface{
+					ID:      "s1",
+					Kind:    surface.KindA2UI,
+					Payload: json.RawMessage(`[{"beginRendering":{"surfaceId":"s1","root":"r"}}]`),
+				})
+			},
+			id:      "s1",
+			payload: json.RawMessage(`[{"deleteSurface":{"surfaceId":"s1"}}]`),
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name: "non-editable vega-lite",
+			setup: func(t *testing.T, st *surface.Store) {
+				t.Helper()
+				mustUpsert(t, st, surface.Surface{
+					ID:      "s1",
+					Kind:    surface.KindVegaLite,
+					Payload: json.RawMessage(`{"mark":"bar"}`),
+				})
+			},
+			id:      "s1",
+			payload: json.RawMessage(`{"mark":"line"}`),
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name: "non-editable custom-mod",
+			setup: func(t *testing.T, st *surface.Store) {
+				t.Helper()
+				mustUpsert(t, st, surface.Surface{
+					ID:      "s1",
+					Kind:    surface.KindCustomMod,
+					Payload: json.RawMessage(`{"html":"<div>hi</div>"}`),
+				})
+			},
+			id:      "s1",
+			payload: json.RawMessage(`{"html":"<div>bye</div>"}`),
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name: "invalid payload for checklist",
+			setup: func(t *testing.T, st *surface.Store) {
+				t.Helper()
+				mustUpsert(t, st, surface.Surface{
+					ID:      "s1",
+					Kind:    surface.KindChecklist,
+					Payload: json.RawMessage(`{"items":[]}`),
+				})
+			},
+			id:      "s1",
+			payload: json.RawMessage(`{}`),
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name: "invalid json for kanban",
+			setup: func(t *testing.T, st *surface.Store) {
+				t.Helper()
+				mustUpsert(t, st, surface.Surface{
+					ID:      "s1",
+					Kind:    surface.KindKanban,
+					Payload: json.RawMessage(`{"columns":[]}`),
+				})
+			},
+			id:      "s1",
+			payload: json.RawMessage(`{not-json`),
+			wantErr: surface.ErrInvalidSurface,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+			tt.setup(t, store)
+			before := store.List()
+
+			_, err := store.UpdatePayload(tt.id, tt.payload)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("UpdatePayload() error = %v, want %v", err, tt.wantErr)
+			}
+
+			after := store.List()
+			if len(after) != len(before) {
+				t.Fatalf("List() len = %d, want %d", len(after), len(before))
+			}
+			if len(after) == 1 && after[0].Revision != before[0].Revision {
+				t.Errorf("Revision changed on error: got %d, want %d", after[0].Revision, before[0].Revision)
 			}
 		})
 	}

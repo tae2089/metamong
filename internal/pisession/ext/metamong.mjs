@@ -93,12 +93,12 @@ export default function metamongExtension(pi) {
     name: "render_ui",
     label: "Render UI",
     description:
-      'Draw or update one card (surface) on the Metamong canvas. Supported kinds: "vega-lite" (charts, inline data only), "table" (sortable/filterable tables), "kpi" (metric scorecards + sparklines), "kanban" (drag-and-drop boards), "diff" (text diff or JSON tree), "markdown" (formatted report with TOC), "timeline" (milestones/gantt), "a2ui" (interactive A2UI v1.0 screens), and "whiteboard" (diagrams/sketches). Calling again with the same surface_id replaces that card.',
+      'Draw or update one card (surface) on the Metamong canvas. Supported kinds: "vega-lite" (charts, inline data only), "table" (sortable/filterable tables), "kpi" (metric scorecards + sparklines), "kanban" (drag-and-drop boards), "diff" (text diff or JSON tree), "markdown" (formatted report with TOC), "timeline" (milestones/gantt), "mermaid" (Mermaid sequence/ERD/state/flowchart diagrams), "logs" (filterable structured log viewer), "checklist" (interactive runbook/checklist with progress), "calendar" (month event calendar), "a2ui" (interactive A2UI v1.0 screens), and "whiteboard" (freeform editable sketches). Calling again with the same surface_id replaces that card.',
     promptSnippet:
-      "Draw or update a chart, KPI scorecard, data table, Kanban board, diff/JSON viewer, Markdown report, timeline, A2UI screen, or Whiteboard diagram on the Metamong canvas.",
+      "Draw or update a chart, KPI scorecard, data table, Kanban board, diff/JSON viewer, Markdown report, timeline, Mermaid diagram, log viewer, checklist, calendar, A2UI screen, or Whiteboard on the Metamong canvas.",
     promptGuidelines: [
-      "When the user asks for a UI, screen, chart, metrics, table, board, diff, JSON explorer, report, timeline, diagram, or dashboard, draw it on the canvas with render_ui instead of writing HTML files or ASCII art.",
-      'Choose the best kind: "kpi" ({ items: [{ label, value, delta?, trend?, unit?, status?, sparkline?, subtitle? }], columns? }), "vega-lite" (inline data.values only), "table" ({ columns?: [{ key, label?, align?, format? }], rows: [...], caption?, pageSize?, defaultSort?: { key, dir } }), "kanban" ({ columns: [{ id, title, color?, cards: [{ id, title, description?, tag?, priority?, assignee? }] }] }), "diff" ({ before, after, beforeLabel?, afterLabel?, mode? } or { json, label? }), "markdown" ({ content, showToc? }), "timeline" ({ items: [{ id?, title, start, end?, group?, status?, description? }], view? }), "a2ui" (interactive screens/forms), and "whiteboard" ({ elements: [...] }).',
+      "When the user asks for a UI, screen, chart, metrics, table, board, diff, JSON explorer, report, timeline, sequence/ERD diagram, logs, checklist/runbook, calendar, or dashboard, draw it on the canvas with render_ui instead of writing HTML files or ASCII art.",
+      'Choose the best kind: "kpi" ({ items: [{ label, value, delta?, trend?, unit?, status?, sparkline?, subtitle? }], columns? }), "vega-lite" (inline data.values only), "table" ({ columns?: [{ key, label?, align?, format? }], rows: [...], caption?, pageSize?, defaultSort?: { key, dir } }), "kanban" ({ columns: [{ id, title, color?, cards: [{ id, title, description?, tag?, priority?, assignee? }] }] }), "diff" ({ before, after, beforeLabel?, afterLabel?, mode? } or { json, label? }), "markdown" ({ content, showToc? }), "timeline" ({ items: [{ id?, title, start, end?, group?, status?, description? }], view? }), "mermaid" ({ code, caption? }), "logs" ({ entries: [{ timestamp?, level?, service?, message, fields? }] }), "checklist" ({ items: [{ id?, text, checked?, group?, note? }] }), "calendar" ({ month?: "YYYY-MM", events: [{ id?, title, date: "YYYY-MM-DD", time?, color?, category?, description? }] }), "a2ui" (interactive screens/forms), and "whiteboard" ({ elements: [...] }).',
       "Reuse the same surface_id to update an existing card in place. Use layout (12-column grid) and page (named tabs) to organize multiple cards.",
       'For row details, draw a surface with display "panel" and trigger it with an A2UI event action named "open" and context {"surface_id": "detail-id"}.',
       'For Agent follow-up buttons on a card, use A2UI event "metamong_agent" with context {"action": "name", "arguments": {}}. When the user sends "[canvas] " followed by JSON, handle the action and update the target surface.',
@@ -123,9 +123,13 @@ export default function metamongExtension(pi) {
             "diff",
             "markdown",
             "timeline",
+            "mermaid",
+            "logs",
+            "checklist",
+            "calendar",
           ],
           description:
-            'Payload format: "a2ui", "vega-lite", "whiteboard", "table", "kpi", "kanban", "diff", "markdown", or "timeline".',
+            'Payload format: "a2ui", "vega-lite", "whiteboard", "table", "kpi", "kanban", "diff", "markdown", "timeline", "mermaid", "logs", "checklist", or "calendar".',
         },
         title: {
           type: "string",
@@ -137,7 +141,7 @@ export default function metamongExtension(pi) {
             { type: "array" },
           ],
           description:
-            'Payload matching kind: A2UI v1.0 array ("a2ui"), Vega-Lite spec ("vega-lite"), { elements } ("whiteboard"), { columns?, rows } ("table"), { items } ("kpi" / "timeline"), { columns } ("kanban"), { before, after } or { json } ("diff"), or { content } ("markdown").',
+            'Payload matching kind: A2UI v1.0 array ("a2ui"), Vega-Lite spec ("vega-lite"), { elements } ("whiteboard"), { columns?, rows } ("table"), { items } ("kpi" / "timeline" / "checklist"), { columns } ("kanban"), { before, after } or { json } ("diff"), { content } ("markdown"), { code } ("mermaid"), { entries } ("logs"), or { month?, events } ("calendar").',
         },
         layout: {
           type: "object",

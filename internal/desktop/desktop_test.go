@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -414,6 +415,162 @@ func TestSessionService_RunBash(t *testing.T) {
 	}
 	if msgs[0].Text != "! echo hi" || !strings.Contains(msgs[1].Text, "ran: echo hi") {
 		t.Fatalf("unexpected bash timeline messages: %+v", msgs)
+	}
+}
+
+func TestSessionService_UpdateSurfacePayload(t *testing.T) {
+	storeDir, err := sessionstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("sessionstore.Open: %v", err)
+	}
+	ctrl := desktop.NewController(desktop.Config{
+		Launcher: testLauncher{},
+		Emitter:  newCaptureEmitter(),
+		Dir:      t.TempDir(),
+		Saver:    storeDir,
+	})
+	defer func() { _ = ctrl.Close(context.Background()) }()
+
+	sid := "0123456789abcdef0123456789abcdef"
+	rec := sessionstore.Record{
+		SessionID: sid,
+		Title:     "Editable Tab",
+		Created:   time.Now().UTC(),
+		Provider:  "anthropic",
+		Model:     "claude-sonnet-4",
+		Surfaces: []surface.Surface{
+			{
+				ID:       "chk1",
+				Kind:     surface.KindChecklist,
+				Title:    "Tasks",
+				Revision: 1,
+				Payload:  json.RawMessage(`{"items":[{"id":"1","text":"Write","done":false}]}`),
+			},
+			{
+				ID:       "chart1",
+				Kind:     surface.KindVegaLite,
+				Title:    "Chart",
+				Revision: 2,
+				Payload:  json.RawMessage(`{"mark":"bar"}`),
+			},
+		},
+	}
+	if err := ctrl.Restore([]sessionstore.Record{rec}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	svc := ctrl.Sessions()
+
+	newPayload := json.RawMessage(`{"items":[{"id":"1","text":"Write","done":true}]}`)
+	updated, err := svc.UpdateSurfacePayload(sid, "chk1", newPayload)
+	if err != nil {
+		t.Fatalf("UpdateSurfacePayload(checklist) error = %v", err)
+	}
+	if updated.Revision != 3 {
+		t.Errorf("updated.Revision = %d, want 3", updated.Revision)
+	}
+	if string(updated.Payload) != string(newPayload) {
+		t.Errorf("updated.Payload = %s, want %s", updated.Payload, newPayload)
+	}
+
+	// Verify persisted to sessionstore.
+	loaded, err := storeDir.Load()
+	if err != nil {
+		t.Fatalf("storeDir.Load: %v", err)
+	}
+	if len(loaded) != 1 || len(loaded[0].Surfaces) != 2 {
+		t.Fatalf("loaded records = %+v", loaded)
+	}
+	var persisted *surface.Surface
+	for i := range loaded[0].Surfaces {
+		if loaded[0].Surfaces[i].ID == "chk1" {
+			persisted = &loaded[0].Surfaces[i]
+			break
+		}
+	}
+	if persisted == nil || string(persisted.Payload) != string(newPayload) || persisted.Revision != 3 {
+		t.Fatalf("persisted surface = %+v, want updated payload and revision 3", persisted)
+	}
+}
+
+func TestSessionService_UpdateSurfacePayload_Errors(t *testing.T) {
+	ctrl := desktop.NewController(desktop.Config{
+		Launcher: testLauncher{},
+		Emitter:  newCaptureEmitter(),
+		Dir:      t.TempDir(),
+	})
+	defer func() { _ = ctrl.Close(context.Background()) }()
+
+	sid := "0123456789abcdef0123456789abcdef"
+	rec := sessionstore.Record{
+		SessionID: sid,
+		Title:     "Editable Tab",
+		Created:   time.Now().UTC(),
+		Provider:  "anthropic",
+		Model:     "claude-sonnet-4",
+		Surfaces: []surface.Surface{
+			{
+				ID:       "chk1",
+				Kind:     surface.KindChecklist,
+				Title:    "Tasks",
+				Revision: 1,
+				Payload:  json.RawMessage(`{"items":[]}`),
+			},
+			{
+				ID:       "chart1",
+				Kind:     surface.KindVegaLite,
+				Title:    "Chart",
+				Revision: 2,
+				Payload:  json.RawMessage(`{"mark":"bar"}`),
+			},
+		},
+	}
+	if err := ctrl.Restore([]sessionstore.Record{rec}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	svc := ctrl.Sessions()
+	oversized := make([]byte, (2<<20)+1)
+	for i := range oversized {
+		oversized[i] = 'a'
+	}
+
+	tests := []struct {
+		name      string
+		sessionID string
+		surfaceID string
+		payload   json.RawMessage
+		wantErr   error
+	}{
+		{
+			name:      "unknown session",
+			sessionID: "unknown-session",
+			surfaceID: "chk1",
+			payload:   json.RawMessage(`{"items":[]}`),
+			wantErr:   desktop.ErrUnknownSession,
+		},
+		{
+			name:      "non-editable kind",
+			sessionID: sid,
+			surfaceID: "chart1",
+			payload:   json.RawMessage(`{"mark":"line"}`),
+			wantErr:   surface.ErrInvalidSurface,
+		},
+		{
+			name:      "oversized payload",
+			sessionID: sid,
+			surfaceID: "chk1",
+			payload:   oversized,
+			wantErr:   surface.ErrInvalidSurface,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := svc.UpdateSurfacePayload(tt.sessionID, tt.surfaceID, tt.payload); !errors.Is(err, tt.wantErr) {
+				t.Errorf("UpdateSurfacePayload() error = %v, want %v", err, tt.wantErr)
+			}
+		})
 	}
 }
 

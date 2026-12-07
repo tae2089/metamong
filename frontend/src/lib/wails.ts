@@ -101,7 +101,11 @@ export type SurfaceKind =
   | "kanban"
   | "diff"
   | "markdown"
-  | "timeline";
+  | "timeline"
+  | "mermaid"
+  | "logs"
+  | "checklist"
+  | "calendar";
 export type InputEnd = "submitted" | "cancelled" | "timeout";
 export type InputState = "waiting" | InputEnd;
 
@@ -328,6 +332,15 @@ export async function deleteCanvasPage(
 
 export async function deleteCanvasCard(sessionId: string, card: SurfaceReference): Promise<void> {
   await SessionService.DeleteCanvasCard(sessionId, card);
+}
+
+export async function updateSurfacePayload(
+  sessionId: string,
+  surfaceId: string,
+  payload: unknown,
+): Promise<Surface> {
+  const s = await SessionService.UpdateSurfacePayload(sessionId, surfaceId, payload);
+  return { ...s, payload: s.payload } as Surface;
 }
 
 export async function deleteCanvasPanel(sessionId: string, panel: SurfaceReference): Promise<void> {

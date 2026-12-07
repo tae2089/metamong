@@ -295,6 +295,13 @@ export async function registerCanvasAPI(): Promise<void> {}
 export async function checkCanvasAPI(): Promise<void> {}
 export async function deleteCanvasPage(): Promise<void> {}
 export async function deleteCanvasCard(): Promise<void> {}
+export async function updateSurfacePayload(
+  _sessionId: string,
+  surfaceId: string,
+  payload: unknown,
+): Promise<Surface> {
+  return { id: surfaceId, kind: "whiteboard", payload, revision: 1 };
+}
 export async function deleteCanvasPanel(): Promise<void> {}
 export async function undoCanvasDelete(): Promise<Surface[]> {
   return [];

@@ -111,6 +111,26 @@ export enum Kind {
     KindTimeline = "timeline",
 
     /**
+     * KindMermaid is a Mermaid diagram payload.
+     */
+    KindMermaid = "mermaid",
+
+    /**
+     * KindLogs is a structured log viewer payload.
+     */
+    KindLogs = "logs",
+
+    /**
+     * KindChecklist is an interactive checklist payload.
+     */
+    KindChecklist = "checklist",
+
+    /**
+     * KindCalendar is a calendar events payload.
+     */
+    KindCalendar = "calendar",
+
+    /**
      * KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
      * isolated iframe. Rejected by agent render_ui tool calls.
      */

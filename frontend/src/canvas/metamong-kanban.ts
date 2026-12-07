@@ -357,6 +357,13 @@ export class MetamongKanban extends LitElement {
     this.columns = nextCols.map((col) =>
       col.id === toColId ? { ...col, cards: [...col.cards, cardToInsert] } : col,
     );
+    this.dispatchEvent(
+      new CustomEvent("metamong-payload-edit", {
+        detail: { payload: { columns: this.columns } },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   override render() {

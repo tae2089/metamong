@@ -39,6 +39,14 @@ const (
 	KindMarkdown Kind = "markdown"
 	// KindTimeline is a chronological timeline payload.
 	KindTimeline Kind = "timeline"
+	// KindMermaid is a Mermaid diagram payload.
+	KindMermaid Kind = "mermaid"
+	// KindLogs is a structured log viewer payload.
+	KindLogs Kind = "logs"
+	// KindChecklist is an interactive checklist payload.
+	KindChecklist Kind = "checklist"
+	// KindCalendar is a calendar events payload.
+	KindCalendar Kind = "calendar"
 	// KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
 	// isolated iframe. Rejected by agent render_ui tool calls.
 	KindCustomMod Kind = "custom-mod"
@@ -48,7 +56,17 @@ func (k Kind) isValid() bool {
 	switch k {
 	case KindA2UI, KindVegaLite, KindWhiteboard, KindTable,
 		KindKPI, KindKanban, KindDiff, KindMarkdown, KindTimeline,
+		KindMermaid, KindLogs, KindChecklist, KindCalendar,
 		KindCustomMod:
+		return true
+	default:
+		return false
+	}
+}
+
+func (k Kind) isUserEditable() bool {
+	switch k {
+	case KindWhiteboard, KindKanban, KindChecklist:
 		return true
 	default:
 		return false
@@ -200,6 +218,14 @@ func (s Surface) validatePayload() error {
 		return validateMarkdown(s.Payload)
 	case KindTimeline:
 		return validateTimeline(s.Payload)
+	case KindMermaid:
+		return validateMermaid(s.Payload)
+	case KindLogs:
+		return validateLogs(s.Payload)
+	case KindChecklist:
+		return validateChecklist(s.Payload)
+	case KindCalendar:
+		return validateCalendar(s.Payload)
 	case KindA2UI, KindCustomMod:
 		return nil
 	}
@@ -377,6 +403,42 @@ func validateTimeline(payload json.RawMessage) error {
 	return requireArrayField(string(KindTimeline), obj, "items")
 }
 
+func validateMermaid(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindMermaid), payload)
+	if err != nil {
+		return err
+	}
+	code, ok := obj["code"].(string)
+	if !ok || strings.TrimSpace(code) == "" {
+		return fmt.Errorf("%w: mermaid payload must contain non-empty code string", ErrInvalidSurface)
+	}
+	return nil
+}
+
+func validateLogs(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindLogs), payload)
+	if err != nil {
+		return err
+	}
+	return requireArrayField(string(KindLogs), obj, "entries")
+}
+
+func validateChecklist(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindChecklist), payload)
+	if err != nil {
+		return err
+	}
+	return requireArrayField(string(KindChecklist), obj, "items")
+}
+
+func validateCalendar(payload json.RawMessage) error {
+	obj, err := decodeObject(string(KindCalendar), payload)
+	if err != nil {
+		return err
+	}
+	return requireArrayField(string(KindCalendar), obj, "events")
+}
+
 // findURL returns the path of the first "url" key in v, visiting object
 // keys in sorted order so the reported path is stable.
 func findURL(v any, path string) (string, bool) {
@@ -505,6 +567,37 @@ func (st *Store) Upsert(s Surface) (Surface, Status, error) {
 	s.Payload = slices.Clone(s.Payload)
 	s.Layout = cloneLayout(s.Layout)
 	return s, status, nil
+}
+
+// UpdatePayload replaces the payload of an existing user-editable surface in
+// place, bumps the store revision, and returns a cloned copy.
+func (st *Store) UpdatePayload(id string, payload json.RawMessage) (Surface, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+
+	prev, exists := st.byID[id]
+	if !exists {
+		return Surface{}, ErrCanvasChanged
+	}
+	if !prev.Kind.isUserEditable() {
+		return Surface{}, fmt.Errorf("%w: surface kind %q cannot be edited", ErrInvalidSurface, prev.Kind)
+	}
+
+	updated := prev
+	updated.Payload = slices.Clone(payload)
+	updated.Layout = cloneLayout(prev.Layout)
+	if err := updated.Validate(); err != nil {
+		return Surface{}, err
+	}
+
+	st.revision++
+	updated.Revision = st.revision
+	st.byID[id] = updated
+	st.notifyChange(id)
+
+	updated.Payload = slices.Clone(updated.Payload)
+	updated.Layout = cloneLayout(updated.Layout)
+	return updated, nil
 }
 
 // DeletePage removes the page's cards atomically if the confirmed revisions still match.

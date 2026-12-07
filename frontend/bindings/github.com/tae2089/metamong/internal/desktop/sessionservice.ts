@@ -12,6 +12,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as pirpc$0 from "../pirpc/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -216,4 +219,12 @@ export function Steer(sessionID: string, text: string): $CancellablePromise<void
  */
 export function UndoCanvasDelete(sessionID: string): $CancellablePromise<surface$0.Surface[] | null> {
     return $Call.ByID(2298087431, sessionID);
+}
+
+/**
+ * UpdateSurfacePayload replaces the payload of a user-editable surface and
+ * persists the updated session state.
+ */
+export function UpdateSurfacePayload(sessionID: string, surfaceID: string, payload: json$0.RawMessage): $CancellablePromise<surface$0.Surface> {
+    return $Call.ByID(2033562524, sessionID, surfaceID, payload);
 }

@@ -1478,6 +1478,82 @@
   <source>Resize height</source>
   <target>높이 조절</target>
 </trans-unit>
+<trans-unit id="sa68ce7090a4f42a2">
+  <source>Invalid calendar payload.</source>
+  <target>올바르지 않은 캘린더 데이터입니다.</target>
+</trans-unit>
+<trans-unit id="s63d040e37887f17e">
+  <source>Today</source>
+  <target>오늘</target>
+</trans-unit>
+<trans-unit id="s5f17ccecdde20a7c">
+  <source>No events on this day.</source>
+  <target>이 날짜에 일정이 없습니다.</target>
+</trans-unit>
+<trans-unit id="sd5a5dfbfc64a030d">
+  <source>No checklist items to display.</source>
+  <target>표시할 체크리스트 항목이 없습니다.</target>
+</trans-unit>
+<trans-unit id="s7fe11d6584578bb2">
+  <source><x id="0" equiv-text="${done}"/> / <x id="1" equiv-text="${total}"/> (<x id="2" equiv-text="${pct}"/>%)</source>
+  <target><x id="0" equiv-text="${done}"/> / <x id="1" equiv-text="${total}"/> (<x id="2" equiv-text="${pct}"/>%)</target>
+</trans-unit>
+<trans-unit id="sdd9423c2ce1195a3">
+  <source>Remaining</source>
+  <target>미완료</target>
+</trans-unit>
+<trans-unit id="s0b1d7c06bb01bc8a">
+  <source>Add note…</source>
+  <target>메모 추가…</target>
+</trans-unit>
+<trans-unit id="sb5874caf98a45b7e">
+  <source>Item note</source>
+  <target>항목 메모</target>
+</trans-unit>
+<trans-unit id="sd0640c810b0f2e35">
+  <source>Invalid logs payload.</source>
+  <target>올바르지 않은 로그 데이터입니다.</target>
+</trans-unit>
+<trans-unit id="sf61be79957b2f04d">
+  <source>All (<x id="0" equiv-text="${this.entries.length}"/>)</source>
+  <target>전체 (<x id="0" equiv-text="${this.entries.length}"/>)</target>
+</trans-unit>
+<trans-unit id="s0baabf748867581f">
+  <source>Filter by service</source>
+  <target>서비스 필터</target>
+</trans-unit>
+<trans-unit id="s343acc74bfe27f44">
+  <source>All services</source>
+  <target>모든 서비스</target>
+</trans-unit>
+<trans-unit id="sd05e10743445af5a">
+  <source>Search logs…</source>
+  <target>로그 검색…</target>
+</trans-unit>
+<trans-unit id="sd1621facb3068218">
+  <source>Search logs</source>
+  <target>로그 검색</target>
+</trans-unit>
+<trans-unit id="s4fa71cd3a32bee27">
+  <source>Copy logs</source>
+  <target>로그 복사</target>
+</trans-unit>
+<trans-unit id="s5aff95666245d013">
+  <source>No matching log entries.</source>
+  <target>일치하는 로그가 없습니다.</target>
+</trans-unit>
+<trans-unit id="s484cee8fefc47125">
+  <source>Failed to render Mermaid diagram.</source>
+  <target>Mermaid 다이어그램을 렌더링하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s44e96bef92a513cd">
+  <source>Invalid Mermaid payload.</source>
+  <target>올바르지 않은 Mermaid 데이터입니다.</target>
+</trans-unit>
+<trans-unit id="s4f013b4c82c08809">
+  <source>Copy code</source>
+  <target>코드 복사</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -1256,6 +1256,26 @@ func (s *SessionService) UndoCanvasDelete(sessionID string) ([]surface.Surface, 
 	return restored, nil
 }
 
+// UpdateSurfacePayload replaces the payload of a user-editable surface and
+// persists the updated session state.
+func (s *SessionService) UpdateSurfacePayload(sessionID, surfaceID string, payload json.RawMessage) (surface.Surface, error) {
+	if len(payload) > 2<<20 {
+		return surface.Surface{}, fmt.Errorf("%w: payload exceeds 2 MiB", surface.ErrInvalidSurface)
+	}
+	s.c.mu.Lock()
+	defer s.c.mu.Unlock()
+	m := s.c.sessions[sessionID]
+	if m == nil {
+		return surface.Surface{}, fmt.Errorf("%w: %s", ErrUnknownSession, sessionID)
+	}
+	updated, err := m.store.UpdatePayload(surfaceID, payload)
+	if err != nil {
+		return surface.Surface{}, err
+	}
+	s.c.saveLocked(m)
+	return updated, nil
+}
+
 func validateSendText(text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty text", ErrInvalidText)
