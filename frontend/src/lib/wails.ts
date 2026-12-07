@@ -91,7 +91,7 @@ export interface Layout {
   h: number;
 }
 
-export type SurfaceKind = "a2ui" | "vega-lite" | "custom-mod" | "whiteboard";
+export type SurfaceKind = "a2ui" | "vega-lite" | "custom-mod" | "whiteboard" | "table";
 export type InputEnd = "submitted" | "cancelled" | "timeout";
 export type InputState = "waiting" | InputEnd;
 

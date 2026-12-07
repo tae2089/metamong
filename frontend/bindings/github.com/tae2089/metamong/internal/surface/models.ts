@@ -81,6 +81,11 @@ export enum Kind {
     KindWhiteboard = "whiteboard",
 
     /**
+     * KindTable is an interactive data table payload.
+     */
+    KindTable = "table",
+
+    /**
      * KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
      * isolated iframe. Rejected by agent render_ui tool calls.
      */

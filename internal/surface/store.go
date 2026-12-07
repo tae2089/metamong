@@ -27,10 +27,21 @@ const (
 	KindVegaLite Kind = "vega-lite"
 	// KindWhiteboard is an interactive whiteboard diagram payload.
 	KindWhiteboard Kind = "whiteboard"
+	// KindTable is an interactive data table payload.
+	KindTable Kind = "table"
 	// KindCustomMod is an approved, sandboxed HTML/CSS/JS mod rendered in an
 	// isolated iframe. Rejected by agent render_ui tool calls.
 	KindCustomMod Kind = "custom-mod"
 )
+
+func (k Kind) isValid() bool {
+	switch k {
+	case KindA2UI, KindVegaLite, KindWhiteboard, KindTable, KindCustomMod:
+		return true
+	default:
+		return false
+	}
+}
 
 // Status reports whether an upsert created or updated a surface.
 type Status string
@@ -144,7 +155,7 @@ func (s Surface) Validate() error {
 	switch {
 	case s.ID == "":
 		return fmt.Errorf("%w: id is required", ErrInvalidSurface)
-	case s.Kind != KindA2UI && s.Kind != KindVegaLite && s.Kind != KindWhiteboard && s.Kind != KindCustomMod:
+	case !s.Kind.isValid():
 		return fmt.Errorf("%w: unknown kind %q", ErrInvalidSurface, s.Kind)
 	case s.Input != "" && s.Input != InputWaiting:
 		return fmt.Errorf("%w: input must be empty or %q, got %q", ErrInvalidSurface, InputWaiting, s.Input)
@@ -161,6 +172,8 @@ func (s Surface) Validate() error {
 		return validateVegaLite(s.Payload)
 	case KindWhiteboard:
 		return validateWhiteboard(s.Payload)
+	case KindTable:
+		return validateTable(s.Payload)
 	case KindA2UI, KindCustomMod:
 		return nil
 	}
@@ -234,6 +247,32 @@ func validateWhiteboard(payload json.RawMessage) error {
 	}
 	if path, ok := findURL(spec, ""); ok {
 		return fmt.Errorf("%w: whiteboard payload must not load external data: remove %q", ErrInvalidSurface, path)
+	}
+	return nil
+}
+
+// validateTable refuses a payload that is not a JSON object, is missing
+// "rows", has a non-array "rows" field, or has a non-array "columns" field.
+func validateTable(payload json.RawMessage) error {
+	var spec any
+	if err := json.Unmarshal(payload, &spec); err != nil {
+		return fmt.Errorf("%w: decode table payload: %w", ErrInvalidSurface, err)
+	}
+	obj, ok := spec.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: table payload must be a JSON object", ErrInvalidSurface)
+	}
+	rows, exists := obj["rows"]
+	if !exists {
+		return fmt.Errorf("%w: table payload must contain rows", ErrInvalidSurface)
+	}
+	if _, ok := rows.([]any); !ok {
+		return fmt.Errorf("%w: table rows must be a JSON array", ErrInvalidSurface)
+	}
+	if cols, exists := obj["columns"]; exists {
+		if _, ok := cols.([]any); !ok {
+			return fmt.Errorf("%w: table columns must be a JSON array", ErrInvalidSurface)
+		}
 	}
 	return nil
 }

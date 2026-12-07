@@ -6,6 +6,7 @@ import "./metamong-custom-mod";
 import type { CustomModPayload } from "./metamong-custom-mod";
 import "./metamong-vega-chart";
 import "./metamong-whiteboard";
+import "./metamong-data-table";
 import {
   cancelForm,
   copyCanvasRequest,
@@ -310,6 +311,9 @@ export class MetamongSurfaceCard extends LitElement {
     }
     if (this.surface.kind === "whiteboard") {
       return html`<metamong-whiteboard .payload=${this.surface.payload}></metamong-whiteboard>`;
+    }
+    if (this.surface.kind === "table") {
+      return html`<metamong-data-table .payload=${this.surface.payload}></metamong-data-table>`;
     }
     return html`<metamong-a2ui-surface
       .surfaceId=${this.surface.id}

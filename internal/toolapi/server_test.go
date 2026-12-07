@@ -157,6 +157,52 @@ func TestHandler_RenderUIWhiteboard(t *testing.T) {
 	}
 }
 
+func TestHandler_RenderUITable(t *testing.T) {
+	r := newFakeRenderer()
+	inputs := toolapi.NewInputs(nil)
+	h, err := toolapi.NewHandler("secret-token", r, inputs)
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	// Valid table -> 200 created
+	tblBody := `{"surface_id":"tbl1","kind":"table","title":"Users","payload":{"columns":[{"key":"name","label":"Name"}],"rows":[{"name":"Alice","url":"https://example.com"}]}}`
+	tblReq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/api/render_ui", strings.NewReader(tblBody))
+	tblReq.Header.Set("Authorization", "Bearer secret-token")
+	tblReq.Header.Set("Content-Type", "application/json")
+	tblResp, err := http.DefaultClient.Do(tblReq)
+	if err != nil {
+		t.Fatalf("post table render_ui: %v", err)
+	}
+	var tblOut struct {
+		SurfaceID string `json:"surface_id"`
+		Status    string `json:"status"`
+	}
+	if err := json.NewDecoder(tblResp.Body).Decode(&tblOut); err != nil {
+		t.Fatalf("decode table response: %v", err)
+	}
+	_ = tblResp.Body.Close()
+	if tblResp.StatusCode != http.StatusOK || tblOut.SurfaceID != "tbl1" || tblOut.Status != "created" {
+		t.Fatalf("table status=%d out=%+v, want 200 tbl1 created", tblResp.StatusCode, tblOut)
+	}
+
+	// Invalid table payload (missing rows) -> 400
+	badTblBody := `{"surface_id":"tbl2","kind":"table","payload":{"columns":[]}}`
+	badTblReq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/api/render_ui", strings.NewReader(badTblBody))
+	badTblReq.Header.Set("Authorization", "Bearer secret-token")
+	badTblReq.Header.Set("Content-Type", "application/json")
+	badTblResp, err := http.DefaultClient.Do(badTblReq)
+	if err != nil {
+		t.Fatalf("post bad table render_ui: %v", err)
+	}
+	_ = badTblResp.Body.Close()
+	if badTblResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad table status=%d, want 400", badTblResp.StatusCode)
+	}
+}
+
 func TestHandler_RequestInputSubmitAndCancel(t *testing.T) {
 	r := newFakeRenderer()
 	notifier := &fakeNotifier{ch: make(chan toolapi.InputClosed, 4)}

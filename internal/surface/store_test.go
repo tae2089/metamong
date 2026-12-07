@@ -82,6 +82,49 @@ func TestStore_Upsert_WhiteboardSucceeds(t *testing.T) {
 	}
 }
 
+func TestStore_Upsert_TableSucceeds(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+	}{
+		{
+			name:    "columns and rows",
+			payload: `{"columns":[{"key":"name","label":"Name"}],"rows":[{"name":"Alice"}]}`,
+		},
+		{
+			name:    "rows without columns",
+			payload: `{"rows":[{"name":"Bob"}]}`,
+		},
+		{
+			name:    "row containing url field",
+			payload: `{"columns":[{"key":"url","label":"URL"}],"rows":[{"url":"https://example.com/api"}]}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := surface.NewStore()
+			s := surface.Surface{
+				ID:      "tbl1",
+				Kind:    surface.KindTable,
+				Title:   "Endpoints",
+				Payload: json.RawMessage(tt.payload),
+			}
+
+			stored, status, err := store.Upsert(s)
+			if err != nil {
+				t.Fatalf("Upsert() error = %v", err)
+			}
+			if status != surface.StatusCreated {
+				t.Errorf("Upsert() status = %q, want %q", status, surface.StatusCreated)
+			}
+			if stored.Kind != surface.KindTable {
+				t.Errorf("stored.Kind = %q, want %q", stored.Kind, surface.KindTable)
+			}
+		})
+	}
+}
+
 func TestStore_UndoDeleteDoesNotOverwriteRedrawnCard(t *testing.T) {
 	store := surface.NewStore()
 	card := mustUpsert(t, store, vegaLite(t, "old order"))
@@ -187,6 +230,10 @@ func TestStore_Upsert_RejectsInvalidSurface(t *testing.T) {
 		{"whiteboard payload is a string", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`"str"`)}},
 		{"whiteboard elements is not an array", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`{"elements":{}}`)}},
 		{"whiteboard url key", surface.Surface{ID: "x", Kind: surface.KindWhiteboard, Payload: json.RawMessage(`{"elements":[{"id":"n1","type":"rect","url":"https://evil.example/x.png"}]}`)}},
+		{"table payload is an array", surface.Surface{ID: "x", Kind: surface.KindTable, Payload: json.RawMessage(`[]`)}},
+		{"table missing rows", surface.Surface{ID: "x", Kind: surface.KindTable, Payload: json.RawMessage(`{"columns":[]}`)}},
+		{"table rows is not an array", surface.Surface{ID: "x", Kind: surface.KindTable, Payload: json.RawMessage(`{"rows":{}}`)}},
+		{"table columns is not an array", surface.Surface{ID: "x", Kind: surface.KindTable, Payload: json.RawMessage(`{"columns":{},"rows":[]}`)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

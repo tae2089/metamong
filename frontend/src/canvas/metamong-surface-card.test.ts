@@ -317,4 +317,17 @@ describe("metamong-surface-card form", () => {
     });
     expect(el.shadowRoot?.querySelector("metamong-whiteboard")).not.toBeNull();
   });
+
+  it("renders metamong-data-table for table surface kind", async () => {
+    const el = await mount({
+      id: "tbl1",
+      kind: "table",
+      title: "Services",
+      payload: {
+        rows: [{ name: "auth", rps: 120 }],
+      },
+      revision: 1,
+    });
+    expect(el.shadowRoot?.querySelector("metamong-data-table")).not.toBeNull();
+  });
 });
