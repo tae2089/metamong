@@ -81,6 +81,7 @@ const { MetamongApp } = await import("./metamong-app");
 describe("metamong-app", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     listSessions.mockResolvedValue([]);
   });
 
@@ -191,7 +192,7 @@ describe("metamong-app", () => {
     await el.updateComplete;
 
     const apiBtn = el.shadowRoot?.querySelector(
-      '.titlebar-right button[aria-label="Canvas API"]',
+      '.titlebar-right button[aria-label="캔버스 API"]',
     ) as HTMLButtonElement | null;
     expect(apiBtn).not.toBeNull();
 
@@ -242,5 +243,78 @@ describe("metamong-app", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector("metamong-settings")).toBeNull();
+  });
+
+  it("supports global shortcuts Cmd+N, Cmd+B, Cmd+Shift+B, and Cmd+L", async () => {
+    listSessions.mockResolvedValue([
+      { session_id: "s1", title: "First", status: "idle", warnings: [] },
+    ]);
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true }));
+    await Promise.resolve();
+    expect(newSession).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", metaKey: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("aside.sidebar")).toBeNull();
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "B", metaKey: true, shiftKey: true }));
+    await el.updateComplete;
+    expect(
+      (el.shadowRoot?.querySelector("metamong-session") as { panelOpen?: boolean } | null)
+        ?.panelOpen,
+    ).toBe(false);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "l", metaKey: true }));
+    await el.updateComplete;
+    expect(
+      (el.shadowRoot?.querySelector("metamong-session") as { panelOpen?: boolean } | null)
+        ?.panelOpen,
+    ).toBe(true);
+  });
+
+  it("filters sessions via sidebar search and supports inline double-click rename", async () => {
+    listSessions.mockResolvedValue([
+      { session_id: "s1", title: "Alpha", status: "idle", warnings: [] },
+      { session_id: "s2", title: "Beta", status: "idle", warnings: [] },
+    ]);
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    const search = el.shadowRoot?.querySelector(".session-search") as HTMLInputElement | null;
+    expect(search).not.toBeNull();
+    if (search) {
+      search.value = "Bet";
+      search.dispatchEvent(new Event("input"));
+    }
+    await el.updateComplete;
+
+    const titles = Array.from(el.shadowRoot?.querySelectorAll(".s-title") ?? []).map(
+      (n) => n.textContent,
+    );
+    expect(titles).toEqual(["Beta"]);
+
+    const titleEl = el.shadowRoot?.querySelector(".s-title") as HTMLElement | null;
+    titleEl?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await el.updateComplete;
+
+    const renameInput = el.shadowRoot?.querySelector(".s-rename-input") as HTMLInputElement | null;
+    expect(renameInput).not.toBeNull();
+    if (renameInput) {
+      renameInput.value = "Renamed Beta";
+      renameInput.dispatchEvent(new Event("input"));
+      renameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    }
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector(".s-title")?.textContent).toBe("Renamed Beta");
   });
 });

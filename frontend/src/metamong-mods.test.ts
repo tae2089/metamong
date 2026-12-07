@@ -97,7 +97,7 @@ describe("metamong-mods", () => {
     const approveBtn = el.shadowRoot?.querySelector(
       ".mod-actions .btn-primary",
     ) as HTMLButtonElement;
-    expect(approveBtn?.textContent?.trim()).toContain("Approve");
+    expect(approveBtn?.textContent?.trim()).toContain("승인");
     approveBtn.click();
     await Promise.resolve();
 

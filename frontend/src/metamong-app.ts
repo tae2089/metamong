@@ -67,6 +67,26 @@ function sessionTitle(title: string): string {
 
 const sidebarKey = "metamong.leftSidebar";
 const panelKey = "metamong.agentPanel";
+const titlesKey = "metamong.sessionTitles";
+
+function readSessionTitles(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(titlesKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSessionTitles(titles: Record<string, string>): void {
+  try {
+    localStorage.setItem(titlesKey, JSON.stringify(titles));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readSidebarOpen(): boolean {
   try {
@@ -99,6 +119,10 @@ export class MetamongApp extends LitElement {
     appSettings: { state: true },
     promoteTarget: { state: true },
     notices: { state: true },
+    sessionQuery: { state: true },
+    customTitles: { state: true },
+    editingSessionId: { state: true },
+    editingTitle: { state: true },
   };
 
   declare private sessions: SessionInfo[];
@@ -112,6 +136,10 @@ export class MetamongApp extends LitElement {
   declare private appSettings?: AppSettings;
   declare private promoteTarget?: PromoteModTarget;
   declare private notices: Notice[];
+  declare private sessionQuery: string;
+  declare private customTitles: Record<string, string>;
+  declare private editingSessionId: string;
+  declare private editingTitle: string;
   private offSession?: () => void;
 
   constructor() {
@@ -125,6 +153,10 @@ export class MetamongApp extends LitElement {
     this.showMods = false;
     this.showSettings = false;
     this.notices = readNotices();
+    this.sessionQuery = "";
+    this.customTitles = readSessionTitles();
+    this.editingSessionId = "";
+    this.editingTitle = "";
   }
 
   override connectedCallback(): void {
@@ -142,13 +174,39 @@ export class MetamongApp extends LitElement {
   }
 
   private handleGlobalKeyDown = (e: KeyboardEvent): void => {
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ",") {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && !e.shiftKey && e.key === ",") {
       e.preventDefault();
       this.showSettings = !this.showSettings;
       if (this.showSettings) {
         this.showMods = false;
         this.showAPISettings = false;
       }
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      void this.handleNewSession();
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      this.toggleSidebar();
+      return;
+    }
+    if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      this.togglePanel();
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      if (!this.panelOpen) this.togglePanel();
+      void this.updateComplete.then(() => {
+        const sess = this.renderRoot.querySelector("metamong-session") as
+          (HTMLElement & { focusChat?: () => void }) | null;
+        sess?.focusChat?.();
+      });
       return;
     }
     if (e.key === "Escape" && (this.showSettings || this.showMods || this.showAPISettings)) {
@@ -253,9 +311,47 @@ export class MetamongApp extends LitElement {
     }
   }
 
+  private displayTitle(s: SessionInfo): string {
+    return this.customTitles[s.session_id] || sessionTitle(s.title);
+  }
+
+  private startRename(s: SessionInfo): void {
+    this.editingSessionId = s.session_id;
+    this.editingTitle = this.displayTitle(s);
+    void this.updateComplete.then(() => {
+      const input = this.renderRoot.querySelector(".s-rename-input") as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+    });
+  }
+
+  private commitRename(sessionId: string): void {
+    if (this.editingSessionId !== sessionId) return;
+    const trimmed = this.editingTitle.trim();
+    const next = trimmed
+      ? { ...this.customTitles, [sessionId]: trimmed }
+      : Object.fromEntries(Object.entries(this.customTitles).filter(([k]) => k !== sessionId));
+    this.customTitles = next;
+    writeSessionTitles(next);
+    this.editingSessionId = "";
+    this.editingTitle = "";
+  }
+
+  private cancelRename(): void {
+    this.editingSessionId = "";
+    this.editingTitle = "";
+  }
+
   private async handleClose(sessionId: string): Promise<void> {
     try {
       await closeSession(sessionId);
+      if (sessionId in this.customTitles) {
+        const next = Object.fromEntries(
+          Object.entries(this.customTitles).filter(([k]) => k !== sessionId),
+        );
+        this.customTitles = next;
+        writeSessionTitles(next);
+      }
     } catch (err) {
       if (!isAppClosing(err)) {
         await showError(msg("Could not close session"), errorText(err));
@@ -391,10 +487,29 @@ export class MetamongApp extends LitElement {
                         + ${msg("New session")}
                       </button>
                     </div>
+                    ${
+                      this.sessions.length > 0
+                        ? html`<div class="session-search-wrap">
+                            <input
+                              class="session-search"
+                              type="search"
+                              .value=${this.sessionQuery}
+                              placeholder=${msg("Filter sessions…")}
+                              aria-label=${msg("Filter sessions")}
+                              @input=${(e: Event) => {
+                                this.sessionQuery = (e.target as HTMLInputElement).value;
+                              }}
+                            />
+                          </div>`
+                        : ""
+                    }
 
                     <div class="session-list" role="tablist">
                       ${repeat(
-                        this.sessions,
+                        this.sessions.filter((s) => {
+                          const q = this.sessionQuery.trim().toLowerCase();
+                          return !q || this.displayTitle(s).toLowerCase().includes(q);
+                        }),
                         (s) => s.session_id,
                         (s) => html`
                           <div
@@ -409,11 +524,41 @@ export class MetamongApp extends LitElement {
                               class="dot dot-${s.status}"
                               title=${statusLabel(s.status as Exclude<SessionStatus, "closed">)}
                             ></span>
-                            <span class="s-title">${sessionTitle(s.title)}</span>
+                            ${
+                              this.editingSessionId === s.session_id
+                                ? html`<input
+                                    class="s-rename-input"
+                                    type="text"
+                                    .value=${this.editingTitle}
+                                    aria-label=${msg("Rename session")}
+                                    @click=${(e: Event) => e.stopPropagation()}
+                                    @input=${(e: Event) => {
+                                      this.editingTitle = (e.target as HTMLInputElement).value;
+                                    }}
+                                    @keydown=${(e: KeyboardEvent) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        this.commitRename(s.session_id);
+                                      } else if (e.key === "Escape") {
+                                        e.preventDefault();
+                                        this.cancelRename();
+                                      }
+                                    }}
+                                    @blur=${() => this.commitRename(s.session_id)}
+                                  />`
+                                : html`<span
+                                    class="s-title"
+                                    @dblclick=${(e: Event) => {
+                                      e.stopPropagation();
+                                      this.startRename(s);
+                                    }}
+                                    >${this.displayTitle(s)}</span
+                                  >`
+                            }
                             <button
                               class="row-btn"
                               data-tooltip=${msg("Close session")}
-                              aria-label=${msg(str`Close ${sessionTitle(s.title)}`)}
+                              aria-label=${msg(str`Close ${this.displayTitle(s)}`)}
                               @click=${(e: Event) => {
                                 e.stopPropagation();
                                 void this.handleClose(s.session_id);
@@ -646,6 +791,37 @@ export class MetamongApp extends LitElement {
         align-items: center;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         flex-shrink: 0;
+      }
+      .session-search-wrap {
+        padding: 8px 10px 4px;
+        flex-shrink: 0;
+      }
+      .session-search {
+        width: 100%;
+        box-sizing: border-box;
+        height: 28px;
+        padding: 0 9px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        background: rgba(255, 255, 255, 0.04);
+        color: #e8eaed;
+        font-size: 12px;
+        outline: none;
+      }
+      .session-search:focus {
+        border-color: rgba(96, 165, 250, 0.55);
+      }
+      .s-rename-input {
+        flex: 1;
+        min-width: 0;
+        height: 22px;
+        padding: 0 6px;
+        border-radius: 5px;
+        border: 1px solid rgba(96, 165, 250, 0.7);
+        background: #14171f;
+        color: #e8eaed;
+        font-size: 12.5px;
+        outline: none;
       }
       .new-btn {
         width: 100%;

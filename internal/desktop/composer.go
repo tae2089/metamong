@@ -4,33 +4,44 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tae2089/metamong/internal/uierr"
 )
 
-var fileReference = regexp.MustCompile(`^[a-zA-Z0-9_./-]{1,240}$`)
-
 // SearchFiles returns relative regular file names inside the session work
 // directory matching query for `@` file mentions.
 func (s *SessionService) SearchFiles(sessionID, query string) ([]string, error) {
-	if _, err := s.c.running(sessionID); err != nil {
+	if _, err := s.c.lookup(sessionID); err != nil {
 		return nil, err
 	}
-	if len(query) > 240 {
+	if utf8.RuneCountInString(query) > 240 {
 		return nil, nil
 	}
-	query = strings.ToLower(query)
-	var files []string
-	visited := 0
-	root, err := os.OpenRoot(s.c.dir)
+	workDir, _ := s.c.processEnv()
+	root, err := os.OpenRoot(workDir)
 	if err != nil {
 		return nil, uierr.New("session_files_unavailable", "cannot open the session folder")
 	}
 	defer root.Close()
-	err = fs.WalkDir(root.FS(), ".", func(file string, entry fs.DirEntry, err error) error {
+	files, err := collectMentionFiles(root.FS(), strings.ToLower(query))
+	if err != nil {
+		return nil, uierr.New("session_files_unavailable", "cannot read the session file list")
+	}
+	return files, nil
+}
+
+func collectMentionFiles(fsys fs.FS, query string) ([]string, error) {
+	var files []string
+	visited := 0
+	err := fs.WalkDir(fsys, ".", func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if os.IsPermission(err) {
+				return nil
+			}
 			return err
 		}
 		visited++
@@ -46,15 +57,28 @@ func (s *SessionService) SearchFiles(sessionID, query string) ([]string, error) 
 			}
 			return nil
 		}
-		if entry.Type().IsRegular() && fileReference.MatchString(file) && strings.Contains(strings.ToLower(file), query) {
+		if entry.Type().IsRegular() && isSafeMentionPath(file) && strings.Contains(strings.ToLower(file), query) {
 			files = append(files, file)
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, uierr.New("session_files_unavailable", "cannot read the session file list")
+	return files, err
+}
+
+func isSafeMentionPath(file string) bool {
+	if !utf8.ValidString(file) {
+		return false
 	}
-	return files, nil
+	n := utf8.RuneCountInString(file)
+	if n == 0 || n > 240 {
+		return false
+	}
+	for _, r := range file {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '@' {
+			return false
+		}
+	}
+	return !slices.Contains(strings.Split(file, "/"), "..")
 }
 
 func excludeReference(name string) bool {

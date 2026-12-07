@@ -15,6 +15,7 @@ import {
   type Surface,
 } from "./wails";
 import { errorText } from "./errors";
+import { TooltipController, tooltipStyles } from "./tooltip";
 
 function endedLabel(end: InputEnd): string {
   switch (end) {
@@ -110,61 +111,66 @@ export class MetamongSurfaceCard extends LitElement {
   private observedSendState?: FormSendState;
   private unsubscribeRejected?: () => void;
 
-  static override styles = css`
-    :host {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      min-height: 0;
-      overflow: hidden;
-      border: 1px solid var(--mm-border);
-      border-radius: var(--mm-radius);
-      padding: 14px 16px;
-      background: var(--mm-surface);
-    }
-    header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 0 0 8px;
-    }
-    :host([movable]) header {
-      cursor: grab;
-      user-select: none;
-      touch-action: none;
-    }
-    /* The box size comes from the grid; content larger than it scrolls. */
-    .body {
-      flex: 1;
-      min-height: 0;
-      overflow: auto;
-    }
-    .resize {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      width: 14px;
-      height: 14px;
-      cursor: nwse-resize;
-      touch-action: none;
-      background: linear-gradient(135deg, transparent 50%, var(--mm-border) 50%);
-    }
-    h2 {
-      margin: 0;
-      font-size: 14px;
-      flex: 1;
-    }
-    .input-status {
-      font-size: 12px;
-      color: var(--mm-muted);
-    }
-    .error {
-      color: var(--mm-danger);
-      font-size: 12px;
-      margin: 8px 0 0;
-    }
-  `;
+  private readonly tooltip = new TooltipController(this);
+
+  static override styles = [
+    tooltipStyles,
+    css`
+      :host {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        border: 1px solid var(--mm-border);
+        border-radius: var(--mm-radius);
+        padding: 14px 16px;
+        background: var(--mm-surface);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 8px;
+      }
+      :host([movable]) header {
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+      }
+      /* The box size comes from the grid; content larger than it scrolls. */
+      .body {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+      }
+      .resize {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 14px;
+        height: 14px;
+        cursor: nwse-resize;
+        touch-action: none;
+        background: linear-gradient(135deg, transparent 50%, var(--mm-border) 50%);
+      }
+      h2 {
+        margin: 0;
+        font-size: 14px;
+        flex: 1;
+      }
+      .input-status {
+        font-size: 12px;
+        color: var(--mm-muted);
+      }
+      .error {
+        color: var(--mm-danger);
+        font-size: 12px;
+        margin: 8px 0 0;
+      }
+    `,
+  ];
 
   constructor() {
     super();
@@ -272,11 +278,12 @@ export class MetamongSurfaceCard extends LitElement {
           ? html`<div
               class="resize"
               aria-label=${msg("Card size")}
-              title=${msg("Card size")}
+              data-tooltip=${msg("Card size")}
               @pointerdown=${this.onGrabCorner}
             ></div>`
           : null
       }
+      ${this.tooltip.render()}
     `;
   }
 

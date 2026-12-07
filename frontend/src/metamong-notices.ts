@@ -3,6 +3,7 @@ import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { noticeText, type Notice } from "./notices";
 import { controls } from "./styles";
+import { TooltipController, tooltipStyles } from "./tooltip";
 
 /** How long a new notice stays as a toast, in ms (docs/frontend.md). */
 const toastMs = 6000;
@@ -31,9 +32,11 @@ export class MetamongNotices extends LitElement {
   /** Notice ids seen so far; null until the first notices arrive. */
   private known: Set<string> | null = null;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly tooltip = new TooltipController(this);
 
   static override styles = [
     controls,
+    tooltipStyles,
     css`
       :host {
         display: contents;
@@ -310,7 +313,7 @@ export class MetamongNotices extends LitElement {
         type="button"
         class="icon bell"
         aria-label=${msg("Notifications")}
-        title=${msg("Notifications")}
+        data-tooltip=${msg("Notifications")}
         aria-expanded=${this.open ? "true" : "false"}
         @click=${() => (this.open = !this.open)}
       >
@@ -344,6 +347,7 @@ export class MetamongNotices extends LitElement {
             </div>`
           : null
       }
+      ${this.tooltip.render()}
     `;
   }
 

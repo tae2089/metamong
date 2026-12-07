@@ -31,6 +31,9 @@ const compactSession = vi.fn(async () => {});
 const clearSession = vi.fn(async () => {});
 const confirmConversationClear = vi.fn(async () => true);
 const saveAttachment = vi.fn(async () => "/tmp/att.png");
+const listForkMessages = vi.fn(async () => [] as { entryId: string; text: string }[]);
+const forkSession = vi.fn(async () => "");
+const searchSessionFiles = vi.fn(async () => [] as string[]);
 
 vi.mock("./wails", () => ({
   listMessages: (...args: unknown[]) => listMessages(...(args as [])),
@@ -47,9 +50,9 @@ vi.mock("./wails", () => ({
   compactSession: (...args: unknown[]) => compactSession(...(args as [])),
   clearSession: (...args: unknown[]) => clearSession(...(args as [])),
   confirmConversationClear: () => confirmConversationClear(),
-  listForkMessages: vi.fn(async () => []),
-  forkSession: vi.fn(async () => ""),
-  searchSessionFiles: vi.fn(async () => []),
+  listForkMessages: (...args: unknown[]) => listForkMessages(...(args as [])),
+  forkSession: (...args: unknown[]) => forkSession(...(args as [])),
+  searchSessionFiles: (...args: unknown[]) => searchSessionFiles(...(args as [])),
   saveAttachment: (...args: unknown[]) => saveAttachment(...(args as [])),
   copyCanvasRequest: vi.fn(async () => {}),
   openURL: vi.fn(async () => {}),
@@ -392,7 +395,7 @@ describe("metamong-chat (Pi RPC)", () => {
       const el = await mount(makeSession({ status: "idle" }));
       el.status = "working";
       await el.updateComplete;
-      expect(el.shadowRoot?.querySelector(".working-indicator")?.textContent).toContain("working");
+      expect(el.shadowRoot?.querySelector(".working-indicator")?.textContent).toContain("작업 중");
 
       vi.advanceTimersByTime(3000);
       await el.updateComplete;
@@ -525,5 +528,115 @@ describe("metamong-chat (Pi RPC)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("navigates @file mention popup with ArrowDown/Enter and dismisses with Escape", async () => {
+    searchSessionFiles.mockResolvedValue(["src/a.ts", "src/b.ts"]);
+    const el = await mount();
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    ta.value = "@src";
+    ta.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelectorAll(".mention-item").length).toBe(2);
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelectorAll(".mention-item")[1]?.classList.contains("active")).toBe(
+      true,
+    );
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("@src/b.ts ");
+    expect(el.shadowRoot?.querySelector(".mention-pop")).toBeNull();
+
+    ta.value = "@src";
+    ta.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".mention-pop")).not.toBeNull();
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".mention-pop")).toBeNull();
+  });
+
+  it("forks directly when clicking fork icon on a uniquely matched turn", async () => {
+    listMessages.mockResolvedValue([
+      { id: "u1", role: "user", text: "Hello" },
+      { id: "a1", role: "assistant", text: "World", streaming: false },
+    ]);
+    listForkMessages.mockResolvedValue([{ entryId: "e-1", text: "Hello" }]);
+    forkSession.mockResolvedValue("Hello");
+
+    const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    const forkBtn = el.shadowRoot?.querySelector(
+      ".msg-footer-assistant .msg-icon-btn:nth-child(2)",
+    ) as HTMLButtonElement | null;
+    forkBtn?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(forkSession).toHaveBeenCalledWith("s1", "e-1");
+    expect(el.shadowRoot?.querySelector(".fork-menu")).toBeNull();
+  });
+
+  it("interrupts working session with Escape or Cmd+.", async () => {
+    await mount(makeSession({ status: "working" }));
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await Promise.resolve();
+    expect(interruptSession).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: ".", metaKey: true }));
+    await Promise.resolve();
+    expect(interruptSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("supports @file mentions on exited sessions, Korean queries, mid-sentence carets, and empty state", async () => {
+    searchSessionFiles.mockResolvedValue(["문서/보고서.md", "src/a.ts"]);
+    const el = await mount(makeSession({ status: "exited" }));
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+
+    // Korean filename query on exited session
+    ta.value = "@보고서";
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    ta.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(searchSessionFiles).toHaveBeenCalledWith("s1", "보고서");
+    expect(el.shadowRoot?.querySelectorAll(".mention-item").length).toBe(2);
+
+    // Mid-sentence caret insertion preserves trailing text
+    searchSessionFiles.mockResolvedValue(["src/a.ts"]);
+    ta.value = "Check @src please";
+    ta.setSelectionRange("Check @src".length, "Check @src".length);
+    ta.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+    expect(ta.value).toBe("Check @src/a.ts  please");
+
+    // Empty state shown when no files match, and dismissed on Escape
+    searchSessionFiles.mockResolvedValue([]);
+    ta.value = "@zz";
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    ta.dispatchEvent(new Event("input"));
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector(".mention-empty")?.textContent).toBeTruthy();
+
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".mention-pop")).toBeNull();
   });
 });

@@ -121,6 +121,12 @@ export class MetamongSession extends LitElement {
     e.detail.result = sendMessage(this.sessionId, e.detail.text);
   }
 
+  public focusChat(): void {
+    const chat = this.renderRoot.querySelector("metamong-chat") as
+      (HTMLElement & { focusInput?: () => void }) | null;
+    chat?.focusInput?.();
+  }
+
   private focusWaitingForm(form: WaitingForm): void {
     const canvas = this.renderRoot.querySelector("metamong-canvas") as
       (HTMLElement & { focusForm?: (f: WaitingForm) => void }) | null;
