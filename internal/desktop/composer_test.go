@@ -140,3 +140,46 @@ func TestSearchFiles_UnicodeAndExclusions(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatBashMarkdown(t *testing.T) {
+	tests := []struct {
+		name     string
+		output   string
+		exitCode int
+		want     string
+	}{
+		{
+			name:     "empty output exit 0",
+			output:   "",
+			exitCode: 0,
+			want:     "",
+		},
+		{
+			name:     "empty output exit 1",
+			output:   "\n\n",
+			exitCode: 1,
+			want:     "Exit code: `1`",
+		},
+		{
+			name:     "non-empty output exit 0 trims trailing newlines",
+			output:   "hello\nworld\n\n",
+			exitCode: 0,
+			want:     "```sh\nhello\nworld\n```",
+		},
+		{
+			name:     "non-empty output exit 2",
+			output:   "boom\n",
+			exitCode: 2,
+			want:     "```sh\nboom\n```\n\nExit code: `2`",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := desktop.FormatBashMarkdown(tc.output, tc.exitCode)
+			if got != tc.want {
+				t.Fatalf("formatBashMarkdown(%q, %d) = %q, want %q", tc.output, tc.exitCode, got, tc.want)
+			}
+		})
+	}
+}

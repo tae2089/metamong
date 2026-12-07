@@ -639,4 +639,26 @@ describe("metamong-chat (Pi RPC)", () => {
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector(".mention-pop")).toBeNull();
   });
+
+  it("renders Korean spacing for step/command counts and omits body when bash output is empty", async () => {
+    listMessages.mockResolvedValue([
+      { id: "u1", role: "user", text: "! ls" },
+      {
+        id: "a1",
+        role: "assistant",
+        text: "",
+        streaming: false,
+        tools: [{ id: "t1", name: "bash", args: "ls", running: false }],
+      },
+    ]);
+    const el = await mount();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelector(".work-toggle")?.textContent).toContain("1단계 완료");
+    expect(el.shadowRoot?.querySelector(".work-group-head")?.textContent).toContain(
+      "1개 명령 실행됨",
+    );
+    expect(el.shadowRoot?.querySelector(".msg-md")).toBeNull();
+  });
 });

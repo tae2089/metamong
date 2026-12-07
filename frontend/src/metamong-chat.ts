@@ -1027,7 +1027,7 @@ export class MetamongChat extends LitElement {
       return `${this.formatDuration(totalMs)} ${msg("work completed")}`;
     }
     if (tools.length > 0) {
-      return `${tools.length} ${msg("steps completed")}`;
+      return msg(str`${tools.length} steps completed`);
     }
     return msg("Thinking completed");
   }
@@ -1062,7 +1062,7 @@ export class MetamongChat extends LitElement {
               ? html`
                   <div class="work-group-head">
                     <span class="tool-icon">${terminalIcon(13)}</span>
-                    <span>${tools.length} ${msg("commands ran")}</span>
+                    <span>${msg(str`${tools.length} commands ran`)}</span>
                     ${allDone ? html`<span class="work-check">${checkIcon(12)}</span>` : ""}
                   </div>
                   <div class="tools">${tools.map((t) => this.renderTool(t))}</div>

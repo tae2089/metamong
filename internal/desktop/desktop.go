@@ -874,16 +874,7 @@ func (s *SessionService) RunBash(sessionID, command string) (pirpc.BashResult, e
 		return pirpc.BashResult{}, err
 	}
 
-	body := strings.TrimRight(res.Output, "\n")
-	var md string
-	if body != "" {
-		md = "```sh\n" + body + "\n```"
-	} else {
-		md = fmt.Sprintf("No output (exit `%d`).", res.ExitCode)
-	}
-	if res.ExitCode != 0 && body != "" {
-		md += fmt.Sprintf("\n\nExit code: `%d`", res.ExitCode)
-	}
+	md := formatBashMarkdown(res.Output, res.ExitCode)
 
 	s.c.mu.Lock()
 	m.chat.messages = append(m.chat.messages, ChatMessage{
@@ -910,6 +901,21 @@ func (s *SessionService) RunBash(sessionID, command string) (pirpc.BashResult, e
 		Messages:  doneSnap,
 	})
 	return res, nil
+}
+
+func formatBashMarkdown(output string, exitCode int) string {
+	body := strings.TrimRight(output, "\n")
+	var md string
+	if body != "" {
+		md = "```sh\n" + body + "\n```"
+	}
+	if exitCode != 0 {
+		if md != "" {
+			md += "\n\n"
+		}
+		md += fmt.Sprintf("Exit code: `%d`", exitCode)
+	}
+	return md
 }
 
 // Interrupt cancels the active generation or tool execution.
