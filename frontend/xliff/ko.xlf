@@ -1554,6 +1554,10 @@
   <source>Copy code</source>
   <target>코드 복사</target>
 </trans-unit>
+<trans-unit id="sf7729633a519b76d">
+  <source>The A2UI payload exceeds the limit of <x id="0" equiv-text="${limit}"/> JSON values.</source>
+  <target>A2UI 메시지 목록이 JSON 값 <x id="0" equiv-text="${limit}"/>개 제한을 초과했어요.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -80,7 +80,7 @@ frontend/src/
 - `kind: "a2ui"` 카드는 `metamong-a2ui-surface`가 그린다. payload는 surface 전체를 그리는 A2UI v1.0 메시지 목록이다(spec §5.1).
 - `MessageProcessor`는 `@a2ui/web_core/v1_0`에서 가져와 `STRICT_VALIDATION`으로 만든다. 검증 오류는 `processMessagesWithErrors`로 받아 카드에 `role="alert"`로 표시한다. 오류가 하나라도 있으면 surface를 그리지 않는다.
 - 카탈로그는 기본 카탈로그를 `Catalog.derive`로 줄인 것이다(`a2ui.ts`). id는 기본 카탈로그와 같다. 외부 URL을 불러오거나 여는 `Image` · `Video` · `AudioPlayer`와 `openUrl` 함수를 뺀다. 그래서 이것을 쓴 payload는 검증 오류가 된다.
-- 메시지를 넣기 전에 payload를 검사한다: 배열이어야 하고, 각 메시지가 가리키는 `surfaceId`는 카드의 `surface_id`와 같아야 한다.
+- 메시지를 넣기 전에 payload가 배열인지, JSON 값이 20,000개 이하인지, 각 메시지가 가리키는 `surfaceId`가 카드의 `surface_id`와 같은지 검사한다.
 - 새 payload(더 큰 `revision`)가 오면 `MessageProcessor`를 새로 만든다. 이전 surface는 통째로 버린다. spec §5.1의 `deleteSurface` 뒤 다시 만들기와 결과가 같다. 입력 중이던 폼 값은 남지 않는다.
 - `@a2ui/lit`의 `<a2ui-surface>`로 그린다. 이 요소는 light DOM에 그리므로 카드의 shadow DOM 안에 들어간다.
 - `MessageProcessor`의 action 리스너가 A2UI 버튼의 `action`(`event`)을 받는다. `metamong-a2ui-surface`는 이를 `metamong-action` 이벤트(`{name, context}`)로 올린다. `context`는 데이터 바인딩(`{"@path": ...}`)이 풀린 값이다. `functionCall` action은 로컬에서 실행되고 이벤트가 되지 않는다.

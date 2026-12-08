@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { MessageProcessor } from "@a2ui/web_core/v1_0";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./metamong-a2ui-surface";
 import type { MetamongA2uiSurface } from "./metamong-a2ui-surface";
 
@@ -85,6 +86,7 @@ function collectActions(el: MetamongA2uiSurface): unknown[] {
 describe("metamong-a2ui-surface", () => {
   afterEach(() => {
     document.body.replaceChildren();
+    vi.restoreAllMocks();
   });
 
   it("draws the components of the payload", async () => {
@@ -141,6 +143,36 @@ describe("metamong-a2ui-surface", () => {
 
     expect(alertText(el)).toContain("createSurface");
   });
+
+  it.each([
+    [9_977, false],
+    [9_978, true],
+  ])(
+    "applies the JSON value limit to the whole message list (%i previous items)",
+    async (count, rejected) => {
+      const processMessages = vi.spyOn(MessageProcessor.prototype, "processMessagesWithErrors");
+      const el = await mount("s", [
+        ...textPayload("s", "Inventory"),
+        ...Object.entries({ current: 10_000, previous: count }).map(([period, length]) => ({
+          version: "1.0",
+          updateDataModel: {
+            surfaceId: "s",
+            path: `/${period}`,
+            value: Array.from({ length }, () => "in stock"),
+          },
+        })),
+      ]);
+
+      if (rejected) {
+        expect(processMessages).not.toHaveBeenCalled();
+        expect(alertText(el)).toContain("20,000");
+        expect(visibleText(el)).not.toContain("Inventory");
+      } else {
+        expect(alertText(el)).toBe("");
+        expect(visibleText(el)).toContain("Inventory");
+      }
+    },
+  );
 
   it("applies later updates in the same list", async () => {
     const el = await mount("s", [

@@ -5,6 +5,8 @@
 const API_URL = process.env.METAMONG_API_URL || "";
 const API_TOKEN = process.env.METAMONG_API_TOKEN || "";
 const PERMISSION_MODE = process.env.METAMONG_PERMISSION_MODE || "auto";
+const A2UI_PAYLOAD_LIMIT =
+  "Keep each A2UI message list to 20,000 JSON values, including the arrays and objects themselves.";
 
 const GATED_TOOLS = new Set(["bash", "edit", "write"]);
 const sessionAllowedTools = new Set();
@@ -141,7 +143,8 @@ export default function metamongExtension(pi) {
             { type: "array" },
           ],
           description:
-            'Payload matching kind: A2UI v1.0 array ("a2ui"), Vega-Lite spec ("vega-lite"), { elements } ("whiteboard"), { columns?, rows } ("table"), { items } ("kpi" / "timeline" / "checklist"), { columns } ("kanban"), { before, after } or { json } ("diff"), { content } ("markdown"), { code } ("mermaid"), { entries } ("logs"), or { month?, events } ("calendar").',
+            'Payload matching kind: A2UI v1.0 array ("a2ui"), Vega-Lite spec ("vega-lite"), { elements } ("whiteboard"), { columns?, rows } ("table"), { items } ("kpi" / "timeline" / "checklist"), { columns } ("kanban"), { before, after } or { json } ("diff"), { content } ("markdown"), { code } ("mermaid"), { entries } ("logs"), or { month?, events } ("calendar"). ' +
+            A2UI_PAYLOAD_LIMIT,
         },
         layout: {
           type: "object",
@@ -212,7 +215,7 @@ export default function metamongExtension(pi) {
         },
         payload: {
           type: "array",
-          description: "A2UI v1.0 message list containing input components.",
+          description: `A2UI v1.0 message list containing input components. ${A2UI_PAYLOAD_LIMIT}`,
         },
         page: {
           type: "string",

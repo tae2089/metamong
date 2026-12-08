@@ -37,6 +37,7 @@ agent payload는 **신뢰하지 않는 입력**이다.
   - payload 안의 스크립트, 임의 HTML, 외부 URL을 렌더링하지 않는다.
 - A2UI 위험 요소:
   - 기본 카탈로그의 `Image` · `Video` · `AudioPlayer`는 payload의 URL을 불러오고, `openUrl` 함수는 URL을 연다. 캔버스는 이 셋과 `openUrl`을 뺀 카탈로그로 검증하고 그린다 ([`frontend.md`](frontend.md) §3). 백엔드는 아직 A2UI 내용을 검사하지 않는다.
+  - A2UI가 의존하는 Zod 3에는 검증 중 메모리 사용량을 제한하는 [보안 패치](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)가 npm에 출시되지 않았다. 캔버스는 검증 전에 카드 하나의 메시지 목록에 포함된 JSON 값을 20,000개로 제한한다(spec §5.1). 저장된 카드를 복원할 때도 같은 검사를 적용한다.
   - `MessageProcessor`는 `STRICT_VALIDATION`으로 만든다. 기본 검증은 카탈로그에 없는 컴포넌트도 통과시킨다.
 - Vega-Lite 위험 요소:
   - `data.url`을 막는다. 데이터는 spec 안의 `values`만 허용한다. 세 곳에서 막는다: 백엔드 검사(`surface.Surface.Validate`)와 프론트엔드의 그리기 전 검사가 `url` 키가 있는 spec을 거절하고, vega-embed loader가 모든 `load` · `sanitize`를 거절한다 ([`frontend.md`](frontend.md) §4).

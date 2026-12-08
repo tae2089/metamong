@@ -644,6 +644,7 @@ MCP 서버는 연결 응답(`initialize`)의 `instructions`에 안내문을 담�
 - 각 메시지의 `version`은 `"1.0"`이다(`"v1.0"` 아님). `version`이 없으면 거부된다.
 - 컴포넌트 id는 식별자 문자만 쓴다(UAX #31). `submit-label`처럼 하이픈이 든 id는 거부된다.
 - 메시지 목록 중 하나라도 검증에 실패하면 목록 전체가 적용되지 않는다.
+- 캔버스는 A2UI 검증 전에 메시지 목록 전체에 포함된 JSON 값(배열과 객체 자체 포함)을 센다. 20,000개를 넘으면 카드를 그리지 않고 카드에 오류를 표시한다.
 - 카탈로그는 A2UI 기본 카탈로그(`catalogId`: `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`)다. 단 외부 URL을 불러오거나 여는 `Image` · `Video` · `AudioPlayer` 컴포넌트와 `openUrl` 함수는 뺀다. 이것을 쓰면 캔버스가 그 카드에 오류를 보인다. 지금은 백엔드가 A2UI 내용을 검사하지 않으므로 도구 결과는 성공이다.
 
 도구 설명에 위 규칙을 적는다.
