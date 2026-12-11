@@ -1,8 +1,9 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import "../canvas/metamong-canvas";
-import type { WaitingForm } from "../canvas/metamong-canvas";
+import type { AskAboutCardDetail, WaitingForm } from "../canvas/metamong-canvas";
 import "../chat/metamong-chat";
+import type { CardRefChip } from "../chat/chat-composer";
 import type { CanvasAgentRequest } from "../canvas/metamong-surface-card";
 import { controls } from "../lib/styles";
 import { sendMessage, type SessionInfo, type SessionStatus } from "../lib/wails";
@@ -53,6 +54,14 @@ export class MetamongSession extends LitElement {
 
   private dragStartX = 0;
   private dragStartWidth = defaultPanelWidth;
+  private pendingChatActions: Array<
+    (
+      chat: HTMLElement & {
+        attachCardRef?: (ref: CardRefChip) => void;
+        insertTemplate?: (text: string) => void;
+      },
+    ) => void
+  > = [];
 
   constructor() {
     super();
@@ -127,6 +136,67 @@ export class MetamongSession extends LitElement {
     chat?.focusInput?.();
   }
 
+  public toggleCanvasLock(): void {
+    const canvas = this.renderRoot.querySelector("metamong-canvas") as
+      (HTMLElement & { toggleLayoutLock?: () => void }) | null;
+    canvas?.toggleLayoutLock?.();
+  }
+
+  protected override updated(): void {
+    if (this.panelOpen && this.pendingChatActions.length > 0) {
+      const chat = this.renderRoot.querySelector("metamong-chat") as
+        | (HTMLElement & {
+            attachCardRef?: (ref: CardRefChip) => void;
+            insertTemplate?: (text: string) => void;
+          })
+        | null;
+      if (chat) {
+        const actions = this.pendingChatActions.splice(0);
+        for (const fn of actions) fn(chat);
+      }
+    }
+  }
+
+  private ensureChatOpen(
+    thenRun: (
+      chat: HTMLElement & {
+        attachCardRef?: (ref: CardRefChip) => void;
+        insertTemplate?: (text: string) => void;
+      },
+    ) => void,
+  ): void {
+    const chat = this.panelOpen
+      ? (this.renderRoot.querySelector("metamong-chat") as
+          | (HTMLElement & {
+              attachCardRef?: (ref: CardRefChip) => void;
+              insertTemplate?: (text: string) => void;
+            })
+          | null)
+      : null;
+    if (chat) {
+      thenRun(chat);
+      return;
+    }
+    this.pendingChatActions.push(thenRun);
+    if (!this.panelOpen) {
+      this.dispatchEvent(new CustomEvent("open-chat-panel", { bubbles: true, composed: true }));
+    }
+  }
+
+  private handleAskAboutCard(e: CustomEvent<AskAboutCardDetail>): void {
+    const { surface, displayTitle, reference } = e.detail;
+    this.ensureChatOpen((chat) => {
+      chat.attachCardRef?.({ id: surface.id, title: displayTitle, reference });
+    });
+  }
+
+  private handleApplyTemplate(e: CustomEvent<string>): void {
+    const promptText = e.detail;
+    this.ensureChatOpen((chat) => {
+      chat.insertTemplate?.(promptText);
+    });
+  }
+
   private focusWaitingForm(form: WaitingForm): void {
     const canvas = this.renderRoot.querySelector("metamong-canvas") as
       (HTMLElement & { focusForm?: (f: WaitingForm) => void }) | null;
@@ -160,12 +230,13 @@ export class MetamongSession extends LitElement {
           }
           <metamong-canvas
             .sessionId=${this.sessionId}
-            .agentStatus=${this.status}
-            .liveCanvasSend=${true}
+            .sessionStatus=${this.status}
             @waiting-forms=${(e: CustomEvent<WaitingForm[]>) => {
               this.waitingForms = e.detail;
             }}
             @canvas-agent-request=${this.handleCanvasAgentRequest}
+            @ask-about-card=${this.handleAskAboutCard}
+            @apply-dashboard-template=${this.handleApplyTemplate}
           ></metamong-canvas>
         </section>
 

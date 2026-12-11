@@ -95,6 +95,8 @@ export class MetamongSurfaceCard extends LitElement {
   static override properties = {
     sessionId: { attribute: false },
     surface: { attribute: false },
+    displayTitle: { attribute: false },
+    collapsed: { type: Boolean, reflect: true },
     movable: { attribute: false },
     formSendState: { attribute: false },
     actionError: { state: true },
@@ -109,6 +111,10 @@ export class MetamongSurfaceCard extends LitElement {
   /** The session that owns the surface; form events carry it. */
   declare sessionId: string;
   declare surface: Surface;
+  /** Optional user-defined title override shown in the card header. */
+  declare displayTitle: string | undefined;
+  /** Whether the card body is collapsed to show only the header. */
+  declare collapsed: boolean;
   /** The card can be dragged and resized on the canvas grid (spec §4.9). */
   declare movable: boolean;
   declare formSendState: FormSendState | undefined;
@@ -151,6 +157,9 @@ export class MetamongSurfaceCard extends LitElement {
         user-select: none;
         touch-action: none;
       }
+      :host([collapsed]) header {
+        margin-bottom: 0;
+      }
       /* The box size comes from the grid; content larger than it scrolls. */
       .body {
         flex: 1;
@@ -187,6 +196,7 @@ export class MetamongSurfaceCard extends LitElement {
   constructor() {
     super();
     this.sessionId = "";
+    this.collapsed = false;
     this.movable = true;
     this.actionError = "";
     this.agentDraft = "";
@@ -272,48 +282,65 @@ export class MetamongSurfaceCard extends LitElement {
     }, 250);
   };
 
+  /** Returns the serialized SVG markup when this card renders a Vega-Lite SVG chart. */
+  public getRenderedSvg(): string | undefined {
+    const chart = this.renderRoot.querySelector("metamong-vega-chart");
+    const svg = chart?.shadowRoot?.querySelector("svg");
+    if (!svg) return undefined;
+    return new XMLSerializer().serializeToString(svg);
+  }
+
   override render() {
     const actionError =
       this.actionError === blockedAgentRequest ? this.agentBlocked() : this.actionError;
     const error = actionError || this.sendState.error || this.apiState?.error;
+    const heading = this.displayTitle || this.surface.title || this.surface.id;
     return html`
       <header @pointerdown=${this.onGrabTitle}>
-        <h2>${this.surface.title || this.surface.id}</h2>
+        <h2>${heading}</h2>
         ${this.renderInputControls()}
         <slot name="header-actions"></slot>
       </header>
-      <div class="body" @metamong-payload-edit=${this.onPayloadEdit}>
-        ${this.renderBody()}
-        ${this.agentRequestSent ? html`<p role="status">${msg("Claude received the request.")}</p>` : null}
-        ${this.agentRequestPending ? html`<p role="status">${msg("Checking that Claude received the request…")}</p>` : null}
-        ${this.apiState?.pending ? html`<p role="status">${msg("Calling the API…")}</p>` : null}
-        ${
-          this.apiState?.lastSuccess
-            ? html`<p class="input-status">
-                ${msg("Last successful call")}
-                <time datetime=${this.apiState.lastSuccess.toISOString()}
-                  >${this.apiState.lastSuccess.toLocaleTimeString()}</time
-                >
-              </p>`
-            : null
-        }
-        ${
-          this.apiState?.retry
-            ? html`<button type="button" @click=${this.retryAPI}>${msg("Retry API call")}</button>`
-            : null
-        }
-        ${this.renderAgentDraft()}
-        ${error ? html`<p class="error" role="alert">${error}</p>` : null}
-      </div>
       ${
-        this.movable
-          ? html`<div
-              class="resize"
-              aria-label=${msg("Card size")}
-              data-tooltip=${msg("Card size")}
-              @pointerdown=${this.onGrabCorner}
-            ></div>`
-          : null
+        this.collapsed
+          ? null
+          : html`
+              <div class="body" @metamong-payload-edit=${this.onPayloadEdit}>
+                ${this.renderBody()}
+                ${this.agentRequestSent ? html`<p role="status">${msg("Claude received the request.")}</p>` : null}
+                ${this.agentRequestPending ? html`<p role="status">${msg("Checking that Claude received the request…")}</p>` : null}
+                ${this.apiState?.pending ? html`<p role="status">${msg("Calling the API…")}</p>` : null}
+                ${
+                  this.apiState?.lastSuccess
+                    ? html`<p class="input-status">
+                        ${msg("Last successful call")}
+                        <time datetime=${this.apiState.lastSuccess.toISOString()}
+                          >${this.apiState.lastSuccess.toLocaleTimeString()}</time
+                        >
+                      </p>`
+                    : null
+                }
+                ${
+                  this.apiState?.retry
+                    ? html`<button type="button" @click=${this.retryAPI}>
+                        ${msg("Retry API call")}
+                      </button>`
+                    : null
+                }
+                ${this.renderAgentDraft()}
+                ${error ? html`<p class="error" role="alert">${error}</p>` : null}
+              </div>
+              ${
+                this.movable
+                  ? html`<div
+                      class="resize"
+                      aria-label=${msg("Card size")}
+                      data-tooltip=${msg("Card size")}
+                      @pointerdown=${this.onGrabCorner}
+                    ></div>`
+                  : null
+              }
+            `
       }
       ${this.tooltip.render()}
     `;
@@ -491,9 +518,16 @@ export class MetamongSurfaceCard extends LitElement {
   }
 
   private onGrabTitle = (e: PointerEvent) => {
-    // A press on a title button is a click, not a drag.
-    const onButton = e.composedPath().some((t) => t instanceof HTMLButtonElement);
-    if (!onButton) this.grab(e, "move");
+    // A press on an interactive header control is a click, not a drag.
+    const onControl = e
+      .composedPath()
+      .some(
+        (t) =>
+          t instanceof HTMLButtonElement ||
+          t instanceof HTMLInputElement ||
+          (t instanceof HTMLElement && t.tagName === "SUMMARY"),
+      );
+    if (!onControl) this.grab(e, "move");
   };
 
   private onGrabCorner = (e: PointerEvent) => {

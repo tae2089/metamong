@@ -8,8 +8,15 @@ import { filterSlashCommands, formatDuration, type ComposerMenu } from "./chat-c
 import {
   renderChatComposer,
   renderPermissionsPanel,
+  type CardRefChip,
   type ChatComposerRenderCtx,
 } from "./chat-composer";
+import {
+  addPromptSnippet,
+  deletePromptSnippet,
+  listPromptSnippets,
+  type PromptSnippet,
+} from "../lib/prompt-snippets";
 import { renderChatMessage, type ChatMessageRenderCtx } from "./chat-message";
 import "../components/metamong-find-bar";
 import type { MetamongFindBar } from "../components/metamong-find-bar";
@@ -62,6 +69,12 @@ export class MetamongChat extends LitElement {
     forkCandidates: { state: true },
     draft: { state: true },
     attachments: { state: true },
+    cardRefs: { state: true },
+    queuedMessages: { state: true },
+    snippets: { state: true },
+    snippetTitle: { state: true },
+    snippetContent: { state: true },
+    expandedComposer: { state: true },
     sending: { state: true },
     error: { state: true },
     openMenu: { state: true },
@@ -94,6 +107,12 @@ export class MetamongChat extends LitElement {
   declare private forkCandidates: ForkMessage[];
   declare private draft: string;
   declare private attachments: { name: string; path: string; previewUrl?: string }[];
+  declare private cardRefs: CardRefChip[];
+  declare private queuedMessages: string[];
+  declare private snippets: PromptSnippet[];
+  declare private snippetTitle: string;
+  declare private snippetContent: string;
+  declare private expandedComposer: boolean;
   declare private sending: boolean;
   declare private error: string;
   declare private openMenu: ComposerMenu;
@@ -140,6 +159,12 @@ export class MetamongChat extends LitElement {
     this.forkCandidates = [];
     this.draft = "";
     this.attachments = [];
+    this.cardRefs = [];
+    this.queuedMessages = [];
+    this.snippets = listPromptSnippets();
+    this.snippetTitle = "";
+    this.snippetContent = "";
+    this.expandedComposer = false;
     this.sending = false;
     this.error = "";
     this.openMenu = "none";
@@ -203,6 +228,74 @@ export class MetamongChat extends LitElement {
     ta?.focus();
   }
 
+  /** Attaches a canvas card reference chip to the composer and focuses input. */
+  public attachCardRef(ref: CardRefChip): void {
+    if (!this.cardRefs.some((c) => c.id === ref.id)) {
+      this.cardRefs = [...this.cardRefs, ref];
+    }
+    void this.updateComplete.then(() => this.focusInput());
+  }
+
+  /** Inserts a prompt template into the composer and focuses input. */
+  public insertTemplate(promptText: string): void {
+    this.draft = this.draft.trim() ? `${this.draft.trimEnd()}\n\n${promptText}` : promptText;
+    this.saveDraftToStorage();
+    void this.updateComplete.then(() => {
+      this.syncTextareaHeight();
+      this.focusInput();
+    });
+  }
+
+  private draftStorageKey(): string {
+    return this.sessionId ? `metamong.chatDraft.${this.sessionId}` : "";
+  }
+
+  private loadDraftFromStorage(): void {
+    const key = this.draftStorageKey();
+    if (!key) return;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) this.draft = saved;
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private saveDraftToStorage(): void {
+    const key = this.draftStorageKey();
+    if (!key) return;
+    try {
+      if (this.draft) localStorage.setItem(key, this.draft);
+      else localStorage.removeItem(key);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private async flushNextQueued(): Promise<void> {
+    if (
+      this.sending ||
+      this.status === "working" ||
+      this.status === "closed" ||
+      this.status === "exited"
+    ) {
+      return;
+    }
+    if (this.queuedMessages.length === 0) return;
+    const [next, ...rest] = this.queuedMessages;
+    this.queuedMessages = rest;
+    this.sending = true;
+    this.scrollToBottom(true);
+    try {
+      await sendMessage(this.sessionId, next);
+    } catch (err) {
+      this.queuedMessages = [next, ...this.queuedMessages];
+      this.error = errorText(err);
+    } finally {
+      this.sending = false;
+    }
+  }
+
   private handleWindowKeyDown = (e: KeyboardEvent): void => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
       if (this.closest("[hidden]")) return;
@@ -262,6 +355,10 @@ export class MetamongChat extends LitElement {
       this.stickToBottom = true;
       this.showScrollBottom = false;
       this.promptHistory = [];
+      this.cardRefs = [];
+      this.queuedMessages = [];
+      this.draft = "";
+      this.loadDraftFromStorage();
       this.resetHistoryNav();
       void this.loadSessionData();
     } else if (
@@ -275,6 +372,9 @@ export class MetamongChat extends LitElement {
     }
     if (changed.has("status")) {
       this.syncElapsedTimer();
+      if (this.status === "done" || this.status === "idle") {
+        void this.flushNextQueued();
+      }
     }
     if (changed.has("messages") && this.findOpen && this.findQuery) {
       this.runFind(false);
@@ -394,9 +494,9 @@ export class MetamongChat extends LitElement {
     });
   }
 
-  private async handleSend(mode: "send" | "steer" = "send"): Promise<void> {
+  private async handleSend(mode: "send" | "steer" | "queue" = "send"): Promise<void> {
     const raw = this.draft.trim();
-    if (!raw && this.attachments.length === 0) return;
+    if (!raw && this.attachments.length === 0 && this.cardRefs.length === 0) return;
     if (this.status === "closed") return;
 
     this.error = "";
@@ -406,6 +506,7 @@ export class MetamongChat extends LitElement {
     this.mentionEnd = -1;
     if (raw === "/clear") {
       this.draft = "";
+      this.saveDraftToStorage();
       this.resetHistoryNav();
       if (await confirmConversationClear()) {
         await this.runAction(() => clearSession(this.sessionId));
@@ -415,12 +516,14 @@ export class MetamongChat extends LitElement {
     if (raw === "/compact" || raw.startsWith("/compact ")) {
       const instr = raw.slice("/compact".length).trim();
       this.draft = "";
+      this.saveDraftToStorage();
       this.resetHistoryNav();
       await this.runAction(() => compactSession(this.sessionId, instr));
       return;
     }
     if (raw === "/fork") {
       this.draft = "";
+      this.saveDraftToStorage();
       this.resetHistoryNav();
       await this.openForkMenu();
       return;
@@ -430,6 +533,7 @@ export class MetamongChat extends LitElement {
       if (!cmd) return;
       const prevDraft = this.draft;
       this.draft = "";
+      this.saveDraftToStorage();
       this.sending = true;
       try {
         await runBash(this.sessionId, cmd);
@@ -437,6 +541,7 @@ export class MetamongChat extends LitElement {
         this.resetHistoryNav();
       } catch (err) {
         this.draft = prevDraft;
+        this.saveDraftToStorage();
         this.error = errorText(err);
       } finally {
         this.sending = false;
@@ -445,15 +550,33 @@ export class MetamongChat extends LitElement {
     }
 
     let text = raw;
+    if (this.cardRefs.length > 0) {
+      const refs = this.cardRefs.map((c) => c.reference).join("\n");
+      text = text ? `${refs}\n\n${text}` : refs;
+    }
     if (this.attachments.length > 0) {
       const lines = this.attachments.map((a) => a.path).join("\n");
       text = text ? `${text}\n\nAttached files:\n${lines}` : `Attached files:\n${lines}`;
     }
 
+    if (mode === "queue" && this.status === "working") {
+      this.queuedMessages = [...this.queuedMessages, text];
+      this.draft = "";
+      this.saveDraftToStorage();
+      this.cardRefs = [];
+      this.revokeAllPreviews(this.attachments);
+      this.attachments = [];
+      this.resetHistoryNav();
+      return;
+    }
+
     const prevDraft = this.draft;
     const prevAttachments = this.attachments;
+    const prevCardRefs = this.cardRefs;
     this.draft = "";
+    this.saveDraftToStorage();
     this.attachments = [];
+    this.cardRefs = [];
     this.sending = true;
     this.scrollToBottom(true);
     try {
@@ -469,7 +592,9 @@ export class MetamongChat extends LitElement {
       this.revokeAllPreviews(prevAttachments);
     } catch (err) {
       this.draft = prevDraft;
+      this.saveDraftToStorage();
       this.attachments = prevAttachments;
+      this.cardRefs = prevCardRefs;
       this.error = errorText(err);
     } finally {
       this.sending = false;
@@ -547,6 +672,7 @@ export class MetamongChat extends LitElement {
   private async handleInput(e: Event): Promise<void> {
     const target = e.target as HTMLTextAreaElement;
     this.draft = target.value;
+    this.saveDraftToStorage();
     this.resetHistoryNav();
     this.slashIndex = 0;
     this.slashDismissed = false;
@@ -928,6 +1054,12 @@ export class MetamongChat extends LitElement {
       sending: this.sending,
       draft: this.draft,
       attachments: this.attachments,
+      cardRefs: this.cardRefs,
+      queuedMessages: this.queuedMessages,
+      snippets: this.snippets,
+      snippetTitle: this.snippetTitle,
+      snippetContent: this.snippetContent,
+      expandedComposer: this.expandedComposer,
       draggingFiles: this.draggingFiles,
       openMenu: this.openMenu,
       models: this.visibleModels(),
@@ -957,6 +1089,35 @@ export class MetamongChat extends LitElement {
       onRemoveAttachment: (idx) => {
         this.revokeAllPreviews([this.attachments[idx]]);
         this.attachments = this.attachments.filter((_, j) => j !== idx);
+      },
+      onRemoveCardRef: (id) => {
+        this.cardRefs = this.cardRefs.filter((c) => c.id !== id);
+      },
+      onRemoveQueued: (idx) => {
+        this.queuedMessages = this.queuedMessages.filter((_, j) => j !== idx);
+      },
+      onSelectSnippet: (snippet) => {
+        this.insertTemplate(snippet.content);
+      },
+      onSnippetTitleChange: (val) => {
+        this.snippetTitle = val;
+      },
+      onSnippetContentChange: (val) => {
+        this.snippetContent = val;
+      },
+      onAddSnippet: () => {
+        if (!this.snippetTitle.trim() || !this.snippetContent.trim()) return;
+        addPromptSnippet(this.snippetTitle, this.snippetContent);
+        this.snippets = listPromptSnippets();
+        this.snippetTitle = "";
+        this.snippetContent = "";
+      },
+      onDeleteSnippet: (id) => {
+        deletePromptSnippet(id);
+        this.snippets = listPromptSnippets();
+      },
+      onToggleExpandComposer: () => {
+        this.expandedComposer = !this.expandedComposer;
       },
       onSetDraggingFiles: (dragging) => {
         this.draggingFiles = dragging;

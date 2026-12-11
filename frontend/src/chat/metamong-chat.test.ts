@@ -661,4 +661,63 @@ describe("metamong-chat (Pi RPC)", () => {
     );
     expect(el.shadowRoot?.querySelector(".msg-md")).toBeNull();
   });
+
+  it("attaches card references, persists draft per session, toggles expanded composer, and inserts snippets", async () => {
+    const el = await mount();
+    el.attachCardRef({
+      id: "rev_chart",
+      title: "Revenue",
+      reference: "[Card: Revenue | id=rev_chart | kind=vega-lite]",
+    });
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".card-ref-chip")?.textContent).toContain("Revenue");
+
+    // Expand composer toggle
+    const expandBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(".expand-btn");
+    expect(expandBtn).not.toBeNull();
+    expandBtn?.click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".composer-box.expanded")).not.toBeNull();
+
+    // Insert snippet from menu
+    const snippetBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(".snippet-btn");
+    snippetBtn?.click();
+    await el.updateComplete;
+    const firstSnippet = el.shadowRoot?.querySelector<HTMLButtonElement>(".snippet-opt");
+    expect(firstSnippet).not.toBeNull();
+    firstSnippet?.click();
+    await el.updateComplete;
+    expect(localStorage.getItem("metamong.chatDraft.s1")).toBeTruthy();
+
+    // Send includes card reference and clears draft
+    const sendBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(".send-btn");
+    sendBtn?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    expect(sendMessage).toHaveBeenCalledWith(
+      "s1",
+      expect.stringContaining("[Card: Revenue | id=rev_chart | kind=vega-lite]"),
+    );
+    expect(localStorage.getItem("metamong.chatDraft.s1")).toBeNull();
+  });
+
+  it("queues messages while working and sends them automatically when status becomes done", async () => {
+    const el = await mount(makeSession({ status: "working" }));
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    ta.value = "Follow-up task";
+    ta.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const queueBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(".queue-btn");
+    expect(queueBtn).not.toBeNull();
+    queueBtn?.click();
+    await el.updateComplete;
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(el.shadowRoot?.querySelector(".queue-bar")?.textContent).toContain("Follow-up task");
+
+    el.status = "done";
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendMessage).toHaveBeenCalledWith("s1", "Follow-up task");
+  });
 });

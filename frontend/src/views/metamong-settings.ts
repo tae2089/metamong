@@ -2,6 +2,12 @@ import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import { errorText } from "../lib/errors";
 import { preferredLocale, setLocale } from "../lib/i18n";
+import {
+  THEME_CHANGE_EVENT,
+  readThemePreference,
+  setThemePreference,
+  type ThemePreference,
+} from "../lib/theme";
 import "./metamong-api-settings";
 import { controls } from "../lib/styles";
 import {
@@ -40,6 +46,7 @@ export class MetamongSettings extends LitElement {
     modelQuery: { state: true },
     keyDrafts: { state: true },
     busyProvider: { state: true },
+    themePref: { state: true },
   };
 
   declare private activeTab: SettingsTab;
@@ -55,6 +62,7 @@ export class MetamongSettings extends LitElement {
   declare private modelQuery: string;
   declare private keyDrafts: Record<string, string>;
   declare private busyProvider: string;
+  declare private themePref: ThemePreference;
 
   constructor() {
     super();
@@ -87,11 +95,25 @@ export class MetamongSettings extends LitElement {
     this.modelQuery = "";
     this.keyDrafts = {};
     this.busyProvider = "";
+    this.themePref = readThemePreference();
   }
+
+  private onThemeChanged = (e: Event): void => {
+    const detail = (e as CustomEvent<ThemePreference>).detail;
+    if (detail === "system" || detail === "dark" || detail === "light") {
+      this.themePref = detail;
+    }
+  };
 
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener(THEME_CHANGE_EVENT, this.onThemeChanged);
     void this.load();
+  }
+
+  override disconnectedCallback(): void {
+    window.removeEventListener(THEME_CHANGE_EVENT, this.onThemeChanged);
+    super.disconnectedCallback();
   }
 
   private async load(): Promise<void> {
@@ -249,6 +271,26 @@ export class MetamongSettings extends LitElement {
             <option value="">${msg("System default")}</option>
             <option value="ko">한국어</option>
             <option value="en">English</option>
+          </select>
+        </div>
+
+        <div class="field-row">
+          <div class="field-info">
+            <label for="s-theme">${msg("Appearance")}</label>
+            <span class="hint">${msg("Switch between dark, light, or system theme.")}</span>
+          </div>
+          <select
+            id="s-theme"
+            .value=${this.themePref}
+            @change=${(e: Event) => {
+              const val = (e.target as HTMLSelectElement).value as ThemePreference;
+              this.themePref = val;
+              setThemePreference(val);
+            }}
+          >
+            <option value="system">${msg("System default")}</option>
+            <option value="dark">${msg("Dark")}</option>
+            <option value="light">${msg("Light")}</option>
           </select>
         </div>
 

@@ -1,9 +1,11 @@
 import { preferredLocale, setLocale } from "./lib/i18n";
+import { initTheme } from "./lib/theme";
 
 // The language is set before any component module loads, so module-level
 // msg() calls see it too. It does not change while the app runs (spec §4.14).
 // If the translation cannot load, the app still starts in English.
 async function start(): Promise<void> {
+  initTheme();
   const locale = preferredLocale(navigator.languages);
   try {
     await setLocale(locale);

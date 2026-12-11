@@ -15,9 +15,13 @@ import {
 import "./metamong-api-settings";
 import "./metamong-mods";
 import type { PromoteModTarget } from "./metamong-mods";
+import "../components/metamong-command-palette";
+import type { PaletteCommand } from "../components/metamong-command-palette";
 import "../components/metamong-notices";
+import "../components/metamong-shortcuts-modal";
 import "./metamong-session";
 import "./metamong-settings";
+import { setThemePreference } from "../lib/theme";
 import { TooltipController, tooltipStyles } from "../components/tooltip";
 import {
   addNotice,
@@ -68,6 +72,59 @@ function sessionTitle(title: string): string {
 const sidebarKey = "metamong.leftSidebar";
 const panelKey = "metamong.agentPanel";
 const titlesKey = "metamong.sessionTitles";
+const pinnedKey = "metamong.pinnedSessions";
+const recentClosedKey = "metamong.recentClosedSessions";
+
+interface RecentClosedSession {
+  id: string;
+  title: string;
+  closedAt: string;
+}
+
+function readPinnedSessions(): string[] {
+  try {
+    const raw = localStorage.getItem(pinnedKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePinnedSessions(ids: string[]): void {
+  try {
+    localStorage.setItem(pinnedKey, JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readRecentClosed(): RecentClosedSession[] {
+  try {
+    const raw = localStorage.getItem(recentClosedKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is RecentClosedSession =>
+        typeof x === "object" &&
+        x !== null &&
+        typeof (x as RecentClosedSession).id === "string" &&
+        typeof (x as RecentClosedSession).title === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentClosed(items: RecentClosedSession[]): void {
+  try {
+    localStorage.setItem(recentClosedKey, JSON.stringify(items.slice(0, 10)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readSessionTitles(): Record<string, string> {
   try {
@@ -123,6 +180,11 @@ export class MetamongApp extends LitElement {
     customTitles: { state: true },
     editingSessionId: { state: true },
     editingTitle: { state: true },
+    pinnedIds: { state: true },
+    recentClosed: { state: true },
+    focusMode: { state: true },
+    showCommandPalette: { state: true },
+    showShortcuts: { state: true },
   };
 
   declare private sessions: SessionInfo[];
@@ -140,6 +202,11 @@ export class MetamongApp extends LitElement {
   declare private customTitles: Record<string, string>;
   declare private editingSessionId: string;
   declare private editingTitle: string;
+  declare private pinnedIds: string[];
+  declare private recentClosed: RecentClosedSession[];
+  declare private focusMode: boolean;
+  declare private showCommandPalette: boolean;
+  declare private showShortcuts: boolean;
   private offSession?: () => void;
 
   constructor() {
@@ -157,6 +224,11 @@ export class MetamongApp extends LitElement {
     this.customTitles = readSessionTitles();
     this.editingSessionId = "";
     this.editingTitle = "";
+    this.pinnedIds = readPinnedSessions();
+    this.recentClosed = readRecentClosed();
+    this.focusMode = false;
+    this.showCommandPalette = false;
+    this.showShortcuts = false;
   }
 
   override connectedCallback(): void {
@@ -175,6 +247,27 @@ export class MetamongApp extends LitElement {
 
   private handleGlobalKeyDown = (e: KeyboardEvent): void => {
     const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      this.showCommandPalette = !this.showCommandPalette;
+      if (this.showCommandPalette) {
+        this.showShortcuts = false;
+      }
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key === "/") {
+      e.preventDefault();
+      this.showShortcuts = !this.showShortcuts;
+      if (this.showShortcuts) {
+        this.showCommandPalette = false;
+      }
+      return;
+    }
+    if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      this.focusMode = !this.focusMode;
+      return;
+    }
     if (mod && !e.altKey && !e.shiftKey && e.key === ",") {
       e.preventDefault();
       this.showSettings = !this.showSettings;
@@ -209,11 +302,35 @@ export class MetamongApp extends LitElement {
       });
       return;
     }
-    if (e.key === "Escape" && (this.showSettings || this.showMods || this.showAPISettings)) {
-      this.showSettings = false;
-      this.showMods = false;
-      this.showAPISettings = false;
-      this.promoteTarget = undefined;
+    if (
+      e.key === "Escape" &&
+      (this.showSettings ||
+        this.showMods ||
+        this.showAPISettings ||
+        this.showCommandPalette ||
+        this.showShortcuts ||
+        this.focusMode)
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (this.showCommandPalette) {
+        this.showCommandPalette = false;
+        return;
+      }
+      if (this.showShortcuts) {
+        this.showShortcuts = false;
+        return;
+      }
+      if (this.showSettings || this.showMods || this.showAPISettings) {
+        this.showSettings = false;
+        this.showMods = false;
+        this.showAPISettings = false;
+        this.promoteTarget = undefined;
+        return;
+      }
+      if (this.focusMode) {
+        this.focusMode = false;
+      }
     }
   };
 
@@ -247,6 +364,12 @@ export class MetamongApp extends LitElement {
     const prev = this.sessions.find((s) => s.session_id === next.session_id);
     if (next.status === "closed") {
       clearLayouts(next.session_id);
+      try {
+        localStorage.removeItem(`metamong.canvasPrefs.${next.session_id}`);
+        localStorage.removeItem(`metamong.chatDraft.${next.session_id}`);
+      } catch {
+        // ignore storage errors
+      }
       this.sessions = this.sessions.filter((s) => s.session_id !== next.session_id);
       if (this.activeId === next.session_id) {
         this.activeId = this.sessions[0]?.session_id ?? "";
@@ -343,8 +466,26 @@ export class MetamongApp extends LitElement {
   }
 
   private async handleClose(sessionId: string): Promise<void> {
+    const closing = this.sessions.find((s) => s.session_id === sessionId);
+    const title = closing ? this.displayTitle(closing) : "";
     try {
       await closeSession(sessionId);
+      if (title) {
+        const entry: RecentClosedSession = {
+          id: `${sessionId}_${Date.now()}`,
+          title,
+          closedAt: new Date().toISOString(),
+        };
+        this.recentClosed = [entry, ...this.recentClosed.filter((r) => r.title !== title)].slice(
+          0,
+          10,
+        );
+        writeRecentClosed(this.recentClosed);
+      }
+      if (this.pinnedIds.includes(sessionId)) {
+        this.pinnedIds = this.pinnedIds.filter((id) => id !== sessionId);
+        writePinnedSessions(this.pinnedIds);
+      }
       if (sessionId in this.customTitles) {
         const next = Object.fromEntries(
           Object.entries(this.customTitles).filter(([k]) => k !== sessionId),
@@ -357,6 +498,156 @@ export class MetamongApp extends LitElement {
         await showError(msg("Could not close session"), errorText(err));
       }
     }
+  }
+
+  private togglePinSession(sessionId: string): void {
+    if (this.pinnedIds.includes(sessionId)) {
+      this.pinnedIds = this.pinnedIds.filter((id) => id !== sessionId);
+    } else {
+      this.pinnedIds = [sessionId, ...this.pinnedIds];
+    }
+    writePinnedSessions(this.pinnedIds);
+  }
+
+  private async restoreClosedSession(item: RecentClosedSession): Promise<void> {
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      const id = await newSession();
+      this.activeId = id;
+      const nextTitles = { ...this.customTitles, [id]: item.title };
+      this.customTitles = nextTitles;
+      writeSessionTitles(nextTitles);
+      this.recentClosed = this.recentClosed.filter((r) => r.id !== item.id);
+      writeRecentClosed(this.recentClosed);
+    } catch (err) {
+      if (!isAppClosing(err)) {
+        await showError(msg("Could not start session"), errorText(err));
+      }
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private sortedFilteredSessions(): SessionInfo[] {
+    const q = this.sessionQuery.trim().toLowerCase();
+    const list = this.sessions.filter((s) => !q || this.displayTitle(s).toLowerCase().includes(q));
+    const pinSet = new Set(this.pinnedIds);
+    return [...list].sort((a, b) => {
+      const pa = pinSet.has(a.session_id) ? 0 : 1;
+      const pb = pinSet.has(b.session_id) ? 0 : 1;
+      return pa - pb;
+    });
+  }
+
+  private buildPaletteCommands(): PaletteCommand[] {
+    const cmds: PaletteCommand[] = [
+      {
+        id: "new-session",
+        label: msg("New session"),
+        category: msg("Session"),
+        shortcut: "⌘N",
+        run: () => void this.handleNewSession(),
+      },
+      {
+        id: "toggle-focus",
+        label: this.focusMode ? msg("Exit dashboard focus mode") : msg("Dashboard focus mode"),
+        category: msg("View"),
+        shortcut: "⌘⇧F",
+        run: () => {
+          this.focusMode = !this.focusMode;
+        },
+      },
+      {
+        id: "toggle-sidebar",
+        label: this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar"),
+        category: msg("View"),
+        shortcut: "⌘B",
+        run: () => this.toggleSidebar(),
+      },
+      {
+        id: "toggle-panel",
+        label: this.panelOpen ? msg("Hide chat panel") : msg("Show chat panel"),
+        category: msg("View"),
+        shortcut: "⌘⇧B",
+        run: () => this.togglePanel(),
+      },
+      {
+        id: "toggle-canvas-lock",
+        label: msg("Toggle canvas layout lock"),
+        category: msg("Canvas"),
+        run: () => {
+          const active = Array.from(this.renderRoot.querySelectorAll("metamong-session")).find(
+            (el) => !el.hasAttribute("hidden"),
+          ) as (HTMLElement & { toggleCanvasLock?: () => void }) | undefined;
+          active?.toggleCanvasLock?.();
+        },
+      },
+      {
+        id: "theme-light",
+        label: msg("Switch to light theme"),
+        category: msg("Appearance"),
+        run: () => setThemePreference("light"),
+      },
+      {
+        id: "theme-dark",
+        label: msg("Switch to dark theme"),
+        category: msg("Appearance"),
+        run: () => setThemePreference("dark"),
+      },
+      {
+        id: "theme-system",
+        label: msg("Use system theme"),
+        category: msg("Appearance"),
+        run: () => setThemePreference("system"),
+      },
+      {
+        id: "open-mods",
+        label: msg("Open Mods"),
+        category: msg("Tools"),
+        run: () => {
+          this.promoteTarget = undefined;
+          this.showMods = true;
+        },
+      },
+      {
+        id: "open-api",
+        label: msg("Open Canvas API settings"),
+        category: msg("Tools"),
+        run: () => {
+          this.showAPISettings = true;
+        },
+      },
+      {
+        id: "open-settings",
+        label: msg("Open Settings"),
+        category: msg("Tools"),
+        shortcut: "⌘,",
+        run: () => {
+          this.showSettings = true;
+        },
+      },
+      {
+        id: "open-shortcuts",
+        label: msg("Keyboard shortcuts"),
+        category: msg("Help"),
+        shortcut: "⌘/",
+        run: () => {
+          this.showShortcuts = true;
+        },
+      },
+    ];
+    for (const s of this.sessions) {
+      cmds.push({
+        id: `session:${s.session_id}`,
+        label: this.displayTitle(s),
+        category: msg("Switch session"),
+        run: () => {
+          this.activeId = s.session_id;
+        },
+      });
+    }
+    return cmds;
   }
 
   private toggleSidebar(): void {
@@ -378,103 +669,140 @@ export class MetamongApp extends LitElement {
   }
 
   override render() {
+    const showSidebar = this.sidebarOpen && !this.focusMode;
+    const showPanel = this.panelOpen && !this.focusMode;
+    const pinSet = new Set(this.pinnedIds);
     return html`
-      <div class="shell">
-        <header
-          class="titlebar"
-          @mousedown=${(e: MouseEvent) => {
-            if ((e.target as HTMLElement).closest("button, metamong-notices")) return;
-            startWindowDrag();
-          }}
-          @dblclick=${(e: MouseEvent) => {
-            if ((e.target as HTMLElement).closest("button, metamong-notices")) return;
-            toggleWindowZoom();
-          }}
-        >
-          <div class="titlebar-left">
-            <button
-              class="tb-icon-btn sidebar-toggle-left ${this.sidebarOpen ? "active" : ""}"
-              type="button"
-              aria-label=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
-              aria-pressed=${this.sidebarOpen ? "true" : "false"}
-              data-tooltip=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
-              @click=${this.toggleSidebar}
-            >
-              ${sidebarLeftIcon(15)}
-            </button>
-            <img class="brand-logo" src="/logo.png" alt="" width="18" height="18" />
-            <span class="brand">Metamong</span>
-          </div>
-          <div class="titlebar-right">
-            <button
-              class="tb-icon-btn ${this.showMods ? "active" : ""}"
-              type="button"
-              aria-label=${msg("Mods")}
-              aria-pressed=${this.showMods ? "true" : "false"}
-              data-tooltip=${msg("Manage custom canvas mods")}
-              @click=${() => {
-                this.promoteTarget = undefined;
-                this.showMods = !this.showMods;
-              }}
-            >
-              ${modsIcon(15)}
-            </button>
-            <button
-              class="tb-icon-btn ${this.showAPISettings ? "active" : ""}"
-              type="button"
-              aria-label=${msg("Canvas API")}
-              aria-pressed=${this.showAPISettings ? "true" : "false"}
-              data-tooltip=${msg("Canvas API settings")}
-              @click=${() => {
-                this.showAPISettings = !this.showAPISettings;
-              }}
-            >
-              ${plugIcon(15)}
-            </button>
-            <button
-              class="tb-icon-btn ${this.showSettings ? "active" : ""}"
-              type="button"
-              aria-label=${msg("Settings")}
-              aria-pressed=${this.showSettings ? "true" : "false"}
-              data-tooltip=${msg("Settings (⌘,)")}
-              @click=${() => {
-                this.showSettings = !this.showSettings;
-              }}
-            >
-              ${gearIcon(15)}
-            </button>
-            <metamong-notices
-              .notices=${this.notices}
-              .sessionIds=${this.sessions.map((s) => s.session_id)}
-              @notice-confirm=${(e: CustomEvent<string>) => {
-                this.notices = this.notices.filter((n) => n.id !== e.detail);
-                writeNotices(this.notices);
-              }}
-              @notice-confirm-all=${() => {
-                this.notices = [];
-                writeNotices([]);
-              }}
-              @notice-open=${(e: CustomEvent<string>) => {
-                this.activeId = e.detail;
-              }}
-            ></metamong-notices>
-            <span class="tb-divider" aria-hidden="true"></span>
-            <button
-              class="tb-icon-btn sidebar-toggle-right ${this.panelOpen ? "active" : ""}"
-              type="button"
-              aria-label=${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
-              aria-pressed=${this.panelOpen ? "true" : "false"}
-              data-tooltip=${this.panelOpen ? msg("Hide chat panel") : msg("Show chat panel")}
-              @click=${this.togglePanel}
-            >
-              ${sidebarRightIcon(15)}
-            </button>
-          </div>
-        </header>
+      <div class="shell ${this.focusMode ? "focus-mode" : ""}">
+        ${
+          this.focusMode
+            ? html`<button
+                type="button"
+                class="exit-focus-btn"
+                @click=${() => {
+                  this.focusMode = false;
+                }}
+              >
+                ${msg("Exit focus mode")} (Esc)
+              </button>`
+            : html`<header
+                class="titlebar"
+                @mousedown=${(e: MouseEvent) => {
+                  if ((e.target as HTMLElement).closest("button, metamong-notices")) return;
+                  startWindowDrag();
+                }}
+                @dblclick=${(e: MouseEvent) => {
+                  if ((e.target as HTMLElement).closest("button, metamong-notices")) return;
+                  toggleWindowZoom();
+                }}
+              >
+                <div class="titlebar-left">
+                  <button
+                    class="tb-icon-btn sidebar-toggle-left ${this.sidebarOpen ? "active" : ""}"
+                    type="button"
+                    aria-label=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
+                    aria-pressed=${this.sidebarOpen ? "true" : "false"}
+                    data-tooltip=${this.sidebarOpen ? msg("Hide sessions sidebar") : msg("Show sessions sidebar")}
+                    @click=${this.toggleSidebar}
+                  >
+                    ${sidebarLeftIcon(15)}
+                  </button>
+                  <img class="brand-logo" src="/logo.png" alt="" width="18" height="18" />
+                  <span class="brand">Metamong</span>
+                </div>
+                <div class="titlebar-right">
+                  <button
+                    class="tb-icon-btn cmd-palette-btn"
+                    type="button"
+                    aria-label=${msg("Command palette")}
+                    data-tooltip=${msg("Command palette (⌘K)")}
+                    @click=${() => {
+                      this.showCommandPalette = true;
+                    }}
+                  >
+                    ⌘K
+                  </button>
+                  <button
+                    class="tb-icon-btn focus-mode-btn ${this.focusMode ? "active" : ""}"
+                    type="button"
+                    aria-label=${msg("Dashboard focus mode")}
+                    data-tooltip=${msg("Dashboard focus mode (⌘⇧F)")}
+                    @click=${() => {
+                      this.focusMode = !this.focusMode;
+                    }}
+                  >
+                    ⤢
+                  </button>
+                  <button
+                    class="tb-icon-btn ${this.showMods ? "active" : ""}"
+                    type="button"
+                    aria-label=${msg("Mods")}
+                    aria-pressed=${this.showMods ? "true" : "false"}
+                    data-tooltip=${msg("Manage custom canvas mods")}
+                    @click=${() => {
+                      this.promoteTarget = undefined;
+                      this.showMods = !this.showMods;
+                    }}
+                  >
+                    ${modsIcon(15)}
+                  </button>
+                  <button
+                    class="tb-icon-btn ${this.showAPISettings ? "active" : ""}"
+                    type="button"
+                    aria-label=${msg("Canvas API")}
+                    aria-pressed=${this.showAPISettings ? "true" : "false"}
+                    data-tooltip=${msg("Canvas API settings")}
+                    @click=${() => {
+                      this.showAPISettings = !this.showAPISettings;
+                    }}
+                  >
+                    ${plugIcon(15)}
+                  </button>
+                  <button
+                    class="tb-icon-btn ${this.showSettings ? "active" : ""}"
+                    type="button"
+                    aria-label=${msg("Settings")}
+                    aria-pressed=${this.showSettings ? "true" : "false"}
+                    data-tooltip=${msg("Settings (⌘,)")}
+                    @click=${() => {
+                      this.showSettings = !this.showSettings;
+                    }}
+                  >
+                    ${gearIcon(15)}
+                  </button>
+                  <metamong-notices
+                    .notices=${this.notices}
+                    .sessionIds=${this.sessions.map((s) => s.session_id)}
+                    @notice-confirm=${(e: CustomEvent<string>) => {
+                      this.notices = this.notices.filter((n) => n.id !== e.detail);
+                      writeNotices(this.notices);
+                    }}
+                    @notice-confirm-all=${() => {
+                      this.notices = [];
+                      writeNotices([]);
+                    }}
+                    @notice-open=${(e: CustomEvent<string>) => {
+                      this.activeId = e.detail;
+                    }}
+                  ></metamong-notices>
+                  <span class="tb-divider" aria-hidden="true"></span>
+                  <button
+                    class="tb-icon-btn sidebar-toggle-right ${this.panelOpen ? "active" : ""}"
+                    type="button"
+                    aria-label=${this.panelOpen ? msg("Hide chat") : msg("Show chat")}
+                    aria-pressed=${this.panelOpen ? "true" : "false"}
+                    data-tooltip=${this.panelOpen ? msg("Hide chat panel") : msg("Show chat panel")}
+                    @click=${this.togglePanel}
+                  >
+                    ${sidebarRightIcon(15)}
+                  </button>
+                </div>
+              </header>`
+        }
 
-        <div class="body ${this.sidebarOpen ? "" : "sidebar-closed"}">
+        <div class="body ${showSidebar ? "" : "sidebar-closed"}">
           ${
-            this.sidebarOpen
+            showSidebar
               ? html`
                   <aside class="sidebar" aria-label=${msg("Sessions")}>
                     <div class="sidebar-header">
@@ -506,70 +834,104 @@ export class MetamongApp extends LitElement {
 
                     <div class="session-list" role="tablist">
                       ${repeat(
-                        this.sessions.filter((s) => {
-                          const q = this.sessionQuery.trim().toLowerCase();
-                          return !q || this.displayTitle(s).toLowerCase().includes(q);
-                        }),
+                        this.sortedFilteredSessions(),
                         (s) => s.session_id,
-                        (s) => html`
-                          <div
-                            class="session-item ${s.session_id === this.activeId ? "active" : ""}"
-                            role="tab"
-                            aria-selected=${s.session_id === this.activeId ? "true" : "false"}
-                            @click=${() => {
-                              this.activeId = s.session_id;
-                            }}
-                          >
-                            <span
-                              class="dot dot-${s.status}"
-                              title=${statusLabel(s.status as Exclude<SessionStatus, "closed">)}
-                            ></span>
-                            ${
-                              this.editingSessionId === s.session_id
-                                ? html`<input
-                                    class="s-rename-input"
-                                    type="text"
-                                    .value=${this.editingTitle}
-                                    aria-label=${msg("Rename session")}
-                                    @click=${(e: Event) => e.stopPropagation()}
-                                    @input=${(e: Event) => {
-                                      this.editingTitle = (e.target as HTMLInputElement).value;
-                                    }}
-                                    @keydown=${(e: KeyboardEvent) => {
-                                      if (e.key === "Enter") {
-                                        e.preventDefault();
-                                        this.commitRename(s.session_id);
-                                      } else if (e.key === "Escape") {
-                                        e.preventDefault();
-                                        this.cancelRename();
-                                      }
-                                    }}
-                                    @blur=${() => this.commitRename(s.session_id)}
-                                  />`
-                                : html`<span
-                                    class="s-title"
-                                    @dblclick=${(e: Event) => {
-                                      e.stopPropagation();
-                                      this.startRename(s);
-                                    }}
-                                    >${this.displayTitle(s)}</span
-                                  >`
-                            }
-                            <button
-                              class="row-btn"
-                              data-tooltip=${msg("Close session")}
-                              aria-label=${msg(str`Close ${this.displayTitle(s)}`)}
-                              @click=${(e: Event) => {
-                                e.stopPropagation();
-                                void this.handleClose(s.session_id);
+                        (s) => {
+                          const pinned = pinSet.has(s.session_id);
+                          return html`
+                            <div
+                              class="session-item ${s.session_id === this.activeId ? "active" : ""} ${pinned ? "pinned" : ""}"
+                              role="tab"
+                              aria-selected=${s.session_id === this.activeId ? "true" : "false"}
+                              @click=${() => {
+                                this.activeId = s.session_id;
                               }}
                             >
-                              ${closeIcon(14)}
-                            </button>
-                          </div>
-                        `,
+                              <span
+                                class="dot dot-${s.status}"
+                                title=${statusLabel(s.status as Exclude<SessionStatus, "closed">)}
+                              ></span>
+                              ${
+                                this.editingSessionId === s.session_id
+                                  ? html`<input
+                                      class="s-rename-input"
+                                      type="text"
+                                      .value=${this.editingTitle}
+                                      aria-label=${msg("Rename session")}
+                                      @click=${(e: Event) => e.stopPropagation()}
+                                      @input=${(e: Event) => {
+                                        this.editingTitle = (e.target as HTMLInputElement).value;
+                                      }}
+                                      @keydown=${(e: KeyboardEvent) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          this.commitRename(s.session_id);
+                                        } else if (e.key === "Escape") {
+                                          e.preventDefault();
+                                          this.cancelRename();
+                                        }
+                                      }}
+                                      @blur=${() => this.commitRename(s.session_id)}
+                                    />`
+                                  : html`<span
+                                      class="s-title"
+                                      @dblclick=${(e: Event) => {
+                                        e.stopPropagation();
+                                        this.startRename(s);
+                                      }}
+                                      >${this.displayTitle(s)}</span
+                                    >`
+                              }
+                              <button
+                                class="row-btn pin-btn ${pinned ? "pinned" : ""}"
+                                type="button"
+                                aria-pressed=${pinned ? "true" : "false"}
+                                aria-label=${pinned ? msg("Unpin session") : msg("Pin session")}
+                                data-tooltip=${pinned ? msg("Unpin session") : msg("Pin session")}
+                                @click=${(e: Event) => {
+                                  e.stopPropagation();
+                                  this.togglePinSession(s.session_id);
+                                }}
+                              >
+                                📌
+                              </button>
+                              <button
+                                class="row-btn"
+                                data-tooltip=${msg("Close session")}
+                                aria-label=${msg(str`Close ${this.displayTitle(s)}`)}
+                                @click=${(e: Event) => {
+                                  e.stopPropagation();
+                                  void this.handleClose(s.session_id);
+                                }}
+                              >
+                                ${closeIcon(14)}
+                              </button>
+                            </div>
+                          `;
+                        },
                       )}
                     </div>
+                    ${
+                      this.recentClosed.length > 0
+                        ? html`
+                            <div class="recent-closed">
+                              <div class="recent-closed-head">${msg("Recently closed")}</div>
+                              ${this.recentClosed.slice(0, 5).map(
+                                (item) => html`
+                                  <button
+                                    type="button"
+                                    class="recent-closed-item"
+                                    @click=${() => void this.restoreClosedSession(item)}
+                                  >
+                                    <span class="recent-closed-title">${item.title}</span>
+                                    <span class="recent-closed-restore">${msg("Reopen")}</span>
+                                  </button>
+                                `,
+                              )}
+                            </div>
+                          `
+                        : ""
+                    }
                   </aside>
                 `
               : ""
@@ -588,8 +950,12 @@ export class MetamongApp extends LitElement {
                         .sessionId=${s.session_id}
                         .session=${s}
                         .status=${s.status}
-                        .panelOpen=${this.panelOpen}
+                        .panelOpen=${showPanel}
                         .enabledModels=${this.appSettings?.enabled_models ?? []}
+                        @open-chat-panel=${() => {
+                          if (!this.panelOpen) this.togglePanel();
+                          if (this.focusMode) this.focusMode = false;
+                        }}
                         @promote-mod=${(e: CustomEvent<PromoteModTarget>) => {
                           this.promoteTarget = e.detail;
                           this.showMods = true;
@@ -679,6 +1045,25 @@ export class MetamongApp extends LitElement {
               `
             : ""
         }
+        ${
+          this.showCommandPalette
+            ? html`<metamong-command-palette
+                .commands=${this.buildPaletteCommands()}
+                @close=${() => {
+                  this.showCommandPalette = false;
+                }}
+              ></metamong-command-palette>`
+            : ""
+        }
+        ${
+          this.showShortcuts
+            ? html`<metamong-shortcuts-modal
+                @close=${() => {
+                  this.showShortcuts = false;
+                }}
+              ></metamong-shortcuts-modal>`
+            : ""
+        }
         ${this.tooltip.render()}
       </div>
     `;
@@ -692,9 +1077,80 @@ export class MetamongApp extends LitElement {
         display: block;
         height: 100vh;
         width: 100vw;
-        color: #e8eaed;
-        background: #0b0c0f;
+        color: var(--mm-text);
+        background: var(--mm-bg);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      .exit-focus-btn {
+        position: fixed;
+        top: 10px;
+        right: 14px;
+        z-index: 40;
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--mm-border-strong);
+        background: var(--mm-surface);
+        color: var(--mm-text);
+        font-size: 12px;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      }
+      .cmd-palette-btn {
+        width: auto;
+        padding: 0 7px;
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .pin-btn {
+        font-size: 11px;
+        opacity: 0.45;
+      }
+      .pin-btn.pinned {
+        opacity: 1;
+      }
+      .recent-closed {
+        margin-top: auto;
+        padding: 10px 8px 6px;
+        border-top: 1px solid var(--mm-border);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .recent-closed-head {
+        font-size: 10.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--mm-muted);
+        padding: 0 4px 4px;
+      }
+      .recent-closed-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 5px 6px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mm-muted);
+        font-size: 12px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .recent-closed-item:hover {
+        background: var(--mm-raised);
+        color: var(--mm-text);
+      }
+      .recent-closed-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .recent-closed-restore {
+        font-size: 11px;
+        color: var(--mm-accent);
+        flex: none;
       }
       .shell {
         display: flex;

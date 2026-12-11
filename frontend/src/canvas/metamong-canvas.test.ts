@@ -527,6 +527,58 @@ describe("metamong-canvas layout", () => {
 
     expect(localStorage.getItem(key)).toBeNull();
   });
+
+  it("locks layout so dragging is disabled, collapses cards, opens focus view, filters cards, and emits ask-about-card", async () => {
+    seed([
+      withLayout(surface("rev", "Revenue Chart", 1), 0, 0, 6, 6),
+      withLayout(surface("usr", "Active Users", 1), 6, 0, 6, 6),
+    ]);
+    const el = await mount();
+    const root = el.shadowRoot;
+    expect(root).not.toBeNull();
+    if (!root) return;
+
+    // Filter cards
+    const search = root.querySelector<HTMLInputElement>(".canvas-search");
+    expect(search).not.toBeNull();
+    if (!search) return;
+    search.value = "Active";
+    search.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    expect(root.querySelectorAll(".grid metamong-surface-card")).toHaveLength(1);
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    expect(root.querySelectorAll(".grid metamong-surface-card")).toHaveLength(2);
+
+    // Lock layout prevents drag
+    const lockBtn = root.querySelector<HTMLButtonElement>(".lock-btn");
+    expect(lockBtn).not.toBeNull();
+    if (!lockBtn) return;
+    lockBtn.click();
+    await el.updateComplete;
+    expect(lockBtn.getAttribute("aria-pressed")).toBe("true");
+    drag(await cardPart(el, 0, "header"), 400, 0);
+    expect(await placements(el)).toEqual(["1 / span 6 ; 1 / span 6", "7 / span 6 ; 1 / span 6"]);
+
+    // Collapse card
+    const firstCard = root.querySelectorAll("metamong-surface-card")[0];
+    const hdrButtons = firstCard.querySelectorAll<HTMLButtonElement>(".card-hdr-btn");
+    // [0]=Ask, [1]=Collapse, [2]=Focus
+    const asked: unknown[] = [];
+    el.addEventListener("ask-about-card", (e) => asked.push((e as CustomEvent).detail));
+    hdrButtons[0].click();
+    expect(asked).toHaveLength(1);
+
+    hdrButtons[1].click();
+    await el.updateComplete;
+    expect(firstCard.collapsed).toBe(true);
+
+    // Focus view opens modal
+    hdrButtons[2].click();
+    await el.updateComplete;
+    expect(root.querySelector(".focus-dialog")).not.toBeNull();
+  });
 });
 
 function press(part: Element) {

@@ -16,12 +16,19 @@ import type {
   PermissionRequest,
   SessionInfo,
 } from "../lib/wails";
+import type { PromptSnippet } from "../lib/prompt-snippets";
 import { PERMISSION_MODES, THINKING_LEVELS, type ComposerMenu } from "./chat-commands";
 
 export interface AttachmentPreview {
   name: string;
   path: string;
   previewUrl?: string;
+}
+
+export interface CardRefChip {
+  id: string;
+  title: string;
+  reference: string;
 }
 
 export interface ChatComposerRenderCtx {
@@ -32,6 +39,12 @@ export interface ChatComposerRenderCtx {
   sending: boolean;
   draft: string;
   attachments: AttachmentPreview[];
+  cardRefs: CardRefChip[];
+  queuedMessages: string[];
+  snippets: PromptSnippet[];
+  snippetTitle: string;
+  snippetContent: string;
+  expandedComposer: boolean;
   draggingFiles: boolean;
   openMenu: ComposerMenu;
   models: ModelOption[];
@@ -53,6 +66,14 @@ export interface ChatComposerRenderCtx {
   onSlashSelect: (cmd: ComposerCommand) => void;
   onFiles: (files: FileList) => void;
   onRemoveAttachment: (idx: number) => void;
+  onRemoveCardRef: (id: string) => void;
+  onRemoveQueued: (idx: number) => void;
+  onSelectSnippet: (snippet: PromptSnippet) => void;
+  onSnippetTitleChange: (val: string) => void;
+  onSnippetContentChange: (val: string) => void;
+  onAddSnippet: () => void;
+  onDeleteSnippet: (id: string) => void;
+  onToggleExpandComposer: () => void;
   onSetDraggingFiles: (dragging: boolean) => void;
   onInput: (e: Event) => void;
   onKeyDown: (e: KeyboardEvent) => void;
@@ -61,7 +82,7 @@ export interface ChatComposerRenderCtx {
   onSelectModel: (provider: string, modelId: string) => void;
   onSelectThinking: (level: string) => void;
   onSelectPermissionMode: (mode: string) => void;
-  onSend: (mode: "send" | "steer") => void;
+  onSend: (mode: "send" | "steer" | "queue") => void;
   onStop: () => void;
 }
 
@@ -237,6 +258,78 @@ function renderComposerPopover(ctx: ChatComposerRenderCtx): TemplateResult | "" 
     `;
   }
 
+  if (ctx.openMenu === "snippets") {
+    return html`
+      <div class="popover snippet-popover" role="dialog" aria-label=${msg("Prompt snippets")}>
+        <div class="pop-section">
+          <div class="pop-label">${msg("Prompt snippets")}</div>
+          <div class="choice-list snippet-list">
+            ${ctx.snippets.map(
+              (s) => html`
+                <div class="snippet-row">
+                  <button
+                    type="button"
+                    class="choice-opt snippet-opt"
+                    @click=${() => {
+                      ctx.onSelectSnippet(s);
+                      ctx.onToggleMenu("none");
+                    }}
+                  >
+                    <span class="choice-text">
+                      <span class="choice-title">${s.title}</span>
+                      <span class="choice-desc">${s.content}</span>
+                    </span>
+                  </button>
+                  ${
+                    !s.builtIn
+                      ? html`<button
+                          type="button"
+                          class="snippet-del"
+                          aria-label=${msg(str`Delete snippet: ${s.title}`)}
+                          @click=${() => ctx.onDeleteSnippet(s.id)}
+                        >
+                          ×
+                        </button>`
+                      : ""
+                  }
+                </div>
+              `,
+            )}
+          </div>
+          <form
+            class="snippet-add"
+            @submit=${(e: Event) => {
+              e.preventDefault();
+              ctx.onAddSnippet();
+            }}
+          >
+            <input
+              type="text"
+              placeholder=${msg("Snippet title")}
+              aria-label=${msg("Snippet title")}
+              .value=${ctx.snippetTitle}
+              @input=${(e: Event) => ctx.onSnippetTitleChange((e.target as HTMLInputElement).value)}
+            />
+            <input
+              type="text"
+              placeholder=${msg("Prompt text…")}
+              aria-label=${msg("Snippet prompt")}
+              .value=${ctx.snippetContent}
+              @input=${(e: Event) => ctx.onSnippetContentChange((e.target as HTMLInputElement).value)}
+            />
+            <button
+              type="submit"
+              class="btn-secondary"
+              ?disabled=${!ctx.snippetTitle.trim() || !ctx.snippetContent.trim()}
+            >
+              ${msg("Add")}
+            </button>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
   return html`
     <div class="popover perm-popover" role="dialog" aria-label=${msg("Permission mode")}>
       <div class="pop-section">
@@ -323,8 +416,33 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
 
     <div class="composer">
       ${renderSlashMenu(ctx)}
+      ${
+        ctx.queuedMessages.length > 0
+          ? html`
+              <div class="queue-bar" role="status" aria-label=${msg("Queued messages")}>
+                <span class="queue-label">${msg(str`Queued (${ctx.queuedMessages.length})`)}</span>
+                <div class="queue-chips">
+                  ${ctx.queuedMessages.map(
+                    (q, i) => html`
+                      <span class="queue-chip">
+                        <span class="queue-text">${q}</span>
+                        <button
+                          type="button"
+                          aria-label=${msg("Remove queued message")}
+                          @click=${() => ctx.onRemoveQueued(i)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    `,
+                  )}
+                </div>
+              </div>
+            `
+          : ""
+      }
       <div
-        class="composer-box ${ctx.draft.trimStart().startsWith("!") ? "shell-mode" : ""} ${ctx.draggingFiles ? "dragging" : ""}"
+        class="composer-box ${ctx.draft.trimStart().startsWith("!") ? "shell-mode" : ""} ${ctx.draggingFiles ? "dragging" : ""} ${ctx.expandedComposer ? "expanded" : ""}"
         @dragover=${(e: DragEvent) => {
           if (e.dataTransfer?.types.includes("Files")) {
             e.preventDefault();
@@ -346,6 +464,28 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
                 <span class="shell-icon">${terminalIcon(12)}</span>
                 <span>${msg("Shell mode · runs directly without LLM")}</span>
               </div>`
+            : ""
+        }
+        ${
+          ctx.cardRefs.length > 0
+            ? html`
+                <div class="att-row card-ref-row">
+                  ${ctx.cardRefs.map(
+                    (c) => html`
+                      <span class="att-chip card-ref-chip">
+                        <span>${c.title}</span>
+                        <button
+                          type="button"
+                          aria-label=${msg(str`Remove card reference ${c.title}`)}
+                          @click=${() => ctx.onRemoveCardRef(c.id)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    `,
+                  )}
+                </div>
+              `
             : ""
         }
         ${
@@ -455,6 +595,26 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
                 }
               </span>
             </button>
+            <button
+              type="button"
+              class="pill-btn snippet-btn ${ctx.openMenu === "snippets" ? "active" : ""}"
+              aria-label=${msg("Prompt snippets")}
+              data-tooltip=${msg("Insert or manage reusable prompt snippets.")}
+              ?disabled=${ctx.closed}
+              @click=${() => ctx.onToggleMenu("snippets")}
+            >
+              <span>${msg("Snippets")}</span>
+            </button>
+            <button
+              type="button"
+              class="pill-btn expand-btn ${ctx.expandedComposer ? "active" : ""}"
+              aria-label=${ctx.expandedComposer ? msg("Shrink input") : msg("Expand input")}
+              aria-pressed=${ctx.expandedComposer ? "true" : "false"}
+              data-tooltip=${ctx.expandedComposer ? msg("Shrink message editor") : msg("Expand message editor")}
+              @click=${() => ctx.onToggleExpandComposer()}
+            >
+              <span>${ctx.expandedComposer ? "⤡" : "⤢"}</span>
+            </button>
             ${
               ctx.session?.usage
                 ? html`<metamong-usage-ring .usage=${ctx.session.usage}></metamong-usage-ring>`
@@ -465,6 +625,15 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
             ${
               ctx.working
                 ? html`
+                    <button
+                      type="button"
+                      class="btn-secondary queue-btn"
+                      ?disabled=${!ctx.draft.trim() && ctx.attachments.length === 0 && ctx.cardRefs.length === 0}
+                      data-tooltip=${msg("Send automatically after the current response finishes.")}
+                      @click=${() => ctx.onSend("queue")}
+                    >
+                      ${msg("Queue")}
+                    </button>
                     <button
                       type="button"
                       class="btn-secondary"
@@ -489,7 +658,7 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
                       class="btn-primary send-btn"
                       aria-label=${msg("Send")}
                       data-tooltip=${msg("Send message (Enter). Use Shift+Enter for a new line.")}
-                      ?disabled=${ctx.closed || ctx.sending || (!ctx.draft.trim() && ctx.attachments.length === 0)}
+                      ?disabled=${ctx.closed || ctx.sending || (!ctx.draft.trim() && ctx.attachments.length === 0 && ctx.cardRefs.length === 0)}
                       @click=${() => ctx.onSend("send")}
                     >
                       ${arrowUpIcon(14)}

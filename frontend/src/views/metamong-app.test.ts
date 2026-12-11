@@ -317,4 +317,51 @@ describe("metamong-app", () => {
 
     expect(el.shadowRoot?.querySelector(".s-title")?.textContent).toBe("Renamed Beta");
   });
+
+  it("supports Cmd+K command palette, Cmd+/ shortcuts modal, Cmd+Shift+F focus mode, and session pinning", async () => {
+    listSessions.mockResolvedValue([
+      { session_id: "s1", title: "Alpha", status: "idle", warnings: [] },
+      { session_id: "s2", title: "Beta", status: "idle", warnings: [] },
+    ]);
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    // Pin Beta so it moves to top
+    const pinButtons = el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".pin-btn") ?? [];
+    expect(pinButtons.length).toBe(2);
+    pinButtons[1].click();
+    await el.updateComplete;
+    const titles = Array.from(el.shadowRoot?.querySelectorAll(".s-title") ?? []).map(
+      (n) => n.textContent,
+    );
+    expect(titles).toEqual(["Beta", "Alpha"]);
+
+    // Cmd+K opens command palette, Escape closes it
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-command-palette")).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-command-palette")).toBeNull();
+
+    // Cmd+/ opens shortcuts modal, Escape closes it
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-shortcuts-modal")).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("metamong-shortcuts-modal")).toBeNull();
+
+    // Cmd+Shift+F toggles dashboard focus mode
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F", metaKey: true, shiftKey: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".exit-focus-btn")).not.toBeNull();
+    expect(el.shadowRoot?.querySelector("aside.sidebar")).toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".exit-focus-btn")).toBeNull();
+  });
 });

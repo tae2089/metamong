@@ -1,6 +1,6 @@
 import type { ComposerCommand } from "../lib/wails";
 
-export type ComposerMenu = "none" | "model" | "effort" | "permission";
+export type ComposerMenu = "none" | "model" | "effort" | "permission" | "snippets";
 
 export const THINKING_LEVELS: Array<{
   id: string;

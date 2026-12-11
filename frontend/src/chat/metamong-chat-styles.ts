@@ -1161,4 +1161,97 @@ export const chatStyles = css`
     opacity: 0.4;
     cursor: not-allowed;
   }
+  .composer-box.expanded textarea {
+    min-height: 200px;
+    max-height: 45vh;
+  }
+  .card-ref-chip {
+    background: var(--mm-accent-soft);
+    border-color: var(--mm-accent);
+  }
+  .queue-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--mm-border-strong);
+    background: var(--mm-surface);
+    font-size: 11.5px;
+  }
+  .queue-label {
+    color: var(--mm-muted);
+    font-weight: 600;
+  }
+  .queue-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .queue-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--mm-raised);
+    color: var(--mm-text);
+  }
+  .queue-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+  }
+  .queue-chip button {
+    border: 0;
+    background: transparent;
+    color: var(--mm-muted);
+    cursor: pointer;
+    padding: 0 2px;
+  }
+  .snippet-popover {
+    width: min(360px, calc(100% - 28px));
+  }
+  .snippet-list {
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .snippet-row {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .snippet-opt {
+    flex: 1;
+    min-width: 0;
+  }
+  .snippet-del {
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--mm-muted);
+    padding: 0 8px;
+    cursor: pointer;
+  }
+  .snippet-del:hover {
+    color: var(--mm-danger);
+  }
+  .snippet-add {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mm-border);
+  }
+  .snippet-add input {
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--mm-border-strong);
+    background: var(--mm-bg);
+    color: var(--mm-text);
+    font-size: 12px;
+  }
 `;

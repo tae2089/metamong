@@ -3,6 +3,18 @@ import { LitElement, css, html, type PropertyValues } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { styleMap } from "lit/directives/style-map.js";
 import {
+  downloadExportedContent,
+  exportSurfaceContent,
+  formatCardReference,
+} from "../lib/card-export";
+import {
+  deleteDashboardTemplate,
+  formatTemplatePrompt,
+  readDashboardTemplates,
+  saveDashboardTemplate,
+  type DashboardTemplate,
+} from "../lib/dashboard-templates";
+import {
   COLUMNS,
   arrange,
   compact,
@@ -23,6 +35,7 @@ import {
 import { controls } from "../lib/styles";
 import {
   confirmCanvasDelete,
+  copyCanvasRequest,
   deleteCanvasCard,
   deleteCanvasPage,
   deleteCanvasPanel,
@@ -90,6 +103,46 @@ function pageLabel(page: string): string {
   return page || msg("Default");
 }
 
+interface CanvasPrefs {
+  locked?: boolean;
+  collapsed?: string[];
+  cardTitles?: Record<string, string>;
+  pageTitles?: Record<string, string>;
+  cardPages?: Record<string, string>;
+  pageOrder?: string[];
+}
+
+function prefsKey(sessionId: string): string {
+  return `metamong.canvasPrefs.${sessionId}`;
+}
+
+function readCanvasPrefs(sessionId: string): CanvasPrefs {
+  if (!sessionId) return {};
+  try {
+    const raw = localStorage.getItem(prefsKey(sessionId));
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as CanvasPrefs) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCanvasPrefs(sessionId: string, prefs: CanvasPrefs): void {
+  if (!sessionId) return;
+  try {
+    localStorage.setItem(prefsKey(sessionId), JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface AskAboutCardDetail {
+  surface: Surface;
+  displayTitle: string;
+  reference: string;
+}
+
 /**
  * Card list of one session. Same id updates in place, new id appends, matching the Go store.
  * Events and the initial list can arrive in any order, so each card keeps the
@@ -109,6 +162,24 @@ export class MetamongCanvas extends LitElement {
     sessionStatus: { attribute: false },
     deleting: { state: true },
     deleteError: { state: true },
+    layoutLocked: { state: true },
+    cardQuery: { state: true },
+    focusedCardId: { state: true },
+    collapsedCards: { state: true },
+    cardTitles: { state: true },
+    pageTitles: { state: true },
+    cardPages: { state: true },
+    pageOrder: { state: true },
+    renamingCardId: { state: true },
+    renamingCardTitle: { state: true },
+    renamingPage: { state: true },
+    renamingPageTitle: { state: true },
+    movingCardId: { state: true },
+    movingCardPage: { state: true },
+    savingTemplate: { state: true },
+    templateName: { state: true },
+    templates: { state: true },
+    canvasToast: { state: true },
   };
 
   /** The session whose surfaces this canvas shows. Set before connecting. */
@@ -124,6 +195,25 @@ export class MetamongCanvas extends LitElement {
   declare sessionStatus: SessionStatus | undefined;
   declare deleting: boolean;
   declare deleteError: string;
+  declare layoutLocked: boolean;
+  declare cardQuery: string;
+  declare focusedCardId: string | undefined;
+  declare collapsedCards: string[];
+  declare cardTitles: Record<string, string>;
+  declare pageTitles: Record<string, string>;
+  declare cardPages: Record<string, string>;
+  declare pageOrder: string[];
+  declare renamingCardId: string;
+  declare renamingCardTitle: string;
+  declare renamingPage: string | undefined;
+  declare renamingPageTitle: string;
+  declare movingCardId: string;
+  declare movingCardPage: string;
+  declare savingTemplate: boolean;
+  declare templateName: string;
+  declare templates: DashboardTemplate[];
+  declare canvasToast: string;
+  private toastTimer?: ReturnType<typeof setTimeout>;
   private deleted = new Map<string, number>();
   /** Boxes the user set in this session; they win over any other box. */
   private saved: SavedBoxes = {};
@@ -181,35 +271,204 @@ export class MetamongCanvas extends LitElement {
         min-width: 0;
         margin-bottom: 0;
       }
-      .canvas-menu {
-        position: relative;
+      .canvas-toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         flex: none;
         margin-inline-start: auto;
       }
-      .panel-management {
-        position: absolute;
-        inset-block-start: calc(100% + 4px);
-        inset-inline-end: 0;
-        z-index: 1;
-        width: max-content;
-        min-width: 9rem;
-        max-width: 16rem;
-        max-height: 50vh;
-        overflow: auto;
-        padding: 6px;
+      .canvas-search {
+        width: 140px;
+        height: 26px;
+        padding: 0 8px;
         border: 1px solid var(--mm-border-strong);
         border-radius: 6px;
         background: var(--mm-surface);
+        color: var(--mm-text);
+        font-size: 12px;
       }
-      .panel-management summary {
-        padding: 4px 8px;
+      .canvas-search:focus {
+        outline: 1px solid var(--mm-accent);
+        border-color: var(--mm-accent);
+      }
+      .lock-btn {
+        height: 26px;
+        padding: 0 8px;
+        font-size: 12px;
+        border-radius: 6px;
+        border: 1px solid var(--mm-border);
+        background: transparent;
+        color: var(--mm-muted);
         cursor: pointer;
       }
-      .panel-management button {
+      .lock-btn:hover {
+        background: var(--mm-raised);
+        color: var(--mm-text);
+      }
+      .lock-btn.locked {
+        border-color: var(--mm-accent);
+        background: var(--mm-accent-soft);
+        color: var(--mm-text);
+      }
+      .canvas-menu {
+        position: relative;
+        flex: none;
+      }
+      .canvas-menu-list,
+      .card-menu-list {
+        position: absolute;
+        inset-block-start: calc(100% + 4px);
+        inset-inline-end: 0;
+        z-index: 4;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: max-content;
+        min-width: 10rem;
+        max-width: 18rem;
+        max-height: 60vh;
+        overflow: auto;
+        padding: 6px;
+        border: 1px solid var(--mm-border-strong);
+        border-radius: 8px;
+        background: var(--mm-surface);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      .canvas-menu-list button,
+      .card-menu-list button {
         display: block;
         width: 100%;
-        overflow-wrap: anywhere;
+        padding: 6px 8px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--mm-text);
+        font-size: 12px;
         text-align: start;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .canvas-menu-list button:hover:not(:disabled),
+      .card-menu-list button:hover:not(:disabled) {
+        background: var(--mm-raised);
+      }
+      .canvas-menu-list button:disabled,
+      .card-menu-list button:disabled {
+        color: var(--mm-muted);
+        cursor: default;
+      }
+      .card-menu-list button.danger {
+        color: var(--mm-danger);
+      }
+      .menu-sep {
+        height: 1px;
+        margin: 4px 0;
+        background: var(--mm-border);
+      }
+      .menu-section-title {
+        padding: 4px 8px 2px;
+        font-size: 11px;
+        color: var(--mm-muted);
+      }
+      .tpl-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .tpl-row .tpl-apply {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tpl-row .tpl-del {
+        flex: none;
+        width: auto;
+        color: var(--mm-muted);
+      }
+      .card-hdr-btn {
+        display: inline-grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--mm-muted);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .card-hdr-btn:hover {
+        background: var(--mm-raised);
+        color: var(--mm-text);
+      }
+      .inline-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+        padding: 8px 12px;
+        border: 1px solid var(--mm-border-strong);
+        border-radius: 8px;
+        background: var(--mm-surface);
+        font-size: 12px;
+      }
+      .inline-bar input {
+        flex: 1;
+        min-width: 120px;
+        padding: 4px 8px;
+        border: 1px solid var(--mm-border-strong);
+        border-radius: 5px;
+        background: var(--mm-bg);
+        color: var(--mm-text);
+        font-size: 12px;
+      }
+      .canvas-toast {
+        position: absolute;
+        bottom: 14px;
+        right: 16px;
+        z-index: 6;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--mm-border-strong);
+        background: var(--mm-raised);
+        color: var(--mm-text);
+        font-size: 12px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+      }
+      .focus-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .focus-dialog {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        width: min(1100px, 100%);
+        height: min(820px, 100%);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--mm-pane);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+      }
+      .focus-dialog metamong-surface-card {
+        flex: 1;
+      }
+      .page-rename-input {
+        width: 96px;
+        padding: 2px 6px;
+        border: 1px solid var(--mm-accent);
+        border-radius: 4px;
+        background: var(--mm-bg);
+        color: var(--mm-text);
+        font-size: 12px;
       }
       .tabs button {
         white-space: nowrap;
@@ -267,20 +526,6 @@ export class MetamongCanvas extends LitElement {
       :is(.card-actions, .canvas-menu) > summary:focus-visible {
         outline: 2px solid var(--mm-accent);
         outline-offset: 1px;
-      }
-      .card-actions button {
-        position: absolute;
-        inset-block-start: calc(100% + 4px);
-        inset-inline-end: 0;
-        z-index: 1;
-        white-space: nowrap;
-        border-color: var(--mm-border-strong);
-        background: var(--mm-surface);
-        color: var(--mm-danger);
-      }
-      .card-actions button:disabled {
-        color: var(--mm-muted);
-        cursor: default;
       }
       .overlay {
         position: absolute;
@@ -344,6 +589,86 @@ export class MetamongCanvas extends LitElement {
     this.activePage = "";
     this.deleting = false;
     this.deleteError = "";
+    this.layoutLocked = false;
+    this.cardQuery = "";
+    this.focusedCardId = undefined;
+    this.collapsedCards = [];
+    this.cardTitles = {};
+    this.pageTitles = {};
+    this.cardPages = {};
+    this.pageOrder = [];
+    this.renamingCardId = "";
+    this.renamingCardTitle = "";
+    this.renamingPage = undefined;
+    this.renamingPageTitle = "";
+    this.movingCardId = "";
+    this.movingCardPage = "";
+    this.savingTemplate = false;
+    this.templateName = "";
+    this.templates = [];
+    this.canvasToast = "";
+  }
+
+  private loadPrefs() {
+    const prefs = readCanvasPrefs(this.sessionId);
+    this.layoutLocked = Boolean(prefs.locked);
+    this.collapsedCards = Array.isArray(prefs.collapsed) ? prefs.collapsed : [];
+    this.cardTitles = prefs.cardTitles ?? {};
+    this.pageTitles = prefs.pageTitles ?? {};
+    this.cardPages = prefs.cardPages ?? {};
+    this.pageOrder = Array.isArray(prefs.pageOrder) ? prefs.pageOrder : [];
+    this.templates = readDashboardTemplates();
+  }
+
+  private savePrefs() {
+    writeCanvasPrefs(this.sessionId, {
+      locked: this.layoutLocked,
+      collapsed: this.collapsedCards,
+      cardTitles: this.cardTitles,
+      pageTitles: this.pageTitles,
+      cardPages: this.cardPages,
+      pageOrder: this.pageOrder,
+    });
+  }
+
+  private showToast(text: string) {
+    this.canvasToast = text;
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.canvasToast = "";
+    }, 2400);
+  }
+
+  public toggleLayoutLock() {
+    this.layoutLocked = !this.layoutLocked;
+    if (this.layoutLocked) this.endDrag();
+    this.savePrefs();
+    this.showToast(this.layoutLocked ? msg("Layout locked") : msg("Layout unlocked"));
+  }
+
+  public autoArrangeLayout() {
+    const current = this.pageBoxes.get(this.activePage) ?? this.boxes;
+    const compacted = compact(current);
+    this.boxes = compacted;
+    this.pageBoxes.set(this.activePage, compacted);
+    const page = this.activePage;
+    for (const [id, box] of Object.entries(compacted)) {
+      this.saved[id] = page === "" ? box : { ...box, page };
+    }
+    writeLayouts(this.sessionId, this.saved);
+    this.showToast(msg("Layout arranged"));
+  }
+
+  public resetLayout() {
+    const cards = this.pages.get(this.activePage) ?? [];
+    for (const c of cards) {
+      Reflect.deleteProperty(this.saved, c.id);
+    }
+    writeLayouts(this.sessionId, this.saved);
+    const fresh = arrange(cards, this.saved, {});
+    this.pageBoxes.set(this.activePage, fresh);
+    this.boxes = fresh;
+    this.showToast(msg("Layout reset"));
   }
 
   override connectedCallback() {
@@ -357,6 +682,7 @@ export class MetamongCanvas extends LitElement {
       if (sessionId === this.sessionId) this.close(c);
     });
     this.saved = readLayouts(this.sessionId);
+    this.loadPrefs();
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => {
         this.narrow = this.getBoundingClientRect().width < narrowWidth;
@@ -367,6 +693,7 @@ export class MetamongCanvas extends LitElement {
   }
 
   override disconnectedCallback() {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
     window.removeEventListener("keydown", this.onPanelKey, true);
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
@@ -382,6 +709,22 @@ export class MetamongCanvas extends LitElement {
     if (changed.has("sessionId")) {
       this.actionHistory = [];
       this.undoLayouts = undefined;
+      this.cardQuery = "";
+      this.focusedCardId = undefined;
+      this.renamingCardId = "";
+      this.renamingCardTitle = "";
+      this.renamingPage = undefined;
+      this.renamingPageTitle = "";
+      this.movingCardId = "";
+      this.movingCardPage = "";
+      this.savingTemplate = false;
+      this.templateName = "";
+      this.canvasToast = "";
+      if (this.toastTimer) {
+        clearTimeout(this.toastTimer);
+        this.toastTimer = undefined;
+      }
+      this.loadPrefs();
     }
     if (
       changed.has("sessionStatus") &&
@@ -389,30 +732,43 @@ export class MetamongCanvas extends LitElement {
     ) {
       this.apiStates.clear();
     }
-    if (changed.has("surfaces")) {
-      const waiting = this.surfaces
-        .filter((surface) => surface.input === "waiting")
-        .map(({ id, title }) => ({ id, title: title || id }));
-      this.dispatchEvent(new CustomEvent<WaitingForm[]>("waiting-forms", { detail: waiting }));
-      const current = new Map(this.surfaces.map((s) => [s.id, s.revision]));
-      for (const [id, api] of this.apiStates) {
-        if (current.get(id) !== api.revision) this.apiStates.delete(id);
+    if (changed.has("surfaces") || changed.has("cardPages") || changed.has("pageOrder")) {
+      if (changed.has("surfaces")) {
+        if (
+          this.focusedCardId !== undefined &&
+          !this.surfaces.some((s) => s.id === this.focusedCardId)
+        ) {
+          this.focusedCardId = undefined;
+        }
+        const waiting = this.surfaces
+          .filter((surface) => surface.input === "waiting")
+          .map(({ id, title }) => ({ id, title: title || id }));
+        this.dispatchEvent(new CustomEvent<WaitingForm[]>("waiting-forms", { detail: waiting }));
+        const current = new Map(this.surfaces.map((s) => [s.id, s.revision]));
+        for (const [id, api] of this.apiStates) {
+          if (current.get(id) !== api.revision) this.apiStates.delete(id);
+        }
+        const states = new Map<string, { revision: number; state: FormSendState }>();
+        for (const surface of this.surfaces) {
+          if (surface.input !== "waiting") continue;
+          const previous = this.formStates.get(surface.id);
+          states.set(
+            surface.id,
+            previous?.revision === surface.revision
+              ? previous
+              : { revision: surface.revision, state: new FormSendState() },
+          );
+        }
+        this.formStates = states;
       }
-      const states = new Map<string, { revision: number; state: FormSendState }>();
-      for (const surface of this.surfaces) {
-        if (surface.input !== "waiting") continue;
-        const previous = this.formStates.get(surface.id);
-        states.set(
-          surface.id,
-          previous?.revision === surface.revision
-            ? previous
-            : { revision: surface.revision, state: new FormSendState() },
-        );
-      }
-      this.formStates = states;
       this.updatePages();
     }
-    if (changed.has("surfaces") || changed.has("activePage")) {
+    if (
+      changed.has("surfaces") ||
+      changed.has("activePage") ||
+      changed.has("cardPages") ||
+      changed.has("pageOrder")
+    ) {
       this.boxes =
         this.drag === undefined
           ? (this.pageBoxes.get(this.activePage) ?? {})
@@ -420,26 +776,48 @@ export class MetamongCanvas extends LitElement {
     }
   }
 
+  private effectivePage(surface: Surface): string {
+    return Object.hasOwn(this.cardPages, surface.id)
+      ? this.cardPages[surface.id]
+      : (surface.page ?? "");
+  }
+
+  private displayCardTitle(surface: Surface): string {
+    return this.cardTitles[surface.id] || surface.title || surface.id;
+  }
+
+  private displayPageLabel(page: string): string {
+    return this.pageTitles[page] || pageLabel(page);
+  }
+
   private updatePages() {
     const pages = new Map<string, Surface[]>();
     let savedChanged = false;
     for (const surface of this.surfaces) {
+      const page = this.effectivePage(surface);
       if (
         Object.hasOwn(this.saved, surface.id) &&
-        (surface.display === "panel" || this.saved[surface.id].page !== surface.page)
+        (surface.display === "panel" || (this.saved[surface.id].page ?? "") !== page)
       ) {
         Reflect.deleteProperty(this.saved, surface.id);
         savedChanged = true;
       }
       if (surface.display === "panel") continue;
-      const page = surface.page ?? "";
       const cards = pages.get(page);
       if (cards === undefined) pages.set(page, [surface]);
       else cards.push(surface);
     }
     if (savedChanged) writeLayouts(this.sessionId, this.saved);
 
-    const sorted = [...pages.keys()].sort(comparePageNames);
+    const orderIndex = new Map(this.pageOrder.map((p, idx) => [p, idx]));
+    const sorted = [...pages.keys()].sort((a, b) => {
+      const ia = orderIndex.get(a);
+      const ib = orderIndex.get(b);
+      if (ia !== undefined && ib !== undefined) return ia - ib;
+      if (ia !== undefined) return -1;
+      if (ib !== undefined) return 1;
+      return comparePageNames(a, b);
+    });
     if (!pages.has(this.activePage)) this.selectPage(sorted[0] ?? "");
     if (
       this.drag !== undefined &&
@@ -464,7 +842,7 @@ export class MetamongCanvas extends LitElement {
   }
 
   private onGrab(e: CustomEvent<CardGrab>, id: string) {
-    if (this.narrow || this.drag !== undefined || !(id in this.boxes)) return;
+    if (this.narrow || this.layoutLocked || this.drag !== undefined || !(id in this.boxes)) return;
     const inner = this.getBoundingClientRect().width - 2 * padding;
     const colPitch = (inner - (COLUMNS - 1) * gap) / COLUMNS + gap;
     if (!(colPitch > gap)) return;
@@ -613,7 +991,7 @@ export class MetamongCanvas extends LitElement {
       await this.openPanel(surface.id);
       return;
     }
-    this.selectPage(surface.page ?? "", true);
+    this.selectPage(this.effectivePage(surface), true);
     await this.updateComplete;
     const cards = this.renderRoot.querySelectorAll<HTMLElementTagNameMap["metamong-surface-card"]>(
       ".grid metamong-surface-card",
@@ -659,11 +1037,24 @@ export class MetamongCanvas extends LitElement {
     const cards = this.pages.get(page);
     if (!cards || cards.length === 0 || cards.some((card) => card.input === "waiting")) return;
     const references = cards.map(({ id, revision }) => ({ id, revision }));
+    const backendCardsOnPage = this.surfaces.filter(
+      (s) => s.display !== "panel" && (s.page ?? "") === page,
+    );
+    const matchesBackendPage =
+      backendCardsOnPage.length === cards.length && cards.every((c) => (c.page ?? "") === page);
     void this.deleteSelection(
       msg("Delete page"),
-      msg(str`Delete the page ‘${pageLabel(page)}’ and its ${cards.length} cards?`),
+      msg(str`Delete the page ‘${this.displayPageLabel(page)}’ and its ${cards.length} cards?`),
       references,
-      () => deleteCanvasPage(this.sessionId, page, references),
+      async () => {
+        if (matchesBackendPage) {
+          await deleteCanvasPage(this.sessionId, page, references);
+        } else {
+          for (const ref of references) {
+            await deleteCanvasCard(this.sessionId, ref);
+          }
+        }
+      },
     );
   };
 
@@ -784,19 +1175,292 @@ export class MetamongCanvas extends LitElement {
   }
 
   private onPanelKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || this.panelId === undefined || this.getClientRects().length === 0) {
+    if (e.key !== "Escape" || this.getClientRects().length === 0) {
       return;
     }
-    e.preventDefault();
-    e.stopPropagation();
-    void this.closePanel();
+    if (this.focusedCardId !== undefined) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.focusedCardId = undefined;
+      return;
+    }
+    if (this.panelId !== undefined) {
+      e.preventDefault();
+      e.stopPropagation();
+      void this.closePanel();
+    }
   };
+
+  private toggleCardCollapse(id: string) {
+    if (this.collapsedCards.includes(id)) {
+      this.collapsedCards = this.collapsedCards.filter((x) => x !== id);
+    } else {
+      this.collapsedCards = [...this.collapsedCards, id];
+    }
+    this.savePrefs();
+  }
+
+  private askAboutCard(surface: Surface) {
+    const displayTitle = this.displayCardTitle(surface);
+    const detail: AskAboutCardDetail = {
+      surface,
+      displayTitle,
+      reference: formatCardReference(surface, displayTitle),
+    };
+    this.dispatchEvent(
+      new CustomEvent<AskAboutCardDetail>("ask-about-card", {
+        detail,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private findCardElement(id: string): HTMLElementTagNameMap["metamong-surface-card"] | undefined {
+    const cards = this.renderRoot.querySelectorAll<HTMLElementTagNameMap["metamong-surface-card"]>(
+      ".grid metamong-surface-card",
+    );
+    for (const card of cards) {
+      if (card.surface?.id === id) return card;
+    }
+    return undefined;
+  }
+
+  private async copyCardContent(surface: Surface) {
+    const svg = this.findCardElement(surface.id)?.getRenderedSvg();
+    const exported = exportSurfaceContent(surface, svg);
+    try {
+      await copyCanvasRequest(exported.text);
+      this.showToast(msg("Copied to clipboard"));
+    } catch {
+      this.showToast(msg("Could not copy to the clipboard."));
+    }
+  }
+
+  private exportCardFile(surface: Surface) {
+    const svg = this.findCardElement(surface.id)?.getRenderedSvg();
+    const exported = exportSurfaceContent(surface, svg);
+    downloadExportedContent(exported);
+    this.showToast(msg(str`Exported ${exported.filename}`));
+  }
+
+  private startRenameCard(surface: Surface) {
+    this.renamingCardId = surface.id;
+    this.renamingCardTitle = this.displayCardTitle(surface);
+    this.movingCardId = "";
+    this.savingTemplate = false;
+  }
+
+  private commitRenameCard() {
+    const id = this.renamingCardId;
+    if (!id) return;
+    const trimmed = this.renamingCardTitle.trim();
+    const next = { ...this.cardTitles };
+    if (trimmed) next[id] = trimmed;
+    else Reflect.deleteProperty(next, id);
+    this.cardTitles = next;
+    this.renamingCardId = "";
+    this.renamingCardTitle = "";
+    this.savePrefs();
+  }
+
+  private startMoveCard(surface: Surface) {
+    this.movingCardId = surface.id;
+    this.movingCardPage = this.effectivePage(surface);
+    this.renamingCardId = "";
+    this.savingTemplate = false;
+  }
+
+  private commitMoveCard() {
+    const id = this.movingCardId;
+    if (!id) return;
+    const targetPage = this.movingCardPage.trim();
+    this.cardPages = { ...this.cardPages, [id]: targetPage };
+    this.movingCardId = "";
+    this.movingCardPage = "";
+    this.savePrefs();
+    this.selectPage(targetPage, true);
+  }
+
+  private startRenamePage(page: string) {
+    this.renamingPage = page;
+    this.renamingPageTitle = this.displayPageLabel(page);
+  }
+
+  private commitRenamePage() {
+    if (this.renamingPage === undefined) return;
+    const page = this.renamingPage;
+    const trimmed = this.renamingPageTitle.trim();
+    const next = { ...this.pageTitles };
+    if (trimmed && trimmed !== pageLabel(page)) next[page] = trimmed;
+    else Reflect.deleteProperty(next, page);
+    this.pageTitles = next;
+    this.renamingPage = undefined;
+    this.renamingPageTitle = "";
+    this.savePrefs();
+  }
+
+  private moveActivePage(delta: -1 | 1) {
+    const keys = [...this.pages.keys()];
+    const idx = keys.indexOf(this.activePage);
+    if (idx === -1) return;
+    const target = idx + delta;
+    if (target < 0 || target >= keys.length) return;
+    const next = [...keys];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    this.pageOrder = next;
+    this.savePrefs();
+  }
+
+  private startSaveTemplate() {
+    this.savingTemplate = true;
+    this.templateName = this.displayPageLabel(this.activePage);
+    this.renamingCardId = "";
+    this.movingCardId = "";
+  }
+
+  private commitSaveTemplate() {
+    const cards = this.pages.get(this.activePage) ?? [];
+    if (cards.length === 0) {
+      this.savingTemplate = false;
+      return;
+    }
+    const boxes = this.pageBoxes.get(this.activePage) ?? this.boxes;
+    saveDashboardTemplate(
+      this.templateName || this.displayPageLabel(this.activePage),
+      cards.map((c) => ({
+        id: c.id,
+        title: this.displayCardTitle(c),
+        kind: c.kind,
+        box: boxes[c.id],
+      })),
+    );
+    this.templates = readDashboardTemplates();
+    this.savingTemplate = false;
+    this.templateName = "";
+    this.showToast(msg("Template saved"));
+  }
+
+  private applyTemplate(tpl: DashboardTemplate) {
+    this.dispatchEvent(
+      new CustomEvent<string>("apply-dashboard-template", {
+        detail: formatTemplatePrompt(tpl),
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    this.showToast(msg("Template inserted into chat"));
+  }
+
+  private removeTemplate(id: string) {
+    deleteDashboardTemplate(id);
+    this.templates = readDashboardTemplates();
+  }
+
+  private renderInlineEditors() {
+    if (this.renamingCardId) {
+      return html`
+        <form
+          class="inline-bar"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            this.commitRenameCard();
+          }}
+        >
+          <span>${msg("Rename card")}</span>
+          <input
+            type="text"
+            aria-label=${msg("Card title")}
+            .value=${this.renamingCardTitle}
+            @input=${(e: Event) => {
+              this.renamingCardTitle = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit">${msg("Save")}</button>
+          <button
+            type="button"
+            @click=${() => {
+              this.renamingCardId = "";
+            }}
+          >
+            ${msg("Cancel")}
+          </button>
+        </form>
+      `;
+    }
+    if (this.movingCardId) {
+      return html`
+        <form
+          class="inline-bar"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            this.commitMoveCard();
+          }}
+        >
+          <span>${msg("Move card to page")}</span>
+          <input
+            type="text"
+            aria-label=${msg("Target page")}
+            placeholder=${msg("Page name (blank for Default)")}
+            .value=${this.movingCardPage}
+            @input=${(e: Event) => {
+              this.movingCardPage = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit">${msg("Move")}</button>
+          <button
+            type="button"
+            @click=${() => {
+              this.movingCardId = "";
+            }}
+          >
+            ${msg("Cancel")}
+          </button>
+        </form>
+      `;
+    }
+    if (this.savingTemplate) {
+      return html`
+        <form
+          class="inline-bar"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            this.commitSaveTemplate();
+          }}
+        >
+          <span>${msg("Save page as template")}</span>
+          <input
+            type="text"
+            aria-label=${msg("Template name")}
+            .value=${this.templateName}
+            @input=${(e: Event) => {
+              this.templateName = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit">${msg("Save")}</button>
+          <button
+            type="button"
+            @click=${() => {
+              this.savingTemplate = false;
+            }}
+          >
+            ${msg("Cancel")}
+          </button>
+        </form>
+      `;
+    }
+    return null;
+  }
 
   override render() {
     return html`
-      <div class="viewport" ?inert=${this.panelId !== undefined}>
-        ${this.renderStatus()} ${this.renderToolbar()} ${this.renderInputRequests()}
-        ${this.renderActionHistory()}
+      <div
+        class="viewport"
+        ?inert=${this.panelId !== undefined || this.focusedCardId !== undefined}
+      >
+        ${this.renderStatus()} ${this.renderToolbar()} ${this.renderInlineEditors()}
+        ${this.renderInputRequests()} ${this.renderActionHistory()}
         ${
           this.undoLayouts
             ? html`<button type="button" ?disabled=${this.deleting} @click=${this.undoDelete}>
@@ -811,7 +1475,8 @@ export class MetamongCanvas extends LitElement {
           ([page, cards]) => this.renderPage(page, cards),
         )}
       </div>
-      ${this.renderPanel()}
+      ${this.renderPanel()} ${this.renderFocusModal()}
+      ${this.canvasToast ? html`<div class="canvas-toast" role="status">${this.canvasToast}</div>` : null}
     `;
   }
 
@@ -823,19 +1488,42 @@ export class MetamongCanvas extends LitElement {
         ([page]) => page,
         ([page, cards]) => {
           const active = page === this.activePage;
-          const label = pageLabel(page);
+          const label = this.displayPageLabel(page);
           const waiting = cards.some((card) => card.input === "waiting");
           return html`
             <div class=${active ? "page-tab active" : "page-tab"} role="presentation">
-              <button
-                type="button"
-                role="tab"
-                aria-selected=${active}
-                @click=${() => this.selectPage(page, true)}
-              >
-                ${label}
-                ${this.unread.has(page) ? html`<span class="unread" role="img" aria-label=${msg("New changes")}></span>` : null}
-              </button>
+              ${
+                this.renamingPage === page
+                  ? html`<input
+                      class="page-rename-input"
+                      type="text"
+                      aria-label=${msg("Rename page")}
+                      .value=${this.renamingPageTitle}
+                      @input=${(e: Event) => {
+                        this.renamingPageTitle = (e.target as HTMLInputElement).value;
+                      }}
+                      @keydown=${(e: KeyboardEvent) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          this.commitRenamePage();
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          this.renamingPage = undefined;
+                        }
+                      }}
+                      @blur=${() => this.commitRenamePage()}
+                    />`
+                  : html`<button
+                      type="button"
+                      role="tab"
+                      aria-selected=${active}
+                      @click=${() => this.selectPage(page, true)}
+                      @dblclick=${() => this.startRenamePage(page)}
+                    >
+                      ${label}
+                      ${this.unread.has(page) ? html`<span class="unread" role="img" aria-label=${msg("New changes")}></span>` : null}
+                    </button>`
+              }
               ${
                 active
                   ? html`<button
@@ -859,25 +1547,152 @@ export class MetamongCanvas extends LitElement {
 
   private renderToolbar() {
     const panels = this.surfaces.filter((s) => s.display === "panel");
+    const activeCards = this.pages.get(this.activePage) ?? [];
     if (this.pages.size === 0 && panels.length === 0) return null;
+    const pageKeys = [...this.pages.keys()];
+    const activePageIdx = pageKeys.indexOf(this.activePage);
     return html`<div class="canvas-toolbar">
       ${this.renderTabs()}
-      ${
-        panels.length
-          ? html`<details class="canvas-menu">
-              <summary aria-label=${msg("Canvas menu")}>⋯</summary>
-              <details class="panel-management">
-                <summary>${msg("Manage panels")}</summary>
-                ${panels.map(
-                  (panel) =>
-                    html`<button type="button" @click=${() => this.openPanel(panel.id)}>
-                      ${panel.title || panel.id}
-                    </button>`,
-                )}
-              </details>
-            </details>`
-          : null
-      }
+      <div class="canvas-toolbar-actions">
+        ${
+          activeCards.length >= 2 || this.cardQuery
+            ? html`<input
+                class="canvas-search"
+                type="search"
+                aria-label=${msg("Filter cards")}
+                placeholder=${msg("Filter cards…")}
+                .value=${this.cardQuery}
+                @input=${(e: Event) => {
+                  this.cardQuery = (e.target as HTMLInputElement).value;
+                }}
+              />`
+            : null
+        }
+        ${
+          activeCards.length > 0
+            ? html`<button
+                type="button"
+                class="lock-btn ${this.layoutLocked ? "locked" : ""}"
+                aria-pressed=${this.layoutLocked ? "true" : "false"}
+                title=${this.layoutLocked ? msg("Unlock layout") : msg("Lock layout")}
+                @click=${() => this.toggleLayoutLock()}
+              >
+                ${this.layoutLocked ? msg("Locked") : msg("Lock")}
+              </button>`
+            : null
+        }
+        <details class="canvas-menu">
+          <summary aria-label=${msg("Canvas menu")}>⋯</summary>
+          <div class="canvas-menu-list">
+            ${
+              activeCards.length > 0
+                ? html`
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.autoArrangeLayout();
+                      }}
+                    >
+                      ${msg("Auto-arrange layout")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.resetLayout();
+                      }}
+                    >
+                      ${msg("Reset layout")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.startSaveTemplate();
+                      }}
+                    >
+                      ${msg("Save page as template")}
+                    </button>
+                  `
+                : null
+            }
+            ${
+              pageKeys.length >= 2
+                ? html`
+                    <div class="menu-sep"></div>
+                    <button
+                      type="button"
+                      ?disabled=${activePageIdx <= 0}
+                      @click=${() => this.moveActivePage(-1)}
+                    >
+                      ${msg("Move page left")}
+                    </button>
+                    <button
+                      type="button"
+                      ?disabled=${activePageIdx === -1 || activePageIdx >= pageKeys.length - 1}
+                      @click=${() => this.moveActivePage(1)}
+                    >
+                      ${msg("Move page right")}
+                    </button>
+                  `
+                : null
+            }
+            ${
+              this.templates.length > 0
+                ? html`
+                    <div class="menu-sep"></div>
+                    <div class="menu-section-title">${msg("Dashboard templates")}</div>
+                    ${this.templates.map(
+                      (tpl) => html`
+                        <div class="tpl-row">
+                          <button
+                            type="button"
+                            class="tpl-apply"
+                            @click=${(e: MouseEvent) => {
+                              const d = (e.currentTarget as HTMLElement).closest("details");
+                              if (d) d.open = false;
+                              this.applyTemplate(tpl);
+                            }}
+                          >
+                            ${tpl.name}
+                          </button>
+                          <button
+                            type="button"
+                            class="tpl-del"
+                            aria-label=${msg(str`Delete template: ${tpl.name}`)}
+                            @click=${() => this.removeTemplate(tpl.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      `,
+                    )}
+                  `
+                : null
+            }
+            ${
+              panels.length
+                ? html`
+                    <div class="menu-sep"></div>
+                    <details class="panel-management">
+                      <summary>${msg("Manage panels")}</summary>
+                      ${panels.map(
+                        (panel) =>
+                          html`<button type="button" @click=${() => this.openPanel(panel.id)}>
+                            ${panel.title || panel.id}
+                          </button>`,
+                      )}
+                    </details>
+                  `
+                : null
+            }
+          </div>
+        </details>
+      </div>
     </div>`;
   }
 
@@ -891,7 +1706,7 @@ export class MetamongCanvas extends LitElement {
           html`<div class="input-request">
             <span>${msg(str`Input request · ${s.title || s.id}`)}</span>
             <button type="button" @click=${() => this.goToForm(s)}>
-              ${s.display !== "panel" && (s.page ?? "") === this.activePage ? msg("Show form") : msg("Go to form")}
+              ${s.display !== "panel" && this.effectivePage(s) === this.activePage ? msg("Show form") : msg("Go to form")}
             </button>
           </div>`,
       )}
@@ -917,30 +1732,82 @@ export class MetamongCanvas extends LitElement {
 
   private renderPage(page: string, cards: Surface[]) {
     const boxes = page === this.activePage ? this.boxes : (this.pageBoxes.get(page) ?? {});
+    const query = page === this.activePage ? this.cardQuery.trim().toLowerCase() : "";
+    const visibleCards = query
+      ? cards.filter(
+          (c) =>
+            this.displayCardTitle(c).toLowerCase().includes(query) ||
+            c.kind.toLowerCase().includes(query) ||
+            c.id.toLowerCase().includes(query),
+        )
+      : cards;
     // In a narrow canvas cards stack in box order; the DOM order stays.
     const order = Object.keys(boxes).sort(
       (a, b) => boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x,
     );
     return html`
-      <section role="tabpanel" aria-label=${pageLabel(page)} ?hidden=${page !== this.activePage}>
+      <section
+        role="tabpanel"
+        aria-label=${this.displayPageLabel(page)}
+        ?hidden=${page !== this.activePage}
+      >
         <div class="grid">
           ${repeat(
-            cards,
+            visibleCards,
             (s) => s.id,
-            (s) =>
-              html`<metamong-surface-card
-                style=${styleMap(this.placement(s.id, boxes, order))}
+            (s) => {
+              const title = this.displayCardTitle(s);
+              const collapsed = this.collapsedCards.includes(s.id);
+              return html`<metamong-surface-card
+                style=${styleMap(this.placement(s.id, boxes, order, collapsed))}
                 .sessionId=${this.sessionId}
                 .sessionStatus=${this.sessionStatus}
                 .surface=${s}
+                .displayTitle=${title}
+                .collapsed=${collapsed}
                 .apiState=${this.apiStates.get(s.id)}
-                .movable=${!this.narrow}
+                .movable=${!this.narrow && !this.layoutLocked}
                 .formSendState=${this.formStates.get(s.id)?.state}
                 @card-grab=${(e: CustomEvent<CardGrab>) => this.onGrab(e, s.id)}
                 @panel-open=${this.onPanelOpen}
                 @canvas-api=${(e: CustomEvent<CardAPIAction>) => this.onCanvasAPI(e, s)}
                 @agent-draft-copied=${() => this.recordAction(s, msg("Draft copied"))}
               >
+                <button
+                  type="button"
+                  class="card-hdr-btn"
+                  slot="header-actions"
+                  aria-label=${msg(str`Ask about card: ${title}`)}
+                  title=${msg("Ask in chat")}
+                  @pointerdown=${(event: PointerEvent) => event.stopPropagation()}
+                  @click=${() => this.askAboutCard(s)}
+                >
+                  💬
+                </button>
+                <button
+                  type="button"
+                  class="card-hdr-btn"
+                  slot="header-actions"
+                  aria-label=${collapsed ? msg(str`Expand card: ${title}`) : msg(str`Collapse card: ${title}`)}
+                  title=${collapsed ? msg("Expand card") : msg("Collapse card")}
+                  @pointerdown=${(event: PointerEvent) => event.stopPropagation()}
+                  @click=${() => this.toggleCardCollapse(s.id)}
+                >
+                  ${collapsed ? "+" : "−"}
+                </button>
+                <button
+                  type="button"
+                  class="card-hdr-btn"
+                  slot="header-actions"
+                  aria-label=${msg(str`Focus view: ${title}`)}
+                  title=${msg("Focus view")}
+                  @pointerdown=${(event: PointerEvent) => event.stopPropagation()}
+                  @click=${() => {
+                    this.focusedCardId = s.id;
+                  }}
+                >
+                  ⤢
+                </button>
                 <details
                   class="card-actions"
                   slot="header-actions"
@@ -957,45 +1824,146 @@ export class MetamongCanvas extends LitElement {
                     }
                   }}
                 >
-                  <summary aria-label=${msg(str`Card menu: ${s.title || s.id}`)}>⋯</summary>
-                  <button
-                    type="button"
-                    @click=${(event: MouseEvent) => {
-                      const actions = (event.currentTarget as HTMLButtonElement).closest("details");
-                      if (actions) this.closeCardActions(actions);
-                      this.dispatchEvent(
-                        new CustomEvent("promote-mod", {
-                          detail: {
-                            sessionId: this.sessionId,
-                            surfaceId: s.id,
-                            title: s.title || s.id,
-                          },
-                          bubbles: true,
-                          composed: true,
-                        }),
-                      );
-                    }}
-                  >
-                    ${msg("Save as Mod")}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label=${msg(str`Delete card: ${s.title || s.id}`)}
-                    ?disabled=${this.deleting || s.input === "waiting"}
-                    @click=${(event: MouseEvent) => {
-                      const actions = (event.currentTarget as HTMLButtonElement).closest("details");
-                      if (actions) this.closeCardActions(actions);
-                      void this.deleteCard(s);
-                    }}
-                  >
-                    ${msg("Delete card")}
-                  </button>
+                  <summary aria-label=${msg(str`Card menu: ${title}`)}>⋯</summary>
+                  <div class="card-menu-list">
+                    <button
+                      type="button"
+                      @click=${(event: MouseEvent) => {
+                        const actions = (event.currentTarget as HTMLButtonElement).closest(
+                          "details",
+                        );
+                        if (actions) this.closeCardActions(actions);
+                        this.startRenameCard(s);
+                      }}
+                    >
+                      ${msg("Rename card")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(event: MouseEvent) => {
+                        const actions = (event.currentTarget as HTMLButtonElement).closest(
+                          "details",
+                        );
+                        if (actions) this.closeCardActions(actions);
+                        void this.copyCardContent(s);
+                      }}
+                    >
+                      ${msg("Copy content")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(event: MouseEvent) => {
+                        const actions = (event.currentTarget as HTMLButtonElement).closest(
+                          "details",
+                        );
+                        if (actions) this.closeCardActions(actions);
+                        this.exportCardFile(s);
+                      }}
+                    >
+                      ${msg("Export file")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(event: MouseEvent) => {
+                        const actions = (event.currentTarget as HTMLButtonElement).closest(
+                          "details",
+                        );
+                        if (actions) this.closeCardActions(actions);
+                        this.startMoveCard(s);
+                      }}
+                    >
+                      ${msg("Move to page")}
+                    </button>
+                    <div class="menu-sep"></div>
+                    <button
+                      type="button"
+                      @click=${(event: MouseEvent) => {
+                        const actions = (event.currentTarget as HTMLButtonElement).closest(
+                          "details",
+                        );
+                        if (actions) this.closeCardActions(actions);
+                        this.dispatchEvent(
+                          new CustomEvent("promote-mod", {
+                            detail: {
+                              sessionId: this.sessionId,
+                              surfaceId: s.id,
+                              title,
+                            },
+                            bubbles: true,
+                            composed: true,
+                          }),
+                        );
+                      }}
+                    >
+                      ${msg("Save as Mod")}
+                    </button>
+                    <button
+                      type="button"
+                      class="danger"
+                      aria-label=${msg(str`Delete card: ${title}`)}
+                      ?disabled=${this.deleting || s.input === "waiting"}
+                      @click=${(event: MouseEvent) => {
+                        const actions = (event.currentTarget as HTMLButtonElement).closest(
+                          "details",
+                        );
+                        if (actions) this.closeCardActions(actions);
+                        void this.deleteCard(s);
+                      }}
+                    >
+                      ${msg("Delete card")}
+                    </button>
+                  </div>
                 </details>
-              </metamong-surface-card>`,
+              </metamong-surface-card>`;
+            },
           )}
         </div>
       </section>
     `;
+  }
+
+  private renderFocusModal() {
+    if (this.focusedCardId === undefined) return null;
+    const target = this.surfaces.find((s) => s.id === this.focusedCardId);
+    if (!target) return null;
+    const title = this.displayCardTitle(target);
+    return html`<div class="focus-overlay">
+      <button
+        type="button"
+        class="shade"
+        tabindex="-1"
+        aria-label=${msg("Close focus view")}
+        @click=${() => {
+          this.focusedCardId = undefined;
+        }}
+      ></button>
+      <div class="focus-dialog" role="dialog" aria-label=${title}>
+        <metamong-surface-card
+          .sessionId=${this.sessionId}
+          .sessionStatus=${this.sessionStatus}
+          .surface=${target}
+          .displayTitle=${title}
+          .apiState=${this.apiStates.get(target.id)}
+          .movable=${false}
+          .formSendState=${this.formStates.get(target.id)?.state}
+          @panel-open=${this.onPanelOpen}
+          @canvas-api=${(e: CustomEvent<CardAPIAction>) => this.onCanvasAPI(e, target)}
+          @agent-draft-copied=${() => this.recordAction(target, msg("Draft copied"))}
+        >
+          <button
+            type="button"
+            class="card-hdr-btn"
+            slot="header-actions"
+            aria-label=${msg("Close focus view")}
+            @click=${() => {
+              this.focusedCardId = undefined;
+            }}
+          >
+            ×
+          </button>
+        </metamong-surface-card>
+      </div>
+    </div>`;
   }
 
   private renderPanel() {
@@ -1063,17 +2031,23 @@ export class MetamongCanvas extends LitElement {
     </div>`;
   }
 
-  private placement(id: string, boxes: Boxes, order: string[]): Record<string, string> {
+  private placement(
+    id: string,
+    boxes: Boxes,
+    order: string[],
+    collapsed = false,
+  ): Record<string, string> {
     const b = boxes[id];
     if (b === undefined) return {};
+    const h = collapsed ? 2 : b.h;
     if (this.narrow) {
       return {
         "grid-column": "1 / -1",
-        "grid-row": `span ${b.h}`,
+        "grid-row": `span ${h}`,
         order: String(order.indexOf(id)),
       };
     }
-    return { "grid-column": `${b.x + 1} / span ${b.w}`, "grid-row": `${b.y + 1} / span ${b.h}` };
+    return { "grid-column": `${b.x + 1} / span ${b.w}`, "grid-row": `${b.y + 1} / span ${h}` };
   }
 
   private renderStatus() {

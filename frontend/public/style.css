@@ -26,6 +26,25 @@
   color: var(--mm-text);
   background: var(--mm-bg);
 }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --mm-bg: #f5f6f8;
+  --mm-chrome: #eceef2;
+  --mm-titlebar: #e5e8ee;
+  --mm-pane: #f7f8fa;
+  --mm-surface: #ffffff;
+  --mm-raised: #eef0f4;
+  --mm-border: #dce0e8;
+  --mm-border-strong: #c4cad6;
+  --mm-text: #1b1d24;
+  --mm-muted: #5d6475;
+  --mm-accent: #2563eb;
+  --mm-accent-soft: #dbeafe;
+  --mm-warn: #b45309;
+  --mm-warn-bg: #fef3c7;
+  --mm-danger: #dc2626;
+  --mm-danger-bg: #fee2e2;
+}
 body {
   margin: 0;
   overflow: hidden;

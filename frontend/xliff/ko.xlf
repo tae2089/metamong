@@ -415,11 +415,11 @@
   <target>초안 복사됨</target>
 </trans-unit>
 <trans-unit id="s2d62fe1372a31472">
-  <source>Card menu: <x id="0" equiv-text="${s.title || s.id}"/></source>
+  <source>Card menu: <x id="0" equiv-text="${title}"/></source>
   <target>카드 메뉴: <x id="0" equiv-text="${s.title || s.id}"/></target>
 </trans-unit>
 <trans-unit id="sf707c59b9e75d008">
-  <source>Delete card: <x id="0" equiv-text="${s.title || s.id}"/></source>
+  <source>Delete card: <x id="0" equiv-text="${title}"/></source>
   <target>카드 삭제: <x id="0" equiv-text="${s.title || s.id}"/></target>
 </trans-unit>
 <trans-unit id="s84fb3f534483ba99">
@@ -1557,6 +1557,406 @@
 <trans-unit id="sf7729633a519b76d">
   <source>The A2UI payload exceeds the limit of <x id="0" equiv-text="${limit}"/> JSON values.</source>
   <target>A2UI 메시지 목록이 JSON 값 <x id="0" equiv-text="${limit}"/>개 제한을 초과했어요.</target>
+</trans-unit>
+<trans-unit id="s17a4f0e72eb028cb">
+  <source>Layout locked</source>
+  <target>레이아웃 잠김</target>
+</trans-unit>
+<trans-unit id="s7d343fa0e10507e4">
+  <source>Layout unlocked</source>
+  <target>레이아웃 잠금 해제됨</target>
+</trans-unit>
+<trans-unit id="sa4aad11aa0861351">
+  <source>Layout arranged</source>
+  <target>레이아웃을 정리했습니다</target>
+</trans-unit>
+<trans-unit id="s405a2cec97874978">
+  <source>Layout reset</source>
+  <target>레이아웃을 초기화했습니다</target>
+</trans-unit>
+<trans-unit id="sa832cb9d119e48f8">
+  <source>Copied to clipboard</source>
+  <target>클립보드에 복사했습니다</target>
+</trans-unit>
+<trans-unit id="s9d313ec614917a38">
+  <source>Exported <x id="0" equiv-text="${exported.filename}"/></source>
+  <target><x id="0" equiv-text="${exported.filename}"/> 내보냄</target>
+</trans-unit>
+<trans-unit id="s296ee75d34c910a0">
+  <source>Template saved</source>
+  <target>템플릿을 저장했습니다</target>
+</trans-unit>
+<trans-unit id="s1df8fa7ccd72ab01">
+  <source>Template inserted into chat</source>
+  <target>템플릿을 채팅에 넣었습니다</target>
+</trans-unit>
+<trans-unit id="s736cd96ef313c52b">
+  <source>Rename card</source>
+  <target>카드 이름 바꾸기</target>
+</trans-unit>
+<trans-unit id="sd6700541a8e29d41">
+  <source>Card title</source>
+  <target>카드 제목</target>
+</trans-unit>
+<trans-unit id="sf23f6fb961a453b2">
+  <source>Move card to page</source>
+  <target>카드를 다른 페이지로 이동</target>
+</trans-unit>
+<trans-unit id="sb1bb170086b033e3">
+  <source>Target page</source>
+  <target>대상 페이지</target>
+</trans-unit>
+<trans-unit id="s6f65a54df6bf6056">
+  <source>Page name (blank for Default)</source>
+  <target>페이지 이름 (비우면 기본 페이지)</target>
+</trans-unit>
+<trans-unit id="s379c18aec5654894">
+  <source>Move</source>
+  <target>이동</target>
+</trans-unit>
+<trans-unit id="sedf9af66a21d2e81">
+  <source>Save page as template</source>
+  <target>페이지를 템플릿으로 저장</target>
+</trans-unit>
+<trans-unit id="s7a622c6401c2bbaa">
+  <source>Template name</source>
+  <target>템플릿 이름</target>
+</trans-unit>
+<trans-unit id="sc17b94ebf6270aca">
+  <source>Rename page</source>
+  <target>페이지 이름 바꾸기</target>
+</trans-unit>
+<trans-unit id="s107c0ad00682d135">
+  <source>Unlock layout</source>
+  <target>레이아웃 잠금 해제</target>
+</trans-unit>
+<trans-unit id="s0573d2d7f1c16f60">
+  <source>Lock layout</source>
+  <target>레이아웃 잠그기</target>
+</trans-unit>
+<trans-unit id="se3e714766f25ef93">
+  <source>Locked</source>
+  <target>잠김</target>
+</trans-unit>
+<trans-unit id="s4f27f6b48a68b5c2">
+  <source>Lock</source>
+  <target>잠금</target>
+</trans-unit>
+<trans-unit id="sa6ee9d567f59df43">
+  <source>Auto-arrange layout</source>
+  <target>레이아웃 자동 정리</target>
+</trans-unit>
+<trans-unit id="sb527763ec611e3e6">
+  <source>Reset layout</source>
+  <target>레이아웃 초기화</target>
+</trans-unit>
+<trans-unit id="s89971f26c40381e0">
+  <source>Move page left</source>
+  <target>페이지 왼쪽으로 이동</target>
+</trans-unit>
+<trans-unit id="s5116d1038ca1bc75">
+  <source>Move page right</source>
+  <target>페이지 오른쪽으로 이동</target>
+</trans-unit>
+<trans-unit id="s8e99d152f524f8fc">
+  <source>Dashboard templates</source>
+  <target>대시보드 템플릿</target>
+</trans-unit>
+<trans-unit id="s46821ddebc3c850c">
+  <source>Delete template: <x id="0" equiv-text="${tpl.name}"/></source>
+  <target>템플릿 삭제: <x id="0" equiv-text="${tpl.name}"/></target>
+</trans-unit>
+<trans-unit id="se2954e028d88a8b1">
+  <source>Ask about card: <x id="0" equiv-text="${title}"/></source>
+  <target>카드에 대해 묻기: <x id="0" equiv-text="${title}"/></target>
+</trans-unit>
+<trans-unit id="s73151504a2473925">
+  <source>Ask in chat</source>
+  <target>채팅에서 묻기</target>
+</trans-unit>
+<trans-unit id="s972074eaa1cbfbeb">
+  <source>Expand card: <x id="0" equiv-text="${title}"/></source>
+  <target>카드 펼치기: <x id="0" equiv-text="${title}"/></target>
+</trans-unit>
+<trans-unit id="s0e0792e5a3cdcd2c">
+  <source>Collapse card: <x id="0" equiv-text="${title}"/></source>
+  <target>카드 접기: <x id="0" equiv-text="${title}"/></target>
+</trans-unit>
+<trans-unit id="s17b45be279260785">
+  <source>Expand card</source>
+  <target>카드 펼치기</target>
+</trans-unit>
+<trans-unit id="s3370cf0cbe0b2f30">
+  <source>Collapse card</source>
+  <target>카드 접기</target>
+</trans-unit>
+<trans-unit id="sb25ec966c1b08980">
+  <source>Focus view: <x id="0" equiv-text="${title}"/></source>
+  <target>집중 보기: <x id="0" equiv-text="${title}"/></target>
+</trans-unit>
+<trans-unit id="s82d943f67ae53e34">
+  <source>Focus view</source>
+  <target>집중 보기</target>
+</trans-unit>
+<trans-unit id="s1f4d91469efe9a59">
+  <source>Copy content</source>
+  <target>내용 복사</target>
+</trans-unit>
+<trans-unit id="s4f2c37ad4ce4e7ef">
+  <source>Export file</source>
+  <target>파일로 내보내기</target>
+</trans-unit>
+<trans-unit id="sb87ea7e098a38894">
+  <source>Move to page</source>
+  <target>페이지로 이동</target>
+</trans-unit>
+<trans-unit id="s52770a5bcf0ee3c8">
+  <source>Close focus view</source>
+  <target>집중 보기 닫기</target>
+</trans-unit>
+<trans-unit id="sbcaf70ac5ad0100b">
+  <source>Prompt snippets</source>
+  <target>프롬프트 스니펫</target>
+</trans-unit>
+<trans-unit id="s161ab2a27c4f3b91">
+  <source>Delete snippet: <x id="0" equiv-text="${s.title}"/></source>
+  <target>스니펫 삭제: <x id="0" equiv-text="${s.title}"/></target>
+</trans-unit>
+<trans-unit id="sd3c456dcd85dbb2c">
+  <source>Snippet title</source>
+  <target>스니펫 제목</target>
+</trans-unit>
+<trans-unit id="s04383cbc273f9c1c">
+  <source>Prompt text…</source>
+  <target>프롬프트 내용…</target>
+</trans-unit>
+<trans-unit id="sfe1522a288c93c48">
+  <source>Snippet prompt</source>
+  <target>스니펫 프롬프트</target>
+</trans-unit>
+<trans-unit id="sf9aee319a006c9b4">
+  <source>Add</source>
+  <target>추가</target>
+</trans-unit>
+<trans-unit id="s0c7b92058ab7cd18">
+  <source>Queued messages</source>
+  <target>대기 중인 메시지</target>
+</trans-unit>
+<trans-unit id="sa10c6dec4c8e2f7d">
+  <source>Queued (<x id="0" equiv-text="${ctx.queuedMessages.length}"/>)</source>
+  <target>대기열 (<x id="0" equiv-text="${ctx.queuedMessages.length}"/>)</target>
+</trans-unit>
+<trans-unit id="s6b6c67ff4a1c6481">
+  <source>Remove queued message</source>
+  <target>대기 메시지 제거</target>
+</trans-unit>
+<trans-unit id="s4f587ddd6f0dc082">
+  <source>Remove card reference <x id="0" equiv-text="${c.title}"/></source>
+  <target>카드 참조 제거: <x id="0" equiv-text="${c.title}"/></target>
+</trans-unit>
+<trans-unit id="s2d844ff2d8b2b0d1">
+  <source>Insert or manage reusable prompt snippets.</source>
+  <target>자주 쓰는 프롬프트 스니펫을 삽입하거나 관리합니다.</target>
+</trans-unit>
+<trans-unit id="s017d766e25e32397">
+  <source>Snippets</source>
+  <target>스니펫</target>
+</trans-unit>
+<trans-unit id="sfe9da844ae87dbf4">
+  <source>Shrink input</source>
+  <target>입력창 축소</target>
+</trans-unit>
+<trans-unit id="s70d8b9fe810cc1b1">
+  <source>Expand input</source>
+  <target>입력창 확장</target>
+</trans-unit>
+<trans-unit id="sb95b0fbe29453598">
+  <source>Shrink message editor</source>
+  <target>메시지 입력창 축소</target>
+</trans-unit>
+<trans-unit id="s4e38eda639415a8f">
+  <source>Expand message editor</source>
+  <target>메시지 입력창 확장</target>
+</trans-unit>
+<trans-unit id="s55e42884ca112cda">
+  <source>Send automatically after the current response finishes.</source>
+  <target>현재 응답이 끝나면 자동으로 전송합니다.</target>
+</trans-unit>
+<trans-unit id="sc7637275f670c938">
+  <source>Queue</source>
+  <target>대기열</target>
+</trans-unit>
+<trans-unit id="s4b305030ec421c71">
+  <source>Command palette</source>
+  <target>커맨드 팔레트</target>
+</trans-unit>
+<trans-unit id="s8b81fc4d9d892d61">
+  <source>Search commands</source>
+  <target>명령 검색</target>
+</trans-unit>
+<trans-unit id="s25b0dae4887315a7">
+  <source>Type a command or session name…</source>
+  <target>명령이나 세션 이름 입력…</target>
+</trans-unit>
+<trans-unit id="s376aae9e8ad0dab9">
+  <source>No matching commands</source>
+  <target>일치하는 명령이 없습니다</target>
+</trans-unit>
+<trans-unit id="s07e6118e838b2e23">
+  <source>Navigation</source>
+  <target>탐색</target>
+</trans-unit>
+<trans-unit id="saaa76b98269405b7">
+  <source>Open command palette</source>
+  <target>커맨드 팔레트 열기</target>
+</trans-unit>
+<trans-unit id="sc03148c67fc07e26">
+  <source>Toggle sessions sidebar</source>
+  <target>세션 사이드바 토글</target>
+</trans-unit>
+<trans-unit id="s8879cdba04b7f6db">
+  <source>Toggle chat panel</source>
+  <target>채팅 패널 토글</target>
+</trans-unit>
+<trans-unit id="sb5187782ebb83170">
+  <source>Toggle dashboard focus mode</source>
+  <target>대시보드 집중 모드 토글</target>
+</trans-unit>
+<trans-unit id="s6fcd9b5a87ceccd6">
+  <source>Open settings</source>
+  <target>설정 열기</target>
+</trans-unit>
+<trans-unit id="s4a7a3173d619e47e">
+  <source>Show keyboard shortcuts</source>
+  <target>단축키 보기</target>
+</trans-unit>
+<trans-unit id="s18873e0a5a8677e2">
+  <source>Chat &amp; Prompts</source>
+  <target>채팅 · 프롬프트</target>
+</trans-unit>
+<trans-unit id="se33d1681e28c866b">
+  <source>Focus chat input</source>
+  <target>채팅 입력창 포커스</target>
+</trans-unit>
+<trans-unit id="sd2f53577a1814e83">
+  <source>Browse prompt history</source>
+  <target>프롬프트 히스토리 탐색</target>
+</trans-unit>
+<trans-unit id="sb9e306d8fcfb3c1c">
+  <source>Send message</source>
+  <target>메시지 전송</target>
+</trans-unit>
+<trans-unit id="s00d98440254f4ab0">
+  <source>Insert new line</source>
+  <target>줄바꿈 삽입</target>
+</trans-unit>
+<trans-unit id="s4142b738a7c6830f">
+  <source>Stop current response</source>
+  <target>현재 응답 중단</target>
+</trans-unit>
+<trans-unit id="se3b4c857f91f80d7">
+  <source>Keyboard shortcuts</source>
+  <target>키보드 단축키</target>
+</trans-unit>
+<trans-unit id="s62278f512692e037">
+  <source>Session</source>
+  <target>세션</target>
+</trans-unit>
+<trans-unit id="s48177b91bccba410">
+  <source>Exit dashboard focus mode</source>
+  <target>대시보드 집중 모드 종료</target>
+</trans-unit>
+<trans-unit id="s9e81cfdf1d0130da">
+  <source>Dashboard focus mode</source>
+  <target>대시보드 집중 모드</target>
+</trans-unit>
+<trans-unit id="s7f59f507e02a2f38">
+  <source>View</source>
+  <target>보기</target>
+</trans-unit>
+<trans-unit id="s29f36743492dec3e">
+  <source>Toggle canvas layout lock</source>
+  <target>캔버스 레이아웃 잠금 토글</target>
+</trans-unit>
+<trans-unit id="sb07b1d863273d7ab">
+  <source>Switch to light theme</source>
+  <target>라이트 테마로 전환</target>
+</trans-unit>
+<trans-unit id="s6ce0fded45fae733">
+  <source>Switch to dark theme</source>
+  <target>다크 테마로 전환</target>
+</trans-unit>
+<trans-unit id="sf772cda1b3a9fa60">
+  <source>Use system theme</source>
+  <target>시스템 테마 사용</target>
+</trans-unit>
+<trans-unit id="sea43391779fc581e">
+  <source>Open Mods</source>
+  <target>Mods 열기</target>
+</trans-unit>
+<trans-unit id="sc26501e3ade7da3c">
+  <source>Tools</source>
+  <target>도구</target>
+</trans-unit>
+<trans-unit id="sd0c7476b99d2ef48">
+  <source>Open Canvas API settings</source>
+  <target>Canvas API 설정 열기</target>
+</trans-unit>
+<trans-unit id="s70178e04a3b691b6">
+  <source>Open Settings</source>
+  <target>설정 열기</target>
+</trans-unit>
+<trans-unit id="s352719d86112de9a">
+  <source>Help</source>
+  <target>도움말</target>
+</trans-unit>
+<trans-unit id="s90ca9f4acbef2a6d">
+  <source>Switch session</source>
+  <target>세션 전환</target>
+</trans-unit>
+<trans-unit id="s22d01fe757f06f3c">
+  <source>Exit focus mode</source>
+  <target>집중 모드 종료</target>
+</trans-unit>
+<trans-unit id="sb471facf13c759cb">
+  <source>Command palette (⌘K)</source>
+  <target>커맨드 팔레트 (⌘K)</target>
+</trans-unit>
+<trans-unit id="s3666fe6df0538a0a">
+  <source>Dashboard focus mode (⌘⇧F)</source>
+  <target>대시보드 집중 모드 (⌘⇧F)</target>
+</trans-unit>
+<trans-unit id="s35e16792d64e0f5d">
+  <source>Unpin session</source>
+  <target>세션 고정 해제</target>
+</trans-unit>
+<trans-unit id="s39598bd0b6dbb2d8">
+  <source>Pin session</source>
+  <target>세션 고정</target>
+</trans-unit>
+<trans-unit id="s94dca0f7260f487b">
+  <source>Recently closed</source>
+  <target>최근 닫은 세션</target>
+</trans-unit>
+<trans-unit id="sd92f50233df5a438">
+  <source>Reopen</source>
+  <target>다시 열기</target>
+</trans-unit>
+<trans-unit id="sf0e261e04eda82ff">
+  <source>Appearance</source>
+  <target>화면 테마</target>
+</trans-unit>
+<trans-unit id="seb821b2118bd9dfe">
+  <source>Switch between dark, light, or system theme.</source>
+  <target>다크, 라이트 또는 시스템 테마를 선택합니다.</target>
+</trans-unit>
+<trans-unit id="sac895c732f350ac5">
+  <source>Dark</source>
+  <target>다크</target>
+</trans-unit>
+<trans-unit id="s3b0ab4b52326316f">
+  <source>Light</source>
+  <target>라이트</target>
 </trans-unit>
 </body>
 </file>
