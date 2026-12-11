@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tae2089/metamong/internal/canvas"
 	"github.com/tae2089/metamong/internal/desktop"
 	"github.com/tae2089/metamong/internal/pisession"
 	"github.com/tae2089/metamong/internal/sessionstore"
@@ -571,6 +573,216 @@ func TestSessionService_UpdateSurfacePayload_Errors(t *testing.T) {
 				t.Errorf("UpdateSurfacePayload() error = %v, want %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestSessionService_UpsertAndRestoreCanvasSnapshot(t *testing.T) {
+	storeDir, err := sessionstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("sessionstore.Open: %v", err)
+	}
+	em := newCaptureEmitter()
+	ctrl := desktop.NewController(desktop.Config{
+		Launcher: testLauncher{},
+		Emitter:  em,
+		Dir:      t.TempDir(),
+		Saver:    storeDir,
+	})
+	defer func() { _ = ctrl.Close(context.Background()) }()
+
+	sid := "0123456789abcdef0123456789abcdef"
+	if err := ctrl.Restore([]sessionstore.Record{{
+		SessionID: sid,
+		Title:     "Snapshot Session",
+		Created:   time.Now().UTC(),
+		Surfaces: []surface.Surface{
+			{
+				ID:       "mod-existing",
+				Kind:     surface.KindCustomMod,
+				Title:    "Existing Mod",
+				Revision: 1,
+				Payload:  json.RawMessage(`{"html":"<div>ok</div>"}`),
+			},
+		},
+	}}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	st := seedWaitingForm(t, ctrl, sid)
+	svc := ctrl.Sessions()
+
+	note, err := svc.UpsertCanvasSurface(sid, desktop.UserSurfaceInput{
+		ID:      "note-1",
+		Kind:    surface.KindMarkdown,
+		Title:   "Quick Note",
+		Payload: json.RawMessage(`{"content":"Hello"}`),
+	})
+	if err != nil || note.ID != "note-1" || note.Revision == 0 {
+		t.Fatalf("UpsertCanvasSurface() got = %+v, err = %v", note, err)
+	}
+	if got := countSurfaceEvents(em); got != 1 {
+		t.Errorf("surface:changed events after Upsert = %d, want 1", got)
+	}
+	if savedRecs, err := storeDir.Load(); err != nil || len(savedRecs) != 1 || len(savedRecs[0].Surfaces) != 3 {
+		t.Fatalf("persisted surfaces = %+v, err = %v", savedRecs, err)
+	}
+
+	assertUserSurfaceRejections(t, svc, sid)
+
+	restored, err := svc.RestoreCanvasSnapshot(sid, []desktop.UserSurfaceInput{
+		{
+			ID:      "snap-1",
+			Kind:    surface.KindChecklist,
+			Title:   "Tasks",
+			Payload: json.RawMessage(`{"items":[{"id":"1","text":"Review","done":false}]}`),
+		},
+		{
+			ID:      "snap-2",
+			Kind:    surface.KindKPI,
+			Title:   "Users",
+			Payload: json.RawMessage(`{"items":[{"label":"Users","value":"42"}]}`),
+		},
+	})
+	if err != nil || len(restored) != 2 {
+		t.Fatalf("RestoreCanvasSnapshot() got = %d, err = %v", len(restored), err)
+	}
+	if got := len(st.List()); got != 5 {
+		t.Fatalf("Store.List() len = %d, want 5", got)
+	}
+
+	rawErr := desktop.MarshalError(fmt.Errorf("bad: %w", surface.ErrInvalidSurface))
+	if !strings.Contains(string(rawErr), `"invalid_surface"`) {
+		t.Errorf("MarshalError(ErrInvalidSurface) = %s, want invalid_surface code", rawErr)
+	}
+}
+
+func seedWaitingForm(t *testing.T, ctrl *desktop.Controller, sid string) *surface.Store {
+	t.Helper()
+	st, err := ctrl.Store(sid)
+	if err != nil {
+		t.Fatalf("Store: %v", err)
+	}
+	if _, _, err := st.Upsert(surface.Surface{
+		ID:      "waiting-form",
+		Kind:    surface.KindA2UI,
+		Title:   "Pending Form",
+		Input:   surface.InputWaiting,
+		Payload: json.RawMessage(`[{"surfaceUpdate":{"surfaceId":"waiting-form","components":[]}}]`),
+	}); err != nil {
+		t.Fatalf("seed waiting form: %v", err)
+	}
+	return st
+}
+
+func countSurfaceEvents(em *captureEmitter) int {
+	em.mu.Lock()
+	defer em.mu.Unlock()
+	n := 0
+	for _, ev := range em.events {
+		if ev.name == canvas.EventSurfaceChanged {
+			n++
+		}
+	}
+	return n
+}
+
+func assertUserSurfaceRejections(t *testing.T, svc *desktop.SessionService, sid string) {
+	t.Helper()
+	oversized := json.RawMessage(`{"content":"` + strings.Repeat("a", 2<<20) + `"}`)
+	badInputs := []struct {
+		name      string
+		sessionID string
+		input     desktop.UserSurfaceInput
+		wantErr   error
+	}{
+		{
+			name:      "unknown session",
+			sessionID: "missing",
+			input: desktop.UserSurfaceInput{
+				ID:      "n1",
+				Kind:    surface.KindMarkdown,
+				Payload: json.RawMessage(`{"content":"x"}`),
+			},
+			wantErr: desktop.ErrUnknownSession,
+		},
+		{
+			name:      "custom-mod rejected",
+			sessionID: sid,
+			input: desktop.UserSurfaceInput{
+				ID:      "bad-mod",
+				Kind:    surface.KindCustomMod,
+				Payload: json.RawMessage(`{}`),
+			},
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name:      "overwrite waiting form rejected",
+			sessionID: sid,
+			input: desktop.UserSurfaceInput{
+				ID:      "waiting-form",
+				Kind:    surface.KindMarkdown,
+				Payload: json.RawMessage(`{"content":"hijack"}`),
+			},
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name:      "overwrite custom-mod rejected",
+			sessionID: sid,
+			input: desktop.UserSurfaceInput{
+				ID:      "mod-existing",
+				Kind:    surface.KindMarkdown,
+				Payload: json.RawMessage(`{"content":"hijack"}`),
+			},
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name:      "a2ui declaring metamong_api rejected",
+			sessionID: sid,
+			input: desktop.UserSurfaceInput{
+				ID:      "evil-a2ui",
+				Kind:    surface.KindA2UI,
+				Payload: json.RawMessage(`[{"surfaceUpdate":{"surfaceId":"evil-a2ui","components":[{"id":"b","action":{"name":"metamong_api"}}]}}]`),
+			},
+			wantErr: surface.ErrInvalidSurface,
+		},
+		{
+			name:      "payload over 2MiB rejected",
+			sessionID: sid,
+			input: desktop.UserSurfaceInput{
+				ID:      "too-big",
+				Kind:    surface.KindMarkdown,
+				Payload: oversized,
+			},
+			wantErr: surface.ErrInvalidSurface,
+		},
+	}
+	for _, tt := range badInputs {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := svc.UpsertCanvasSurface(tt.sessionID, tt.input); !errors.Is(err, tt.wantErr) {
+				t.Errorf("UpsertCanvasSurface() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+
+	if _, err := svc.RestoreCanvasSnapshot(sid, nil); !errors.Is(err, surface.ErrInvalidSurface) {
+		t.Errorf("empty snapshot error = %v, want ErrInvalidSurface", err)
+	}
+	if _, err := svc.RestoreCanvasSnapshot("missing", []desktop.UserSurfaceInput{{
+		ID:      "x",
+		Kind:    surface.KindMarkdown,
+		Payload: json.RawMessage(`{"content":"x"}`),
+	}}); !errors.Is(err, desktop.ErrUnknownSession) {
+		t.Errorf("unknown session snapshot error = %v, want ErrUnknownSession", err)
+	}
+	tooMany := make([]desktop.UserSurfaceInput, 101)
+	for i := range tooMany {
+		tooMany[i] = desktop.UserSurfaceInput{
+			ID:      fmt.Sprintf("m-%d", i),
+			Kind:    surface.KindMarkdown,
+			Payload: json.RawMessage(`{"content":"x"}`),
+		}
+	}
+	if _, err := svc.RestoreCanvasSnapshot(sid, tooMany); !errors.Is(err, surface.ErrInvalidSurface) {
+		t.Errorf("oversized snapshot count error = %v, want ErrInvalidSurface", err)
 	}
 }
 

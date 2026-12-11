@@ -55,6 +55,12 @@ export interface ChatComposerRenderCtx {
   mentionActive: boolean;
   mentionFiles: string[];
   mentionIndex: number;
+  hashActive: boolean;
+  hashSnippets: PromptSnippet[];
+  hashIndex: number;
+  pendingSnippet?: PromptSnippet;
+  pendingSnippetVars: string[];
+  pendingSnippetValues: Record<string, string>;
   permissions: PermissionRequest[];
   denyReasons: Record<string, string>;
   onDenyReason: (id: string, reason: string) => void;
@@ -62,12 +68,20 @@ export interface ChatComposerRenderCtx {
   onFork: (entryId: string) => void;
   onMentionHover: (idx: number) => void;
   onMentionSelect: (file: string) => void;
+  onHashHover: (idx: number) => void;
+  onHashSelect: (snippet: PromptSnippet) => void;
+  onPendingSnippetVarChange: (name: string, value: string) => void;
+  onApplyPendingSnippet: () => void;
+  onCancelPendingSnippet: () => void;
   onSlashHover: (idx: number) => void;
   onSlashSelect: (cmd: ComposerCommand) => void;
   onFiles: (files: FileList) => void;
   onRemoveAttachment: (idx: number) => void;
   onRemoveCardRef: (id: string) => void;
   onRemoveQueued: (idx: number) => void;
+  onMoveQueued: (idx: number, delta: -1 | 1) => void;
+  onEditQueued: (idx: number) => void;
+  onSteerQueued: (idx: number) => void;
   onSelectSnippet: (snippet: PromptSnippet) => void;
   onSnippetTitleChange: (val: string) => void;
   onSnippetContentChange: (val: string) => void;
@@ -413,6 +427,83 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
           `
         : ""
     }
+    ${
+      ctx.hashActive
+        ? html`
+            <div
+              class="mentions mention-pop hash-pop"
+              role="listbox"
+              aria-label=${msg("Snippet suggestions")}
+            >
+              ${
+                ctx.hashSnippets.length > 0
+                  ? ctx.hashSnippets.map(
+                      (s, idx) =>
+                        html`<button
+                          type="button"
+                          class="mention-item ${idx === ctx.hashIndex ? "active" : ""}"
+                          @mouseenter=${() => ctx.onHashHover(idx)}
+                          @mousedown=${(e: MouseEvent) => {
+                            e.preventDefault();
+                            ctx.onHashSelect(s);
+                          }}
+                        >
+                          #${s.title}
+                        </button>`,
+                    )
+                  : html`<span class="mention-empty">${msg("No matching snippets")}</span>`
+              }
+            </div>
+          `
+        : ""
+    }
+    ${
+      ctx.pendingSnippet && ctx.pendingSnippetVars.length > 0
+        ? html`
+            <form
+              class="snippet-var-card"
+              @submit=${(e: Event) => {
+                e.preventDefault();
+                ctx.onApplyPendingSnippet();
+              }}
+            >
+              <div class="snippet-var-head">
+                <span>${msg(str`Fill variables: ${ctx.pendingSnippet.title}`)}</span>
+                <button
+                  type="button"
+                  class="snippet-var-close"
+                  aria-label=${msg("Cancel")}
+                  @click=${() => ctx.onCancelPendingSnippet()}
+                >
+                  ×
+                </button>
+              </div>
+              <div class="snippet-var-fields">
+                ${ctx.pendingSnippetVars.map(
+                  (name) => html`
+                    <label class="snippet-var-field">
+                      <span>${name}</span>
+                      <input
+                        type="text"
+                        .value=${ctx.pendingSnippetValues[name] ?? ""}
+                        placeholder=${name}
+                        @input=${(e: Event) =>
+                          ctx.onPendingSnippetVarChange(name, (e.target as HTMLInputElement).value)}
+                      />
+                    </label>
+                  `,
+                )}
+              </div>
+              <div class="snippet-var-actions">
+                <button type="submit" class="btn-primary">${msg("Insert snippet")}</button>
+                <button type="button" @click=${() => ctx.onCancelPendingSnippet()}>
+                  ${msg("Cancel")}
+                </button>
+              </div>
+            </form>
+          `
+        : ""
+    }
 
     <div class="composer">
       ${renderSlashMenu(ctx)}
@@ -426,6 +517,50 @@ export function renderChatComposer(ctx: ChatComposerRenderCtx): TemplateResult {
                     (q, i) => html`
                       <span class="queue-chip">
                         <span class="queue-text">${q}</span>
+                        ${
+                          i > 0
+                            ? html`<button
+                                type="button"
+                                aria-label=${msg("Move queued message up")}
+                                title=${msg("Move up")}
+                                @click=${() => ctx.onMoveQueued(i, -1)}
+                              >
+                                ↑
+                              </button>`
+                            : ""
+                        }
+                        ${
+                          i < ctx.queuedMessages.length - 1
+                            ? html`<button
+                                type="button"
+                                aria-label=${msg("Move queued message down")}
+                                title=${msg("Move down")}
+                                @click=${() => ctx.onMoveQueued(i, 1)}
+                              >
+                                ↓
+                              </button>`
+                            : ""
+                        }
+                        <button
+                          type="button"
+                          aria-label=${msg("Edit queued message")}
+                          title=${msg("Edit")}
+                          @click=${() => ctx.onEditQueued(i)}
+                        >
+                          ✎
+                        </button>
+                        ${
+                          ctx.working
+                            ? html`<button
+                                type="button"
+                                aria-label=${msg("Promote queued message to steer")}
+                                title=${msg("Send now (Steer)")}
+                                @click=${() => ctx.onSteerQueued(i)}
+                              >
+                                ⚡
+                              </button>`
+                            : ""
+                        }
                         <button
                           type="button"
                           aria-label=${msg("Remove queued message")}

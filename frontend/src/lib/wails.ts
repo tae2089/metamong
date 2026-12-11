@@ -343,6 +343,44 @@ export async function updateSurfacePayload(
   return { ...s, payload: s.payload } as Surface;
 }
 
+export interface UserSurfaceInput {
+  id: string;
+  kind: SurfaceKind;
+  title?: string;
+  page?: string;
+  display?: Surface["display"];
+  layout?: Layout;
+  payload: unknown;
+}
+
+export async function upsertCanvasSurface(
+  sessionId: string,
+  item: UserSurfaceInput,
+): Promise<Surface> {
+  const s = await SessionService.UpsertCanvasSurface(
+    sessionId,
+    item as Parameters<typeof SessionService.UpsertCanvasSurface>[1],
+  );
+  return { ...s, payload: s.payload } as Surface;
+}
+
+export async function restoreCanvasSnapshot(
+  sessionId: string,
+  items: UserSurfaceInput[],
+): Promise<Surface[]> {
+  const payload = items.map((item) => ({
+    id: item.id,
+    kind: item.kind,
+    title: item.title,
+    page: item.page,
+    display: item.display,
+    layout: item.layout,
+    payload: item.payload,
+  })) as Parameters<typeof SessionService.RestoreCanvasSnapshot>[1];
+  const list = await SessionService.RestoreCanvasSnapshot(sessionId, payload);
+  return (list ?? []).map((s) => ({ ...s, payload: s.payload }) as Surface);
+}
+
 export async function deleteCanvasPanel(sessionId: string, panel: SurfaceReference): Promise<void> {
   await SessionService.DeleteCanvasPanel(sessionId, panel);
 }

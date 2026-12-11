@@ -22,9 +22,11 @@ export interface ChatMessageRenderCtx {
   messages: ChatMessage[];
   copiedKey: string;
   liveElapsedSec: number;
+  bookmarkedIds: Set<string>;
   onCopy: (key: string, text: string) => void;
   onOpenURL: (url: string) => void;
   onForkMessage: (userText?: string) => void;
+  onToggleBookmark: (id: string) => void;
   onScrollTop: () => void;
 }
 
@@ -145,11 +147,15 @@ export function renderChatMessage(
   }
   const copyKey = `msg-${m.id}`;
   const isCopied = ctx.copiedKey === copyKey;
+  const isBookmarked = ctx.bookmarkedIds.has(m.id);
   const isAssistant = m.role === "assistant";
   const timeLabel = formatTimestamp(m.timestamp);
 
   return html`
-    <article class="msg msg-${m.role} ${m.is_error ? "msg-err" : ""}">
+    <article
+      class="msg msg-${m.role} ${m.is_error ? "msg-err" : ""} ${isBookmarked ? "bookmarked" : ""}"
+      data-msg-id=${m.id}
+    >
       ${isAssistant ? renderWorkSummary(m, ctx.liveElapsedSec) : ""}
       ${
         m.text
@@ -178,6 +184,16 @@ export function renderChatMessage(
                 ${isCopied ? checkIcon(13) : copyIcon(13)}
               </button>
               ${timeLabel ? html`<span class="msg-time">${timeLabel}</span>` : ""}
+              <button
+                type="button"
+                class="msg-icon-btn bookmark-btn ${isBookmarked ? "active" : ""}"
+                aria-label=${isBookmarked ? msg("Remove bookmark") : msg("Bookmark message")}
+                aria-pressed=${isBookmarked ? "true" : "false"}
+                data-tooltip=${isBookmarked ? msg("Remove bookmark") : msg("Bookmark message")}
+                @click=${() => ctx.onToggleBookmark(m.id)}
+              >
+                ${isBookmarked ? "★" : "☆"}
+              </button>
               <button
                 type="button"
                 class="msg-icon-btn"
@@ -219,6 +235,16 @@ export function renderChatMessage(
                 }}
               >
                 ${forkIcon(13)}
+              </button>
+              <button
+                type="button"
+                class="msg-icon-btn bookmark-btn ${isBookmarked ? "active" : ""}"
+                aria-label=${isBookmarked ? msg("Remove bookmark") : msg("Bookmark response")}
+                aria-pressed=${isBookmarked ? "true" : "false"}
+                data-tooltip=${isBookmarked ? msg("Remove bookmark") : msg("Bookmark response")}
+                @click=${() => ctx.onToggleBookmark(m.id)}
+              >
+                ${isBookmarked ? "★" : "☆"}
               </button>
               <button
                 type="button"

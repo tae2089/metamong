@@ -6,7 +6,15 @@ import {
   downloadExportedContent,
   exportSurfaceContent,
   formatCardReference,
+  safeFilename,
 } from "../lib/card-export";
+import {
+  buildDashboardHtmlReport,
+  deleteDashboardSnapshot,
+  readDashboardSnapshots,
+  saveDashboardSnapshot,
+  type DashboardSnapshot,
+} from "../lib/dashboard-snapshots";
 import {
   deleteDashboardTemplate,
   formatTemplatePrompt,
@@ -17,6 +25,7 @@ import {
 import {
   COLUMNS,
   arrange,
+  arrangeColumns,
   compact,
   moveBox,
   readLayouts,
@@ -25,6 +34,7 @@ import {
   type Boxes,
   type SavedBoxes,
 } from "../lib/canvas-layout";
+import { matchesSearch } from "../lib/hangul-search";
 import {
   FormSendState,
   type CardAPIAction,
@@ -42,8 +52,10 @@ import {
   listSurfaces,
   onInputClosed,
   onSurfaceChanged,
+  restoreCanvasSnapshot,
   runCanvasAPI,
   undoCanvasDelete,
+  upsertCanvasSurface,
   type InputClose,
   type SessionStatus,
   type Surface,
@@ -110,6 +122,7 @@ interface CanvasPrefs {
   pageTitles?: Record<string, string>;
   cardPages?: Record<string, string>;
   pageOrder?: string[];
+  refreshIntervalSec?: number;
 }
 
 function prefsKey(sessionId: string): string {
@@ -164,6 +177,9 @@ export class MetamongCanvas extends LitElement {
     deleteError: { state: true },
     layoutLocked: { state: true },
     cardQuery: { state: true },
+    kindFilter: { state: true },
+    recentlyUpdated: { state: true },
+    highlightedCardId: { state: true },
     focusedCardId: { state: true },
     collapsedCards: { state: true },
     cardTitles: { state: true },
@@ -179,6 +195,16 @@ export class MetamongCanvas extends LitElement {
     savingTemplate: { state: true },
     templateName: { state: true },
     templates: { state: true },
+    savingSnapshot: { state: true },
+    snapshotName: { state: true },
+    snapshots: { state: true },
+    addingCard: { state: true },
+    newCardKind: { state: true },
+    newCardTitle: { state: true },
+    newCardBody: { state: true },
+    refreshIntervalSec: { state: true },
+    lastRefreshAt: { state: true },
+    presentationMode: { state: true },
     canvasToast: { state: true },
   };
 
@@ -197,6 +223,9 @@ export class MetamongCanvas extends LitElement {
   declare deleteError: string;
   declare layoutLocked: boolean;
   declare cardQuery: string;
+  declare kindFilter: string;
+  declare recentlyUpdated: string[];
+  declare highlightedCardId: string;
   declare focusedCardId: string | undefined;
   declare collapsedCards: string[];
   declare cardTitles: Record<string, string>;
@@ -212,8 +241,22 @@ export class MetamongCanvas extends LitElement {
   declare savingTemplate: boolean;
   declare templateName: string;
   declare templates: DashboardTemplate[];
+  declare savingSnapshot: boolean;
+  declare snapshotName: string;
+  declare snapshots: DashboardSnapshot[];
+  declare addingCard: boolean;
+  declare newCardKind: "markdown" | "checklist" | "section";
+  declare newCardTitle: string;
+  declare newCardBody: string;
+  declare refreshIntervalSec: number;
+  declare lastRefreshAt: string;
+  declare presentationMode: boolean;
   declare canvasToast: string;
   private toastTimer?: ReturnType<typeof setTimeout>;
+  private updatedTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private highlightTimer?: ReturnType<typeof setTimeout>;
+  private refreshTimer?: ReturnType<typeof setInterval>;
+  private lastAPICalls = new Map<string, CardAPIAction>();
   private deleted = new Map<string, number>();
   /** Boxes the user set in this session; they win over any other box. */
   private saved: SavedBoxes = {};
@@ -292,6 +335,7 @@ export class MetamongCanvas extends LitElement {
         outline: 1px solid var(--mm-accent);
         border-color: var(--mm-accent);
       }
+      .toolbar-btn,
       .lock-btn {
         height: 26px;
         padding: 0 8px;
@@ -302,6 +346,7 @@ export class MetamongCanvas extends LitElement {
         color: var(--mm-muted);
         cursor: pointer;
       }
+      .toolbar-btn:hover,
       .lock-btn:hover {
         background: var(--mm-raised);
         color: var(--mm-text);
@@ -576,6 +621,118 @@ export class MetamongCanvas extends LitElement {
       .error {
         color: var(--mm-danger);
       }
+      .kind-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .kind-chip {
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 999px;
+        border: 1px solid var(--mm-border);
+        background: transparent;
+        color: var(--mm-muted);
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .kind-chip:hover {
+        background: var(--mm-raised);
+        color: var(--mm-text);
+      }
+      .kind-chip.active {
+        border-color: var(--mm-accent);
+        background: var(--mm-accent-soft);
+        color: var(--mm-text);
+      }
+      metamong-surface-card.recently-updated {
+        border-radius: 10px;
+        box-shadow: 0 0 0 2px var(--mm-accent);
+        transition: box-shadow 0.4s ease;
+      }
+      metamong-surface-card.jump-highlight {
+        border-radius: 10px;
+        box-shadow:
+          0 0 0 2px var(--mm-accent),
+          0 0 18px var(--mm-accent-soft);
+      }
+      .updated-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--mm-accent-soft);
+        color: var(--mm-accent);
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .refresh-badge {
+        font-size: 11px;
+        color: var(--mm-muted);
+        white-space: nowrap;
+      }
+      .presentation-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 80;
+        display: flex;
+        flex-direction: column;
+        background: var(--mm-bg);
+      }
+      .presentation-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 20px;
+        border-bottom: 1px solid var(--mm-border);
+        background: var(--mm-surface);
+      }
+      .presentation-title {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--mm-text);
+      }
+      .presentation-body {
+        flex: 1;
+        overflow: auto;
+        padding: 20px;
+      }
+      .presentation-footer {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 10px 20px;
+        border-top: 1px solid var(--mm-border);
+        background: var(--mm-surface);
+        font-size: 12px;
+        color: var(--mm-muted);
+      }
+      .inline-bar select,
+      .inline-bar textarea {
+        border: 1px solid var(--mm-border-strong);
+        border-radius: 6px;
+        background: var(--mm-surface);
+        color: var(--mm-text);
+        font-size: 12px;
+        padding: 4px 8px;
+      }
+      @media print {
+        .canvas-toolbar,
+        .kind-filter-bar,
+        .inline-bar,
+        .canvas-toast,
+        .card-hdr-btn,
+        .card-actions {
+          display: none !important;
+        }
+        .viewport {
+          overflow: visible !important;
+          padding: 0 !important;
+        }
+      }
     `,
   ];
 
@@ -591,6 +748,9 @@ export class MetamongCanvas extends LitElement {
     this.deleteError = "";
     this.layoutLocked = false;
     this.cardQuery = "";
+    this.kindFilter = "";
+    this.recentlyUpdated = [];
+    this.highlightedCardId = "";
     this.focusedCardId = undefined;
     this.collapsedCards = [];
     this.cardTitles = {};
@@ -606,6 +766,16 @@ export class MetamongCanvas extends LitElement {
     this.savingTemplate = false;
     this.templateName = "";
     this.templates = [];
+    this.savingSnapshot = false;
+    this.snapshotName = "";
+    this.snapshots = [];
+    this.addingCard = false;
+    this.newCardKind = "markdown";
+    this.newCardTitle = "";
+    this.newCardBody = "";
+    this.refreshIntervalSec = 0;
+    this.lastRefreshAt = "";
+    this.presentationMode = false;
     this.canvasToast = "";
   }
 
@@ -617,7 +787,13 @@ export class MetamongCanvas extends LitElement {
     this.pageTitles = prefs.pageTitles ?? {};
     this.cardPages = prefs.cardPages ?? {};
     this.pageOrder = Array.isArray(prefs.pageOrder) ? prefs.pageOrder : [];
+    this.refreshIntervalSec =
+      typeof prefs.refreshIntervalSec === "number" && prefs.refreshIntervalSec >= 0
+        ? prefs.refreshIntervalSec
+        : 0;
     this.templates = readDashboardTemplates();
+    this.snapshots = readDashboardSnapshots();
+    this.syncRefreshTimer();
   }
 
   private savePrefs() {
@@ -628,6 +804,7 @@ export class MetamongCanvas extends LitElement {
       pageTitles: this.pageTitles,
       cardPages: this.cardPages,
       pageOrder: this.pageOrder,
+      refreshIntervalSec: this.refreshIntervalSec,
     });
   }
 
@@ -637,6 +814,12 @@ export class MetamongCanvas extends LitElement {
     this.toastTimer = setTimeout(() => {
       this.canvasToast = "";
     }, 2400);
+  }
+
+  public reloadLayouts() {
+    this.saved = readLayouts(this.sessionId);
+    this.updatePages();
+    this.boxes = this.pageBoxes.get(this.activePage) ?? {};
   }
 
   public toggleLayoutLock() {
@@ -671,6 +854,73 @@ export class MetamongCanvas extends LitElement {
     this.showToast(msg("Layout reset"));
   }
 
+  public applyColumnPreset(columns: 2 | 3) {
+    const cards = this.pages.get(this.activePage) ?? [];
+    if (cards.length === 0) return;
+    const current = this.pageBoxes.get(this.activePage) ?? this.boxes;
+    const arranged = arrangeColumns(
+      cards.map((c) => c.id),
+      columns,
+      current,
+    );
+    this.boxes = arranged;
+    this.pageBoxes.set(this.activePage, arranged);
+    const page = this.activePage;
+    for (const [id, box] of Object.entries(arranged)) {
+      this.saved[id] = page === "" ? box : { ...box, page };
+    }
+    writeLayouts(this.sessionId, this.saved);
+    this.showToast(columns === 2 ? msg("Arranged in 2 columns") : msg("Arranged in 3 columns"));
+  }
+
+  public listCardsForPalette(): Array<{ id: string; title: string; kind: string; page: string }> {
+    return this.surfaces
+      .filter((s) => s.display !== "panel")
+      .map((s) => ({
+        id: s.id,
+        title: this.displayCardTitle(s),
+        kind: s.kind,
+        page: this.displayPageLabel(this.effectivePage(s)),
+      }));
+  }
+
+  public async jumpToCard(id: string): Promise<void> {
+    const surface = this.surfaces.find((s) => s.id === id);
+    if (!surface) return;
+    if (surface.display === "panel") {
+      await this.openPanel(surface.id);
+      return;
+    }
+    this.cardQuery = "";
+    this.kindFilter = "";
+    this.selectPage(this.effectivePage(surface), true);
+    this.highlightedCardId = surface.id;
+    if (this.highlightTimer) clearTimeout(this.highlightTimer);
+    this.highlightTimer = setTimeout(() => {
+      this.highlightedCardId = "";
+    }, 2200);
+    await this.updateComplete;
+    const card = this.findCardElement(surface.id);
+    if (card) {
+      card.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  private markUpdated(id: string) {
+    if (!this.recentlyUpdated.includes(id)) {
+      this.recentlyUpdated = [...this.recentlyUpdated, id];
+    }
+    const prev = this.updatedTimers.get(id);
+    if (prev) clearTimeout(prev);
+    this.updatedTimers.set(
+      id,
+      setTimeout(() => {
+        this.updatedTimers.delete(id);
+        this.recentlyUpdated = this.recentlyUpdated.filter((x) => x !== id);
+      }, 4000),
+    );
+  }
+
   override connectedCallback() {
     super.connectedCallback();
     window.addEventListener("keydown", this.onPanelKey, true);
@@ -694,6 +944,11 @@ export class MetamongCanvas extends LitElement {
 
   override disconnectedCallback() {
     if (this.toastTimer) clearTimeout(this.toastTimer);
+    if (this.highlightTimer) clearTimeout(this.highlightTimer);
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
+    this.refreshTimer = undefined;
+    for (const t of this.updatedTimers.values()) clearTimeout(t);
+    this.updatedTimers.clear();
     window.removeEventListener("keydown", this.onPanelKey, true);
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
@@ -710,6 +965,15 @@ export class MetamongCanvas extends LitElement {
       this.actionHistory = [];
       this.undoLayouts = undefined;
       this.cardQuery = "";
+      this.kindFilter = "";
+      this.recentlyUpdated = [];
+      this.highlightedCardId = "";
+      for (const t of this.updatedTimers.values()) clearTimeout(t);
+      this.updatedTimers.clear();
+      if (this.highlightTimer) {
+        clearTimeout(this.highlightTimer);
+        this.highlightTimer = undefined;
+      }
       this.focusedCardId = undefined;
       this.renamingCardId = "";
       this.renamingCardTitle = "";
@@ -719,6 +983,14 @@ export class MetamongCanvas extends LitElement {
       this.movingCardPage = "";
       this.savingTemplate = false;
       this.templateName = "";
+      this.savingSnapshot = false;
+      this.snapshotName = "";
+      this.addingCard = false;
+      this.newCardTitle = "";
+      this.newCardBody = "";
+      this.presentationMode = false;
+      this.lastAPICalls.clear();
+      this.lastRefreshAt = "";
       this.canvasToast = "";
       if (this.toastTimer) {
         clearTimeout(this.toastTimer);
@@ -951,9 +1223,12 @@ export class MetamongCanvas extends LitElement {
         writeLayouts(this.sessionId, this.saved);
       }
     }
-    const page = s.page ?? "";
+    const page = this.effectivePage(s);
     if (s.display !== "panel" && page !== this.activePage) this.unread.add(page);
     this.surfaces = i === -1 ? [...this.surfaces, s] : this.surfaces.with(i, s);
+    if (this.loadState === "ready") {
+      this.markUpdated(s.id);
+    }
   }
 
   private close(c: InputClose) {
@@ -1140,6 +1415,7 @@ export class MetamongCanvas extends LitElement {
   };
 
   private async onCanvasAPI(event: CustomEvent<CardAPIAction>, surface: Surface) {
+    this.lastAPICalls.set(surface.id, event.detail);
     const previous = this.apiStates.get(surface.id);
     if (previous?.pending) return;
     const state: CardAPIState & { revision: number } = {
@@ -1175,7 +1451,27 @@ export class MetamongCanvas extends LitElement {
   }
 
   private onPanelKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || this.getClientRects().length === 0) {
+    if (this.getClientRects().length === 0) return;
+    if (this.presentationMode) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.presentationMode = false;
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.stepPresentationPage(-1);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        this.stepPresentationPage(1);
+        return;
+      }
+      return;
+    }
+    if (e.key !== "Escape") {
       return;
     }
     if (this.focusedCardId !== undefined) {
@@ -1358,6 +1654,213 @@ export class MetamongCanvas extends LitElement {
     this.templates = readDashboardTemplates();
   }
 
+  private syncRefreshTimer() {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = undefined;
+    }
+    if (this.refreshIntervalSec > 0) {
+      this.refreshTimer = setInterval(() => {
+        void this.refreshAllAPICards();
+      }, this.refreshIntervalSec * 1000);
+    }
+  }
+
+  public setRefreshInterval(seconds: number) {
+    this.refreshIntervalSec = seconds;
+    this.savePrefs();
+    this.syncRefreshTimer();
+    this.showToast(
+      seconds > 0 ? msg(str`Auto-refresh every ${seconds}s`) : msg("Auto-refresh off"),
+    );
+  }
+
+  public async refreshAllAPICards(): Promise<void> {
+    if (this.sessionStatus === "exited" || this.sessionStatus === "closed") return;
+    const cards = this.pages.get(this.activePage) ?? [];
+    let refreshed = 0;
+    for (const card of cards) {
+      const action = this.lastAPICalls.get(card.id);
+      if (!action) continue;
+      refreshed++;
+      await this.onCanvasAPI(
+        new CustomEvent<CardAPIAction>("canvas-api", { detail: action }),
+        card,
+      );
+    }
+    if (refreshed > 0) {
+      this.lastRefreshAt = new Date().toLocaleTimeString();
+    }
+  }
+
+  private startAddCard() {
+    this.addingCard = true;
+    this.newCardKind = "markdown";
+    this.newCardTitle = "";
+    this.newCardBody = "";
+    this.renamingCardId = "";
+    this.movingCardId = "";
+    this.savingTemplate = false;
+    this.savingSnapshot = false;
+  }
+
+  private async commitAddCard() {
+    if (!this.sessionId) return;
+    const title = this.newCardTitle.trim() || msg("Note");
+    const body = this.newCardBody.trim();
+    const id = `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const page = this.activePage;
+
+    let kind: Surface["kind"] = "markdown";
+    let payload: unknown;
+    let layout = { x: 0, y: 0, w: 6, h: 5 };
+
+    if (this.newCardKind === "checklist") {
+      kind = "checklist";
+      const lines = body
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      payload = {
+        items: (lines.length > 0 ? lines : [msg("First item")]).map((text, idx) => ({
+          id: `item-${idx + 1}`,
+          text,
+          done: false,
+        })),
+      };
+    } else if (this.newCardKind === "section") {
+      kind = "markdown";
+      payload = { content: `## ${title}${body ? `\n\n${body}` : ""}` };
+      layout = { x: 0, y: 0, w: 12, h: 3 };
+    } else {
+      payload = { content: body || msg("Write your notes here…") };
+    }
+
+    try {
+      await upsertCanvasSurface(this.sessionId, {
+        id,
+        kind,
+        title,
+        page: page || undefined,
+        layout,
+        payload,
+      });
+      this.addingCard = false;
+      this.newCardTitle = "";
+      this.newCardBody = "";
+      this.showToast(msg("Card added"));
+    } catch (err) {
+      this.showToast(errorText(err, msg("Could not add card.")));
+    }
+  }
+
+  private async duplicateCard(surface: Surface) {
+    if (!this.sessionId || surface.kind === "custom-mod" || surface.input === "waiting") return;
+    const id = `${surface.id}-copy-${Math.random().toString(36).slice(2, 6)}`;
+    const title = `${this.displayCardTitle(surface)} (${msg("Copy")})`;
+    try {
+      await upsertCanvasSurface(this.sessionId, {
+        id,
+        kind: surface.kind,
+        title,
+        page: this.effectivePage(surface) || undefined,
+        display: surface.display,
+        layout: surface.layout ? { ...surface.layout } : undefined,
+        payload: surface.payload,
+      });
+      this.showToast(msg("Card duplicated"));
+    } catch (err) {
+      this.showToast(errorText(err, msg("Could not duplicate card.")));
+    }
+  }
+
+  private startSaveSnapshot() {
+    this.savingSnapshot = true;
+    this.snapshotName = `${this.displayPageLabel(this.activePage)} ${new Date().toLocaleTimeString()}`;
+    this.renamingCardId = "";
+    this.movingCardId = "";
+    this.savingTemplate = false;
+    this.addingCard = false;
+  }
+
+  private commitSaveSnapshot() {
+    if (this.surfaces.length === 0) {
+      this.savingSnapshot = false;
+      return;
+    }
+    const { saved } = saveDashboardSnapshot(
+      this.snapshotName || this.displayPageLabel(this.activePage),
+      this.surfaces,
+      this.saved,
+    );
+    this.snapshots = readDashboardSnapshots();
+    this.savingSnapshot = false;
+    this.snapshotName = "";
+    this.showToast(saved ? msg("Snapshot saved") : msg("Could not save snapshot (storage full)."));
+  }
+
+  private async applySnapshot(snap: DashboardSnapshot) {
+    if (!this.sessionId || snap.surfaces.length === 0) return;
+    const prevSaved = { ...this.saved };
+    if (snap.layouts && Object.keys(snap.layouts).length > 0) {
+      this.saved = { ...this.saved, ...snap.layouts };
+      writeLayouts(this.sessionId, this.saved);
+    }
+    try {
+      await restoreCanvasSnapshot(this.sessionId, snap.surfaces);
+      this.updatePages();
+      this.boxes = this.pageBoxes.get(this.activePage) ?? {};
+      this.showToast(msg(str`Restored snapshot: ${snap.name}`));
+    } catch (err) {
+      this.saved = prevSaved;
+      writeLayouts(this.sessionId, this.saved);
+      this.showToast(errorText(err, msg("Could not restore snapshot.")));
+    }
+  }
+
+  private removeSnapshot(id: string) {
+    deleteDashboardSnapshot(id);
+    this.snapshots = readDashboardSnapshots();
+  }
+
+  private exportPageHtml() {
+    const cards = this.pages.get(this.activePage) ?? [];
+    if (cards.length === 0) return;
+    const title = this.displayPageLabel(this.activePage);
+    const htmlReport = buildDashboardHtmlReport(
+      title,
+      cards.map((surface) => ({
+        surface,
+        displayTitle: this.displayCardTitle(surface),
+        renderedSvg: this.findCardElement(surface.id)?.getRenderedSvg(),
+      })),
+    );
+    downloadExportedContent({
+      text: htmlReport,
+      ext: "html",
+      mime: "text/html;charset=utf-8",
+      filename: safeFilename(title, "dashboard", "html"),
+    });
+    this.showToast(msg("Exported HTML report"));
+  }
+
+  private printDashboard() {
+    window.print?.();
+  }
+
+  public togglePresentationMode() {
+    if (this.pages.size === 0) return;
+    this.presentationMode = !this.presentationMode;
+  }
+
+  private stepPresentationPage(delta: -1 | 1) {
+    const keys = [...this.pages.keys()];
+    if (keys.length < 2) return;
+    const idx = keys.indexOf(this.activePage);
+    const nextIdx = (idx + delta + keys.length) % keys.length;
+    this.selectPage(keys[nextIdx], true);
+  }
+
   private renderInlineEditors() {
     if (this.renamingCardId) {
       return html`
@@ -1450,6 +1953,92 @@ export class MetamongCanvas extends LitElement {
         </form>
       `;
     }
+    if (this.savingSnapshot) {
+      return html`
+        <form
+          class="inline-bar"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            this.commitSaveSnapshot();
+          }}
+        >
+          <span>${msg("Save snapshot")}</span>
+          <input
+            type="text"
+            aria-label=${msg("Snapshot name")}
+            .value=${this.snapshotName}
+            @input=${(e: Event) => {
+              this.snapshotName = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit">${msg("Save")}</button>
+          <button
+            type="button"
+            @click=${() => {
+              this.savingSnapshot = false;
+            }}
+          >
+            ${msg("Cancel")}
+          </button>
+        </form>
+      `;
+    }
+    if (this.addingCard) {
+      return html`
+        <form
+          class="inline-bar"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            void this.commitAddCard();
+          }}
+        >
+          <span>${msg("Add card")}</span>
+          <select
+            aria-label=${msg("Card type")}
+            .value=${this.newCardKind}
+            @change=${(e: Event) => {
+              this.newCardKind = (e.target as HTMLSelectElement).value as
+                "markdown" | "checklist" | "section";
+            }}
+          >
+            <option value="markdown">${msg("Markdown note")}</option>
+            <option value="checklist">${msg("Checklist")}</option>
+            <option value="section">${msg("Section header")}</option>
+          </select>
+          <input
+            type="text"
+            aria-label=${msg("Card title")}
+            placeholder=${msg("Title")}
+            .value=${this.newCardTitle}
+            @input=${(e: Event) => {
+              this.newCardTitle = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <input
+            type="text"
+            aria-label=${msg("Card content")}
+            placeholder=${
+              this.newCardKind === "checklist"
+                ? msg("Items (one per line)")
+                : msg("Content (optional)")
+            }
+            .value=${this.newCardBody}
+            @input=${(e: Event) => {
+              this.newCardBody = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit">${msg("Add")}</button>
+          <button
+            type="button"
+            @click=${() => {
+              this.addingCard = false;
+            }}
+          >
+            ${msg("Cancel")}
+          </button>
+        </form>
+      `;
+    }
     return null;
   }
 
@@ -1457,10 +2046,10 @@ export class MetamongCanvas extends LitElement {
     return html`
       <div
         class="viewport"
-        ?inert=${this.panelId !== undefined || this.focusedCardId !== undefined}
+        ?inert=${this.panelId !== undefined || this.focusedCardId !== undefined || this.presentationMode}
       >
-        ${this.renderStatus()} ${this.renderToolbar()} ${this.renderInlineEditors()}
-        ${this.renderInputRequests()} ${this.renderActionHistory()}
+        ${this.renderStatus()} ${this.renderToolbar()} ${this.renderKindFilterBar()}
+        ${this.renderInlineEditors()} ${this.renderInputRequests()} ${this.renderActionHistory()}
         ${
           this.undoLayouts
             ? html`<button type="button" ?disabled=${this.deleting} @click=${this.undoDelete}>
@@ -1475,7 +2064,7 @@ export class MetamongCanvas extends LitElement {
           ([page, cards]) => this.renderPage(page, cards),
         )}
       </div>
-      ${this.renderPanel()} ${this.renderFocusModal()}
+      ${this.renderPanel()} ${this.renderFocusModal()} ${this.renderPresentationOverlay()}
       ${this.canvasToast ? html`<div class="canvas-toast" role="status">${this.canvasToast}</div>` : null}
     `;
   }
@@ -1548,12 +2137,45 @@ export class MetamongCanvas extends LitElement {
   private renderToolbar() {
     const panels = this.surfaces.filter((s) => s.display === "panel");
     const activeCards = this.pages.get(this.activePage) ?? [];
-    if (this.pages.size === 0 && panels.length === 0) return null;
+    if (
+      this.pages.size === 0 &&
+      panels.length === 0 &&
+      !this.addingCard &&
+      this.snapshots.length === 0
+    ) {
+      return html`<div class="canvas-toolbar">
+        <div class="canvas-toolbar-actions">
+          <button
+            type="button"
+            class="toolbar-btn add-card-btn"
+            aria-label=${msg("Add card")}
+            title=${msg("Add note or checklist card")}
+            @click=${() => this.startAddCard()}
+          >
+            + ${msg("Add card")}
+          </button>
+        </div>
+      </div>`;
+    }
     const pageKeys = [...this.pages.keys()];
     const activePageIdx = pageKeys.indexOf(this.activePage);
     return html`<div class="canvas-toolbar">
       ${this.renderTabs()}
       <div class="canvas-toolbar-actions">
+        ${
+          this.lastRefreshAt
+            ? html`<span class="refresh-badge">${msg(str`Refreshed ${this.lastRefreshAt}`)}</span>`
+            : null
+        }
+        <button
+          type="button"
+          class="toolbar-btn add-card-btn"
+          aria-label=${msg("Add card")}
+          title=${msg("Add note or checklist card")}
+          @click=${() => this.startAddCard()}
+        >
+          +
+        </button>
         ${
           activeCards.length >= 2 || this.cardQuery
             ? html`<input
@@ -1602,6 +2224,26 @@ export class MetamongCanvas extends LitElement {
                       @click=${(e: MouseEvent) => {
                         const d = (e.currentTarget as HTMLElement).closest("details");
                         if (d) d.open = false;
+                        this.applyColumnPreset(2);
+                      }}
+                    >
+                      ${msg("2-column grid")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.applyColumnPreset(3);
+                      }}
+                    >
+                      ${msg("3-column grid")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
                         this.resetLayout();
                       }}
                     >
@@ -1617,6 +2259,118 @@ export class MetamongCanvas extends LitElement {
                     >
                       ${msg("Save page as template")}
                     </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.startSaveSnapshot();
+                      }}
+                    >
+                      ${msg("Save snapshot")}
+                    </button>
+                    <div class="menu-sep"></div>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.exportPageHtml();
+                      }}
+                    >
+                      ${msg("Export page as HTML")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.printDashboard();
+                      }}
+                    >
+                      ${msg("Print / Save as PDF")}
+                    </button>
+                    <button
+                      type="button"
+                      @click=${(e: MouseEvent) => {
+                        const d = (e.currentTarget as HTMLElement).closest("details");
+                        if (d) d.open = false;
+                        this.togglePresentationMode();
+                      }}
+                    >
+                      ${msg("Presentation mode")}
+                    </button>
+                    <div class="menu-sep"></div>
+                    <div class="menu-section-title">${msg("Auto-refresh API cards")}</div>
+                    ${([0, 30, 60, 300] as const).map(
+                      (sec) => html`
+                        <button
+                          type="button"
+                          @click=${(e: MouseEvent) => {
+                            const d = (e.currentTarget as HTMLElement).closest("details");
+                            if (d) d.open = false;
+                            this.setRefreshInterval(sec);
+                          }}
+                        >
+                          ${this.refreshIntervalSec === sec ? "✓ " : ""}${
+                            sec === 0
+                              ? msg("Off")
+                              : sec === 30
+                                ? msg("Every 30s")
+                                : sec === 60
+                                  ? msg("Every 1m")
+                                  : msg("Every 5m")
+                          }
+                        </button>
+                      `,
+                    )}
+                    ${
+                      this.lastAPICalls.size > 0
+                        ? html`<button
+                            type="button"
+                            @click=${(e: MouseEvent) => {
+                              const d = (e.currentTarget as HTMLElement).closest("details");
+                              if (d) d.open = false;
+                              void this.refreshAllAPICards();
+                            }}
+                          >
+                            ${msg("Refresh API cards now")}
+                          </button>`
+                        : null
+                    }
+                  `
+                : null
+            }
+            ${
+              this.snapshots.length > 0
+                ? html`
+                    <div class="menu-sep"></div>
+                    <div class="menu-section-title">${msg("Snapshots")}</div>
+                    ${this.snapshots.map(
+                      (snap) => html`
+                        <div class="tpl-row">
+                          <button
+                            type="button"
+                            class="tpl-apply"
+                            @click=${(e: MouseEvent) => {
+                              const d = (e.currentTarget as HTMLElement).closest("details");
+                              if (d) d.open = false;
+                              void this.applySnapshot(snap);
+                            }}
+                          >
+                            ${snap.name} (${snap.surfaces.length})
+                          </button>
+                          <button
+                            type="button"
+                            class="tpl-del"
+                            aria-label=${msg(str`Delete snapshot: ${snap.name}`)}
+                            @click=${() => this.removeSnapshot(snap.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      `,
+                    )}
                   `
                 : null
             }
@@ -1730,17 +2484,51 @@ export class MetamongCanvas extends LitElement {
     </details>`;
   }
 
+  private renderKindFilterBar() {
+    const cards = this.pages.get(this.activePage) ?? [];
+    const kinds = [...new Set(cards.map((c) => c.kind))];
+    if (kinds.length < 2 && !this.kindFilter) return null;
+    return html`<div class="kind-filter-bar" role="group" aria-label=${msg("Filter by card type")}>
+      <button
+        type="button"
+        class="kind-chip ${this.kindFilter === "" ? "active" : ""}"
+        aria-pressed=${this.kindFilter === "" ? "true" : "false"}
+        @click=${() => {
+          this.kindFilter = "";
+        }}
+      >
+        ${msg("All")} (${cards.length})
+      </button>
+      ${kinds.map((kind) => {
+        const count = cards.filter((c) => c.kind === kind).length;
+        const active = this.kindFilter === kind;
+        return html`<button
+          type="button"
+          class="kind-chip ${active ? "active" : ""}"
+          aria-pressed=${active ? "true" : "false"}
+          @click=${() => {
+            this.kindFilter = active ? "" : kind;
+          }}
+        >
+          ${kind} (${count})
+        </button>`;
+      })}
+    </div>`;
+  }
+
   private renderPage(page: string, cards: Surface[]) {
     const boxes = page === this.activePage ? this.boxes : (this.pageBoxes.get(page) ?? {});
-    const query = page === this.activePage ? this.cardQuery.trim().toLowerCase() : "";
-    const visibleCards = query
-      ? cards.filter(
-          (c) =>
-            this.displayCardTitle(c).toLowerCase().includes(query) ||
-            c.kind.toLowerCase().includes(query) ||
-            c.id.toLowerCase().includes(query),
-        )
-      : cards;
+    const query = page === this.activePage ? this.cardQuery.trim() : "";
+    const kindFilter = page === this.activePage ? this.kindFilter : "";
+    const visibleCards = cards.filter((c) => {
+      if (kindFilter && c.kind !== kindFilter) return false;
+      if (!query) return true;
+      return (
+        matchesSearch(this.displayCardTitle(c), query) ||
+        matchesSearch(c.kind, query) ||
+        matchesSearch(c.id, query)
+      );
+    });
     // In a narrow canvas cards stack in box order; the DOM order stays.
     const order = Object.keys(boxes).sort(
       (a, b) => boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x,
@@ -1758,7 +2546,10 @@ export class MetamongCanvas extends LitElement {
             (s) => {
               const title = this.displayCardTitle(s);
               const collapsed = this.collapsedCards.includes(s.id);
+              const isUpdated = this.recentlyUpdated.includes(s.id);
+              const isHighlighted = this.highlightedCardId === s.id;
               return html`<metamong-surface-card
+                class="${isUpdated ? "recently-updated" : ""} ${isHighlighted ? "jump-highlight" : ""}"
                 style=${styleMap(this.placement(s.id, boxes, order, collapsed))}
                 .sessionId=${this.sessionId}
                 .sessionStatus=${this.sessionStatus}
@@ -1773,6 +2564,13 @@ export class MetamongCanvas extends LitElement {
                 @canvas-api=${(e: CustomEvent<CardAPIAction>) => this.onCanvasAPI(e, s)}
                 @agent-draft-copied=${() => this.recordAction(s, msg("Draft copied"))}
               >
+                ${
+                  isUpdated
+                    ? html`<span class="updated-badge" slot="header-actions"
+                        >${msg("Updated")}</span
+                      >`
+                    : null
+                }
                 <button
                   type="button"
                   class="card-hdr-btn"
@@ -1874,6 +2672,22 @@ export class MetamongCanvas extends LitElement {
                     >
                       ${msg("Move to page")}
                     </button>
+                    ${
+                      s.kind !== "custom-mod" && s.input !== "waiting"
+                        ? html`<button
+                            type="button"
+                            @click=${(event: MouseEvent) => {
+                              const actions = (event.currentTarget as HTMLButtonElement).closest(
+                                "details",
+                              );
+                              if (actions) this.closeCardActions(actions);
+                              void this.duplicateCard(s);
+                            }}
+                          >
+                            ${msg("Duplicate card")}
+                          </button>`
+                        : null
+                    }
                     <div class="menu-sep"></div>
                     <button
                       type="button"
@@ -1920,6 +2734,76 @@ export class MetamongCanvas extends LitElement {
         </div>
       </section>
     `;
+  }
+
+  private renderPresentationOverlay() {
+    if (!this.presentationMode) return null;
+    const keys = [...this.pages.keys()];
+    const idx = Math.max(0, keys.indexOf(this.activePage));
+    const cards = this.pages.get(this.activePage) ?? [];
+    const boxes = this.pageBoxes.get(this.activePage) ?? this.boxes;
+    const order = Object.keys(boxes).sort(
+      (a, b) => boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x,
+    );
+    return html`<div
+      class="presentation-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label=${msg("Presentation mode")}
+    >
+      <div class="presentation-head">
+        <span class="presentation-title">${this.displayPageLabel(this.activePage)}</span>
+        <button
+          type="button"
+          class="lock-btn"
+          @click=${() => {
+            this.presentationMode = false;
+          }}
+        >
+          ${msg("Exit presentation")} (Esc)
+        </button>
+      </div>
+      <div class="presentation-body">
+        <div class="grid">
+          ${repeat(
+            cards,
+            (s) => s.id,
+            (s) =>
+              html`<metamong-surface-card
+                style=${styleMap(this.placement(s.id, boxes, order, false))}
+                .sessionId=${this.sessionId}
+                .sessionStatus=${this.sessionStatus}
+                .surface=${s}
+                .displayTitle=${this.displayCardTitle(s)}
+                .apiState=${this.apiStates.get(s.id)}
+                .movable=${false}
+                .formSendState=${this.formStates.get(s.id)?.state}
+                @panel-open=${this.onPanelOpen}
+                @canvas-api=${(e: CustomEvent<CardAPIAction>) => this.onCanvasAPI(e, s)}
+              ></metamong-surface-card>`,
+          )}
+        </div>
+      </div>
+      <div class="presentation-footer">
+        <button
+          type="button"
+          class="lock-btn"
+          ?disabled=${keys.length < 2}
+          @click=${() => this.stepPresentationPage(-1)}
+        >
+          ← ${msg("Previous")}
+        </button>
+        <span>${idx + 1} / ${Math.max(1, keys.length)}</span>
+        <button
+          type="button"
+          class="lock-btn"
+          ?disabled=${keys.length < 2}
+          @click=${() => this.stepPresentationPage(1)}
+        >
+          ${msg("Next")} →
+        </button>
+      </div>
+    </div>`;
   }
 
   private renderFocusModal() {

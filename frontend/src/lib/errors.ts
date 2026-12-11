@@ -60,6 +60,7 @@ const codeTexts: Record<string, (cause: Cause) => string> = {
   too_many_sessions: () => msg("Too many sessions are running. Close one and try again."),
   invalid_size: () => msg("The terminal size is not valid."),
   invalid_text: () => msg("The input text is not valid."),
+  invalid_surface: () => msg("The canvas card data is not valid."),
   notifications_unavailable: () => msg("Desktop notifications are off for this app."),
   restore_failed: () => msg("Could not restore the session."),
   agent_not_found: () => msg("Could not find Claude Code. Check that claude is installed."),

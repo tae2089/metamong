@@ -174,6 +174,14 @@ export function ResolvePermission(sessionID: string, requestID: string, decision
 }
 
 /**
+ * RestoreCanvasSnapshot upserts a batch of surfaces from a user-saved snapshot
+ * into the session's canvas, persists the session, and emits surface updates.
+ */
+export function RestoreCanvasSnapshot(sessionID: string, inputs: $models.UserSurfaceInput[] | null): $CancellablePromise<surface$0.Surface[] | null> {
+    return $Call.ByID(2317805728, sessionID, inputs);
+}
+
+/**
  * RunBash executes a shell command directly via Pi RPC without invoking the LLM,
  * and appends the command and its output to the session's chat timeline.
  */
@@ -227,4 +235,12 @@ export function UndoCanvasDelete(sessionID: string): $CancellablePromise<surface
  */
 export function UpdateSurfacePayload(sessionID: string, surfaceID: string, payload: json$0.RawMessage): $CancellablePromise<surface$0.Surface> {
     return $Call.ByID(2033562524, sessionID, surfaceID, payload);
+}
+
+/**
+ * UpsertCanvasSurface creates or updates a user-authored card on the session's
+ * canvas, persists the session state, and notifies the frontend.
+ */
+export function UpsertCanvasSurface(sessionID: string, input: $models.UserSurfaceInput): $CancellablePromise<surface$0.Surface> {
+    return $Call.ByID(3222796216, sessionID, input);
 }

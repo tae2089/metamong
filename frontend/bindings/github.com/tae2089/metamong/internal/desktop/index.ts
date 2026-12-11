@@ -22,5 +22,6 @@ export type {
     SessionInfo,
     SurfaceRef,
     ToolCallItem,
-    UsageInfo
+    UsageInfo,
+    UserSurfaceInput
 } from "./models.js";

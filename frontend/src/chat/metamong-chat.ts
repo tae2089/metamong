@@ -13,10 +13,13 @@ import {
 } from "./chat-composer";
 import {
   addPromptSnippet,
+  applySnippetVariables,
   deletePromptSnippet,
+  extractSnippetVariables,
   listPromptSnippets,
   type PromptSnippet,
 } from "../lib/prompt-snippets";
+import { matchesSearch } from "../lib/hangul-search";
 import { renderChatMessage, type ChatMessageRenderCtx } from "./chat-message";
 import "../components/metamong-find-bar";
 import type { MetamongFindBar } from "../components/metamong-find-bar";
@@ -85,6 +88,11 @@ export class MetamongChat extends LitElement {
     mentionFiles: { state: true },
     mentionIndex: { state: true },
     mentionActive: { state: true },
+    hashActive: { state: true },
+    hashQuery: { state: true },
+    hashIndex: { state: true },
+    pendingSnippet: { state: true },
+    pendingSnippetValues: { state: true },
     denyReasons: { state: true },
     showScrollBottom: { state: true },
     liveElapsedSec: { state: true },
@@ -93,6 +101,8 @@ export class MetamongChat extends LitElement {
     findQuery: { state: true },
     findCount: { state: true },
     findIndex: { state: true },
+    bookmarkedIds: { state: true },
+    selectedQuote: { state: true },
   };
 
   declare sessionId: string;
@@ -123,6 +133,11 @@ export class MetamongChat extends LitElement {
   declare private mentionFiles: string[];
   declare private mentionIndex: number;
   declare private mentionActive: boolean;
+  declare private hashActive: boolean;
+  declare private hashQuery: string;
+  declare private hashIndex: number;
+  declare private pendingSnippet?: PromptSnippet;
+  declare private pendingSnippetValues: Record<string, string>;
   declare private denyReasons: Record<string, string>;
   declare private showScrollBottom: boolean;
   declare private liveElapsedSec: number;
@@ -131,6 +146,8 @@ export class MetamongChat extends LitElement {
   declare private findQuery: string;
   declare private findCount: number;
   declare private findIndex: number;
+  declare private bookmarkedIds: string[];
+  declare private selectedQuote: string;
 
   private offChat?: () => void;
   private offPerms?: () => void;
@@ -145,6 +162,9 @@ export class MetamongChat extends LitElement {
   private mentionReqSeq = 0;
   private mentionStart = -1;
   private mentionEnd = -1;
+  private hashStart = -1;
+  private hashEnd = -1;
+  private pendingSnippetReplaceHash = false;
   private readonly tooltip = new TooltipController(this);
 
   constructor() {
@@ -175,6 +195,11 @@ export class MetamongChat extends LitElement {
     this.mentionFiles = [];
     this.mentionIndex = 0;
     this.mentionActive = false;
+    this.hashActive = false;
+    this.hashQuery = "";
+    this.hashIndex = 0;
+    this.pendingSnippet = undefined;
+    this.pendingSnippetValues = {};
     this.denyReasons = {};
     this.showScrollBottom = false;
     this.liveElapsedSec = 0;
@@ -183,6 +208,8 @@ export class MetamongChat extends LitElement {
     this.findQuery = "";
     this.findCount = 0;
     this.findIndex = -1;
+    this.bookmarkedIds = [];
+    this.selectedQuote = "";
   }
 
   override connectedCallback(): void {
@@ -244,6 +271,84 @@ export class MetamongChat extends LitElement {
       this.syncTextareaHeight();
       this.focusInput();
     });
+  }
+
+  private bookmarkStorageKey(): string {
+    return this.sessionId ? `metamong.chatBookmarks.${this.sessionId}` : "";
+  }
+
+  private loadBookmarksFromStorage(): void {
+    const key = this.bookmarkStorageKey();
+    if (!key) {
+      this.bookmarkedIds = [];
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) {
+        this.bookmarkedIds = [];
+        return;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      this.bookmarkedIds = Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string")
+        : [];
+    } catch {
+      this.bookmarkedIds = [];
+    }
+  }
+
+  private saveBookmarksToStorage(): void {
+    const key = this.bookmarkStorageKey();
+    if (!key) return;
+    try {
+      if (this.bookmarkedIds.length > 0) {
+        localStorage.setItem(key, JSON.stringify(this.bookmarkedIds));
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private toggleBookmark(id: string): void {
+    if (this.bookmarkedIds.includes(id)) {
+      this.bookmarkedIds = this.bookmarkedIds.filter((x) => x !== id);
+    } else {
+      this.bookmarkedIds = [...this.bookmarkedIds, id];
+    }
+    this.saveBookmarksToStorage();
+  }
+
+  private jumpToBookmark(id: string): void {
+    const el = this.renderRoot.querySelector<HTMLElement>(
+      `article[data-msg-id="${CSS.escape(id)}"]`,
+    );
+    el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }
+
+  private handleMessagesMouseUp = (): void => {
+    const sel = window.getSelection?.()?.toString().trim() ?? "";
+    if (sel.length >= 4 && sel.length <= 1500) {
+      this.selectedQuote = sel;
+    } else if (this.selectedQuote) {
+      this.selectedQuote = "";
+    }
+  };
+
+  private quoteSelectionInDraft(asCardRequest: boolean): void {
+    const quote = this.selectedQuote.trim();
+    if (!quote) return;
+    const quoted = quote
+      .split(/\r?\n/)
+      .map((l) => `> ${l}`)
+      .join("\n");
+    const prompt = asCardRequest
+      ? `${msg("Organize the following content into a canvas card:")}\n${quoted}\n\n`
+      : `${quoted}\n\n`;
+    this.selectedQuote = "";
+    this.insertTemplate(prompt);
   }
 
   private draftStorageKey(): string {
@@ -323,10 +428,18 @@ export class MetamongChat extends LitElement {
         this.showForkMenu = false;
         return;
       }
+      if (this.pendingSnippet) {
+        e.preventDefault();
+        this.pendingSnippet = undefined;
+        this.pendingSnippetValues = {};
+        this.pendingSnippetReplaceHash = false;
+        return;
+      }
       if (
         this.findOpen ||
         this.mentionActive ||
         this.mentionFiles.length > 0 ||
+        this.hashActive ||
         this.filteredSlashCommands().length > 0
       ) {
         return;
@@ -352,6 +465,14 @@ export class MetamongChat extends LitElement {
       this.mentionActive = false;
       this.mentionStart = -1;
       this.mentionEnd = -1;
+      this.hashActive = false;
+      this.hashQuery = "";
+      this.hashIndex = 0;
+      this.hashStart = -1;
+      this.hashEnd = -1;
+      this.pendingSnippet = undefined;
+      this.pendingSnippetValues = {};
+      this.pendingSnippetReplaceHash = false;
       this.stickToBottom = true;
       this.showScrollBottom = false;
       this.promptHistory = [];
@@ -359,6 +480,8 @@ export class MetamongChat extends LitElement {
       this.queuedMessages = [];
       this.draft = "";
       this.loadDraftFromStorage();
+      this.loadBookmarksFromStorage();
+      this.selectedQuote = "";
       this.resetHistoryNav();
       void this.loadSessionData();
     } else if (
@@ -712,6 +835,65 @@ export class MetamongChat extends LitElement {
       this.mentionStart = -1;
       this.mentionEnd = -1;
     }
+
+    const hashMatch = /(?:^|\s)#([^\s#]*)$/.exec(beforeCaret);
+    if (hashMatch && !this.mentionActive && this.status !== "closed") {
+      this.hashStart = beforeCaret.lastIndexOf("#");
+      this.hashEnd = pos;
+      this.hashQuery = hashMatch[1];
+      this.hashActive = true;
+      this.hashIndex = 0;
+    } else {
+      this.hashActive = false;
+      this.hashQuery = "";
+      this.hashIndex = 0;
+      this.hashStart = -1;
+      this.hashEnd = -1;
+    }
+  }
+
+  private filteredHashSnippets(): PromptSnippet[] {
+    if (!this.hashActive) return [];
+    const q = this.hashQuery.trim();
+    if (!q) return this.snippets;
+    return this.snippets.filter((s) => matchesSearch(s.title, q) || matchesSearch(s.content, q));
+  }
+
+  private chooseSnippet(snippet: PromptSnippet, replaceHash: boolean): void {
+    const vars = extractSnippetVariables(snippet.content);
+    this.hashActive = false;
+    this.hashQuery = "";
+    this.hashIndex = 0;
+    this.openMenu = "none";
+    if (vars.length > 0) {
+      this.pendingSnippet = snippet;
+      this.pendingSnippetValues = {};
+      this.pendingSnippetReplaceHash = replaceHash;
+      return;
+    }
+    this.insertResolvedSnippet(snippet.content, replaceHash);
+  }
+
+  private insertResolvedSnippet(text: string, replaceHash: boolean): void {
+    if (
+      replaceHash &&
+      this.hashStart >= 0 &&
+      this.hashEnd >= this.hashStart &&
+      this.draft[this.hashStart] === "#"
+    ) {
+      const head = this.draft.slice(0, this.hashStart);
+      const tail = this.draft.slice(this.hashEnd);
+      this.draft = `${head}${text}${tail}`;
+      this.saveDraftToStorage();
+      this.syncTextareaHeight();
+      this.hashStart = -1;
+      this.hashEnd = -1;
+      this.focusInput();
+      return;
+    }
+    this.hashStart = -1;
+    this.hashEnd = -1;
+    this.insertTemplate(text);
   }
 
   private insertMention(file: string): void {
@@ -926,6 +1108,38 @@ export class MetamongChat extends LitElement {
       }
     }
 
+    if (this.hashActive && !e.isComposing) {
+      const items = this.filteredHashSnippets();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.hashActive = false;
+        this.hashQuery = "";
+        this.hashIndex = 0;
+        this.hashStart = -1;
+        this.hashEnd = -1;
+        return;
+      }
+      if (items.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          this.hashIndex = (this.hashIndex + 1) % items.length;
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          this.hashIndex = (this.hashIndex - 1 + items.length) % items.length;
+          return;
+        }
+        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+          e.preventDefault();
+          const chosen = items[this.hashIndex] ?? items[0];
+          if (chosen) this.chooseSnippet(chosen, true);
+          return;
+        }
+      }
+    }
+
     const slashItems = this.filteredSlashCommands();
     if (slashItems.length > 0 && !e.isComposing) {
       if (e.key === "ArrowDown") {
@@ -1070,6 +1284,14 @@ export class MetamongChat extends LitElement {
       mentionActive: this.mentionActive,
       mentionFiles: this.mentionFiles,
       mentionIndex: this.mentionIndex,
+      hashActive: this.hashActive,
+      hashSnippets: this.filteredHashSnippets(),
+      hashIndex: this.hashIndex,
+      pendingSnippet: this.pendingSnippet,
+      pendingSnippetVars: this.pendingSnippet
+        ? extractSnippetVariables(this.pendingSnippet.content)
+        : [],
+      pendingSnippetValues: this.pendingSnippetValues,
       permissions: this.permissions,
       denyReasons: this.denyReasons,
       onDenyReason: (id, reason) => {
@@ -1081,6 +1303,30 @@ export class MetamongChat extends LitElement {
         this.mentionIndex = idx;
       },
       onMentionSelect: (file) => this.insertMention(file),
+      onHashHover: (idx) => {
+        this.hashIndex = idx;
+      },
+      onHashSelect: (snippet) => this.chooseSnippet(snippet, true),
+      onPendingSnippetVarChange: (name, value) => {
+        this.pendingSnippetValues = { ...this.pendingSnippetValues, [name]: value };
+      },
+      onApplyPendingSnippet: () => {
+        if (!this.pendingSnippet) return;
+        const resolved = applySnippetVariables(
+          this.pendingSnippet.content,
+          this.pendingSnippetValues,
+        );
+        const replaceHash = this.pendingSnippetReplaceHash;
+        this.pendingSnippet = undefined;
+        this.pendingSnippetValues = {};
+        this.pendingSnippetReplaceHash = false;
+        this.insertResolvedSnippet(resolved, replaceHash);
+      },
+      onCancelPendingSnippet: () => {
+        this.pendingSnippet = undefined;
+        this.pendingSnippetValues = {};
+        this.pendingSnippetReplaceHash = false;
+      },
       onSlashHover: (idx) => {
         this.slashIndex = idx;
       },
@@ -1096,8 +1342,33 @@ export class MetamongChat extends LitElement {
       onRemoveQueued: (idx) => {
         this.queuedMessages = this.queuedMessages.filter((_, j) => j !== idx);
       },
+      onMoveQueued: (idx, delta) => {
+        const target = idx + delta;
+        if (target < 0 || target >= this.queuedMessages.length) return;
+        const next = [...this.queuedMessages];
+        const [item] = next.splice(idx, 1);
+        next.splice(target, 0, item);
+        this.queuedMessages = next;
+      },
+      onEditQueued: (idx) => {
+        const item = this.queuedMessages[idx];
+        if (item === undefined) return;
+        this.queuedMessages = this.queuedMessages.filter((_, j) => j !== idx);
+        this.draft = this.draft ? `${this.draft}\n${item}` : item;
+        this.saveDraftToStorage();
+        this.syncTextareaHeight();
+        this.focusInput();
+      },
+      onSteerQueued: (idx) => {
+        const item = this.queuedMessages[idx];
+        if (!item || !this.sessionId || this.status !== "working") return;
+        this.queuedMessages = this.queuedMessages.filter((_, j) => j !== idx);
+        void steerSession(this.sessionId, item).catch((err) => {
+          this.error = errorText(err);
+        });
+      },
       onSelectSnippet: (snippet) => {
-        this.insertTemplate(snippet.content);
+        this.chooseSnippet(snippet, false);
       },
       onSnippetTitleChange: (val) => {
         this.snippetTitle = val;
@@ -1148,13 +1419,17 @@ export class MetamongChat extends LitElement {
     const closed = this.status === "closed";
     const exited = this.status === "exited" || closed;
     const composer = this.composerCtx(working, closed, exited);
+    const bookmarkedSet = new Set(this.bookmarkedIds);
+    const bookmarkedMessages = this.messages.filter((m) => bookmarkedSet.has(m.id));
     const msgCtx: ChatMessageRenderCtx = {
       messages: this.messages,
       copiedKey: this.copiedKey,
       liveElapsedSec: this.liveElapsedSec,
+      bookmarkedIds: bookmarkedSet,
       onCopy: (k, text) => void this.copyText(k, text),
       onOpenURL: (url) => void openURL(url),
       onForkMessage: (userText) => void this.openForkForMessage(userText),
+      onToggleBookmark: (id) => this.toggleBookmark(id),
       onScrollTop: () => {
         const scroller = this.renderRoot.querySelector(".messages");
         scroller?.scrollTo({ top: 0, behavior: "smooth" });
@@ -1184,7 +1459,37 @@ export class MetamongChat extends LitElement {
               `
             : ""
         }
-        <div class="messages" role="log" aria-live="polite" @scroll=${this.handleMessagesScroll}>
+        ${
+          bookmarkedMessages.length > 0
+            ? html`<div
+                class="bookmark-bar"
+                role="navigation"
+                aria-label=${msg("Bookmarked messages")}
+              >
+                <span class="bookmark-bar-label">★ ${bookmarkedMessages.length}</span>
+                <div class="bookmark-chips">
+                  ${bookmarkedMessages.map(
+                    (m) => html`
+                      <button
+                        type="button"
+                        class="bookmark-chip"
+                        @click=${() => this.jumpToBookmark(m.id)}
+                      >
+                        ${(m.text || m.role).replace(/\s+/g, " ").slice(0, 36)}
+                      </button>
+                    `,
+                  )}
+                </div>
+              </div>`
+            : ""
+        }
+        <div
+          class="messages"
+          role="log"
+          aria-live="polite"
+          @scroll=${this.handleMessagesScroll}
+          @mouseup=${this.handleMessagesMouseUp}
+        >
           ${
             this.messages.length === 0
               ? html`<div class="empty">
@@ -1241,6 +1546,28 @@ export class MetamongChat extends LitElement {
               >
                 ${chevronIcon(15, true)}
               </button>`
+            : ""
+        }
+        ${
+          this.selectedQuote
+            ? html`<div class="selection-bar" role="toolbar" aria-label=${msg("Selection actions")}>
+                <span class="selection-preview">${this.selectedQuote.slice(0, 60)}</span>
+                <button type="button" @click=${() => this.quoteSelectionInDraft(false)}>
+                  ${msg("Quote & ask")}
+                </button>
+                <button type="button" @click=${() => this.quoteSelectionInDraft(true)}>
+                  ${msg("Turn into card")}
+                </button>
+                <button
+                  type="button"
+                  aria-label=${msg("Dismiss selection")}
+                  @click=${() => {
+                    this.selectedQuote = "";
+                  }}
+                >
+                  ×
+                </button>
+              </div>`
             : ""
         }
         ${renderPermissionsPanel(composer)}

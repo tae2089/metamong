@@ -7,7 +7,8 @@ export interface ExportedContent {
   filename: string;
 }
 
-function safeFilename(title: string | undefined, id: string, ext: string): string {
+/** Builds a filesystem-safe filename from a title/fallback and extension. */
+export function safeFilename(title: string | undefined, id: string, ext: string): string {
   const base = (title || id || "card")
     .toLowerCase()
     .replace(/[^a-z0-9가-힣_-]+/g, "_")

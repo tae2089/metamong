@@ -720,4 +720,138 @@ describe("metamong-chat (Pi RPC)", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(sendMessage).toHaveBeenCalledWith("s1", "Follow-up task");
   });
+
+  it("triggers # snippet autocomplete and fills {{variable}} placeholders before inserting", async () => {
+    const el = await mount();
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    ta.value = "#Weekly";
+    ta.selectionStart = ta.value.length;
+    ta.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    const hashPop = el.shadowRoot?.querySelector(".hash-pop");
+    expect(hashPop).not.toBeNull();
+    expect(hashPop?.textContent).toContain("Weekly Status Report");
+
+    // Select via Enter -> opens variable fill card
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await el.updateComplete;
+
+    const varCard = el.shadowRoot?.querySelector<HTMLFormElement>(".snippet-var-card");
+    expect(varCard).not.toBeNull();
+    const inputs = varCard?.querySelectorAll<HTMLInputElement>("input") ?? [];
+    expect(inputs.length).toBe(2);
+    inputs[0].value = "Core";
+    inputs[0].dispatchEvent(new Event("input"));
+    inputs[1].value = "W48";
+    inputs[1].dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    varCard?.dispatchEvent(new Event("submit", { cancelable: true }));
+    await el.updateComplete;
+
+    expect(ta.value).toContain("Core");
+    expect(ta.value).toContain("W48");
+    expect(ta.value).not.toContain("{{team}}");
+  });
+
+  it("bookmarks messages into an outline bar and supports reordering/editing queued messages", async () => {
+    listMessages.mockResolvedValue([
+      { id: "m1", role: "user", text: "First question" },
+      { id: "m2", role: "assistant", text: "Important conclusion" },
+    ]);
+    const el = await mount(makeSession({ status: "working" }));
+    await el.updateComplete;
+
+    const bookmarkBtns = el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".bookmark-btn") ?? [];
+    expect(bookmarkBtns.length).toBeGreaterThanOrEqual(2);
+    bookmarkBtns[1].click();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".bookmark-bar")?.textContent).toContain(
+      "Important conclusion",
+    );
+
+    // Queue two messages, reorder them, and edit the first back into the draft
+    const ta = el.shadowRoot?.querySelector("textarea") as HTMLTextAreaElement;
+    const queueBtn = () => el.shadowRoot?.querySelector<HTMLButtonElement>(".queue-btn");
+    ta.value = "First queued";
+    ta.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    queueBtn()?.click();
+    await el.updateComplete;
+
+    ta.value = "Second queued";
+    ta.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    queueBtn()?.click();
+    await el.updateComplete;
+
+    const moveUpBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(
+      '.queue-chip button[title="위로 이동"], .queue-chip button[title="Move up"]',
+    );
+    moveUpBtn?.click();
+    await el.updateComplete;
+    const texts = Array.from(el.shadowRoot?.querySelectorAll(".queue-text") ?? []).map(
+      (n) => n.textContent,
+    );
+    expect(texts).toEqual(["Second queued", "First queued"]);
+
+    // Edit queued message pulls it back into draft
+    const editBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(
+      '.queue-chip button[aria-label="대기 메시지 편집"], .queue-chip button[aria-label="Edit queued message"]',
+    );
+    expect(editBtn).not.toBeNull();
+    editBtn?.click();
+    await el.updateComplete;
+    expect(ta.value).toBe("Second queued");
+
+    // Promote remaining queued message to steer immediately
+    const steerBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(
+      '.queue-chip button[aria-label="대기 메시지 즉시 끼워 넣기"], .queue-chip button[aria-label="Promote queued message to steer"]',
+    );
+    expect(steerBtn).not.toBeNull();
+    steerBtn?.click();
+    await el.updateComplete;
+    expect(steerSession).toHaveBeenCalledWith("s1", "First queued");
+
+    // Closing find bar must NOT clear bookmarks (regression test)
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", metaKey: true }));
+    await el.updateComplete;
+    const findBar = el.shadowRoot?.querySelector("metamong-find-bar");
+    findBar?.dispatchEvent(new CustomEvent("find-close"));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".bookmark-bar")?.textContent).toContain(
+      "Important conclusion",
+    );
+
+    // Pressing Escape on # snippet menu while working must NOT interrupt session
+    interruptSession.mockClear();
+    ta.value = "#Weekly";
+    ta.selectionStart = ta.value.length;
+    ta.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".hash-pop")).not.toBeNull();
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector(".hash-pop")).toBeNull();
+    expect(interruptSession).not.toHaveBeenCalled();
+
+    // Selecting text in messages shows selection action bar and quotes into draft
+    const selSpy = vi
+      .spyOn(window, "getSelection")
+      .mockReturnValue({ toString: () => "Important conclusion" } as Selection);
+    try {
+      const msgPane = el.shadowRoot?.querySelector(".messages");
+      msgPane?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      await el.updateComplete;
+      const selBar = el.shadowRoot?.querySelector(".selection-bar");
+      expect(selBar).not.toBeNull();
+      const quoteBtn = selBar?.querySelectorAll("button")[0];
+      quoteBtn?.click();
+      await el.updateComplete;
+      expect(ta.value).toContain("> Important conclusion");
+    } finally {
+      selSpy.mockRestore();
+    }
+  });
 });

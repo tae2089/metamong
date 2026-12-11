@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   arrange,
+  arrangeColumns,
   clearLayouts,
   compact,
   moveBox,
@@ -129,6 +130,26 @@ describe("resizeBox", () => {
   it("keeps the size inside the limits and the right edge", () => {
     expect(resizeBox(start, "a", 20, 50).a).toEqual(box(4, 0, 8, 40));
     expect(resizeBox(start, "a", 1, 1).a).toEqual(box(4, 0, 2, 2));
+  });
+});
+
+describe("arrangeColumns", () => {
+  it("arranges cards evenly into 2 or 3 columns while preserving heights", () => {
+    const start: Boxes = {
+      a: box(0, 0, 12, 4),
+      b: box(0, 4, 12, 6),
+      c: box(0, 10, 12, 4),
+    };
+    expect(arrangeColumns(["a", "b", "c"], 2, start)).toEqual({
+      a: box(0, 0, 6, 4),
+      b: box(6, 0, 6, 6),
+      c: box(0, 4, 6, 4),
+    });
+    expect(arrangeColumns(["a", "b", "c"], 3, start)).toEqual({
+      a: box(0, 0, 4, 4),
+      b: box(4, 0, 4, 6),
+      c: box(8, 0, 4, 4),
+    });
   });
 });
 

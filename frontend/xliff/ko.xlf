@@ -327,7 +327,7 @@
   <target>페이지 삭제</target>
 </trans-unit>
 <trans-unit id="s51fe9b6d057df548">
-  <source>Delete the page ‘<x id="0" equiv-text="${pageLabel(page)}"/>’ and its <x id="1" equiv-text="${cards.length}"/> cards?</source>
+  <source>Delete the page ‘<x id="0" equiv-text="${this.displayPageLabel(page)}"/>’ and its <x id="1" equiv-text="${cards.length}"/> cards?</source>
   <target>‘<x id="0" equiv-text="${pageLabel(page)}"/>’ 페이지와 카드 <x id="1" equiv-text="${cards.length}"/>개를 삭제할까요?</target>
 </trans-unit>
 <trans-unit id="secf3757f546fbccc">
@@ -1957,6 +1957,354 @@
 <trans-unit id="s3b0ab4b52326316f">
   <source>Light</source>
   <target>라이트</target>
+</trans-unit>
+<trans-unit id="s1603b9a8d7584bc1">
+  <source>Arranged in 2 columns</source>
+  <target>2열로 정렬됨</target>
+</trans-unit>
+<trans-unit id="sede683fcb28f408e">
+  <source>Arranged in 3 columns</source>
+  <target>3열로 정렬됨</target>
+</trans-unit>
+<trans-unit id="s082e9917fac7ecce">
+  <source>2-column grid</source>
+  <target>2열 균등 배치</target>
+</trans-unit>
+<trans-unit id="s3a6377196eab14e9">
+  <source>3-column grid</source>
+  <target>3열 균등 배치</target>
+</trans-unit>
+<trans-unit id="s4cb63aab0071cc76">
+  <source>Filter by card type</source>
+  <target>카드 종류별 필터</target>
+</trans-unit>
+<trans-unit id="s10d2dbc4613397f0">
+  <source>Updated</source>
+  <target>업데이트됨</target>
+</trans-unit>
+<trans-unit id="sdfef4f9ce9ebb93f">
+  <source>Card</source>
+  <target>카드</target>
+</trans-unit>
+<trans-unit id="s3141f4993000ab12">
+  <source>Auto-refresh every <x id="0" equiv-text="${seconds}"/>s</source>
+  <target><x id="0" equiv-text="${seconds}"/>초마다 자동 새로고침</target>
+</trans-unit>
+<trans-unit id="s8750afda928fcfb5">
+  <source>Auto-refresh off</source>
+  <target>자동 새로고침 꺼짐</target>
+</trans-unit>
+<trans-unit id="s6686fcc6d2c8f0bd">
+  <source>Note</source>
+  <target>메모</target>
+</trans-unit>
+<trans-unit id="sbd76fb1c7377e214">
+  <source>First item</source>
+  <target>첫 번째 항목</target>
+</trans-unit>
+<trans-unit id="s9dc8a6ad424d571a">
+  <source>Write your notes here…</source>
+  <target>여기에 메모를 작성하세요…</target>
+</trans-unit>
+<trans-unit id="s22199d43714c3e9d">
+  <source>Card added</source>
+  <target>카드가 추가됨</target>
+</trans-unit>
+<trans-unit id="se7b9d4e9ed49bd14">
+  <source>Could not add card.</source>
+  <target>카드를 추가하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s3687049d1af562c4">
+  <source>Copy</source>
+  <target>사본</target>
+</trans-unit>
+<trans-unit id="s9184cea35b7e185e">
+  <source>Card duplicated</source>
+  <target>카드가 복제됨</target>
+</trans-unit>
+<trans-unit id="s2319dbe384e07ca2">
+  <source>Could not duplicate card.</source>
+  <target>카드를 복제하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="sb09ebd1f1174e672">
+  <source>Snapshot saved</source>
+  <target>스냅샷이 저장됨</target>
+</trans-unit>
+<trans-unit id="s568c5309f22d0c9b">
+  <source>Restored snapshot: <x id="0" equiv-text="${snap.name}"/></source>
+  <target>스냅샷 복원됨: <x id="0" equiv-text="${snap.name}"/></target>
+</trans-unit>
+<trans-unit id="s9a06e0b9054bd057">
+  <source>Could not restore snapshot.</source>
+  <target>스냅샷을 복원하지 못했습니다.</target>
+</trans-unit>
+<trans-unit id="s3b7f0556f47944bf">
+  <source>Exported HTML report</source>
+  <target>HTML 리포트를 내보냄</target>
+</trans-unit>
+<trans-unit id="s43392c5746e77ddc">
+  <source>Save snapshot</source>
+  <target>스냅샷 저장</target>
+</trans-unit>
+<trans-unit id="s58621c5f9d00ccf4">
+  <source>Snapshot name</source>
+  <target>스냅샷 이름</target>
+</trans-unit>
+<trans-unit id="sb848e5f271e62d72">
+  <source>Add card</source>
+  <target>카드 추가</target>
+</trans-unit>
+<trans-unit id="s49671b31487fa325">
+  <source>Card type</source>
+  <target>카드 종류</target>
+</trans-unit>
+<trans-unit id="s6cdae872fb86ab10">
+  <source>Markdown note</source>
+  <target>마크다운 메모</target>
+</trans-unit>
+<trans-unit id="sf834fd8bbd22502f">
+  <source>Checklist</source>
+  <target>체크리스트</target>
+</trans-unit>
+<trans-unit id="sc68b98f98e6b2d61">
+  <source>Section header</source>
+  <target>섹션 구분 헤더</target>
+</trans-unit>
+<trans-unit id="saf6ff58f2d6a5e4a">
+  <source>Card content</source>
+  <target>카드 내용</target>
+</trans-unit>
+<trans-unit id="s5104f33712d065ab">
+  <source>Items (one per line)</source>
+  <target>항목 (한 줄에 하나씩)</target>
+</trans-unit>
+<trans-unit id="sf49f31ed506d8391">
+  <source>Content (optional)</source>
+  <target>내용 (선택)</target>
+</trans-unit>
+<trans-unit id="s08339feb6ef5a2a1">
+  <source>Add note or checklist card</source>
+  <target>메모 또는 체크리스트 카드 추가</target>
+</trans-unit>
+<trans-unit id="sbb9f7899c84c9253">
+  <source>Refreshed <x id="0" equiv-text="${this.lastRefreshAt}"/></source>
+  <target><x id="0" equiv-text="${this.lastRefreshAt}"/> 갱신됨</target>
+</trans-unit>
+<trans-unit id="s5ada70999b232b73">
+  <source>Export page as HTML</source>
+  <target>페이지 HTML 내보내기</target>
+</trans-unit>
+<trans-unit id="s35921f13aa323e84">
+  <source>Print / Save as PDF</source>
+  <target>인쇄 / PDF 저장</target>
+</trans-unit>
+<trans-unit id="s40b2282e64c5eca4">
+  <source>Presentation mode</source>
+  <target>프레젠테이션 모드</target>
+</trans-unit>
+<trans-unit id="scf403a5e53bfd937">
+  <source>Auto-refresh API cards</source>
+  <target>API 카드 자동 새로고침</target>
+</trans-unit>
+<trans-unit id="s302cbb19bf9a174a">
+  <source>Off</source>
+  <target>끔</target>
+</trans-unit>
+<trans-unit id="s893984e074a0d41c">
+  <source>Every 30s</source>
+  <target>30초마다</target>
+</trans-unit>
+<trans-unit id="s3db5fbc89b9d321e">
+  <source>Every 1m</source>
+  <target>1분마다</target>
+</trans-unit>
+<trans-unit id="s3da81bc89b912b22">
+  <source>Every 5m</source>
+  <target>5분마다</target>
+</trans-unit>
+<trans-unit id="sd18daa7fbda8c4ab">
+  <source>Refresh API cards now</source>
+  <target>API 카드 지금 새로고침</target>
+</trans-unit>
+<trans-unit id="sf18604f4e560329a">
+  <source>Snapshots</source>
+  <target>스냅샷</target>
+</trans-unit>
+<trans-unit id="scf17c166a5ba3c32">
+  <source>Delete snapshot: <x id="0" equiv-text="${snap.name}"/></source>
+  <target>스냅샷 삭제: <x id="0" equiv-text="${snap.name}"/></target>
+</trans-unit>
+<trans-unit id="s11332fe94f29d8b8">
+  <source>Duplicate card</source>
+  <target>카드 복제</target>
+</trans-unit>
+<trans-unit id="s0a670abb96482327">
+  <source>Exit presentation</source>
+  <target>프레젠테이션 종료</target>
+</trans-unit>
+<trans-unit id="sf3ff78cc329d3528">
+  <source>Previous</source>
+  <target>이전</target>
+</trans-unit>
+<trans-unit id="sc3cf2b1a723af07f">
+  <source>Snippet suggestions</source>
+  <target>스니펫 추천</target>
+</trans-unit>
+<trans-unit id="s6fe1d260f3a2d8f1">
+  <source>No matching snippets</source>
+  <target>일치하는 스니펫 없음</target>
+</trans-unit>
+<trans-unit id="s5c6e45836d9d8867">
+  <source>Fill variables: <x id="0" equiv-text="${ctx.pendingSnippet.title}"/></source>
+  <target>변수 채우기: <x id="0" equiv-text="${ctx.pendingSnippet.title}"/></target>
+</trans-unit>
+<trans-unit id="s283f13b04807a76d">
+  <source>Insert snippet</source>
+  <target>스니펫 삽입</target>
+</trans-unit>
+<trans-unit id="s236604c3621702a7">
+  <source>Move queued message up</source>
+  <target>대기 메시지 위로 이동</target>
+</trans-unit>
+<trans-unit id="s4ea0f21fc2a338a1">
+  <source>Move up</source>
+  <target>위로 이동</target>
+</trans-unit>
+<trans-unit id="sdc9b01e3c6677502">
+  <source>Move queued message down</source>
+  <target>대기 메시지 아래로 이동</target>
+</trans-unit>
+<trans-unit id="sb233557012dcb328">
+  <source>Move down</source>
+  <target>아래로 이동</target>
+</trans-unit>
+<trans-unit id="s01d9535033184ed5">
+  <source>Edit queued message</source>
+  <target>대기 메시지 편집</target>
+</trans-unit>
+<trans-unit id="s7d6b5def51584d65">
+  <source>Promote queued message to steer</source>
+  <target>대기 메시지 즉시 끼워 넣기</target>
+</trans-unit>
+<trans-unit id="s0d104071ebfebbf7">
+  <source>Send now (Steer)</source>
+  <target>지금 보내기 (Steer)</target>
+</trans-unit>
+<trans-unit id="s4a10a115049fac4b">
+  <source>Remove bookmark</source>
+  <target>책갈피 해제</target>
+</trans-unit>
+<trans-unit id="se4169a4f87eea0c2">
+  <source>Bookmark message</source>
+  <target>메시지 책갈피</target>
+</trans-unit>
+<trans-unit id="s39562c1074012d68">
+  <source>Bookmark response</source>
+  <target>응답 책갈피</target>
+</trans-unit>
+<trans-unit id="s0be69539f6b7081a">
+  <source>Organize the following content into a canvas card:</source>
+  <target>다음 내용을 캔버스 카드로 정리해줘:</target>
+</trans-unit>
+<trans-unit id="sd08b77098df6d03c">
+  <source>Bookmarked messages</source>
+  <target>책갈피한 메시지</target>
+</trans-unit>
+<trans-unit id="sc5c0e653c5cfa0f2">
+  <source>Selection actions</source>
+  <target>선택 영역 작업</target>
+</trans-unit>
+<trans-unit id="s9e228be0f0878b34">
+  <source>Quote &amp; ask</source>
+  <target>인용해서 질문</target>
+</trans-unit>
+<trans-unit id="s220a5c109b92190e">
+  <source>Turn into card</source>
+  <target>카드로 정리</target>
+</trans-unit>
+<trans-unit id="s9a603bc7f8792571">
+  <source>Dismiss selection</source>
+  <target>선택 닫기</target>
+</trans-unit>
+<trans-unit id="s272c3662bef6c0eb">
+  <source>Could not export session</source>
+  <target>세션을 내보내지 못했습니다</target>
+</trans-unit>
+<trans-unit id="s23d5b4982a75c6b8">
+  <source>Could not import session</source>
+  <target>세션을 가져오지 못했습니다</target>
+</trans-unit>
+<trans-unit id="s57aa9589f18866c2">
+  <source>Invalid session backup file.</source>
+  <target>올바르지 않은 세션 백업 파일입니다.</target>
+</trans-unit>
+<trans-unit id="s4e22f85bd09b2829">
+  <source>Toggle compact / comfortable density</source>
+  <target>UI 밀도 전환 (촘촘하게 / 여유롭게)</target>
+</trans-unit>
+<trans-unit id="s246433e9b075f433">
+  <source>Export session backup</source>
+  <target>세션 백업 내보내기</target>
+</trans-unit>
+<trans-unit id="sf059f10340b57826">
+  <source>Import session backup</source>
+  <target>세션 백업 가져오기</target>
+</trans-unit>
+<trans-unit id="scbf7ff9427a80624">
+  <source>Filter by tag</source>
+  <target>태그로 필터</target>
+</trans-unit>
+<trans-unit id="s10e07ffd169fae50">
+  <source>tag1, tag2</source>
+  <target>태그1, 태그2</target>
+</trans-unit>
+<trans-unit id="s9951e1f09ab1edea">
+  <source>Edit session tags</source>
+  <target>세션 태그 편집</target>
+</trans-unit>
+<trans-unit id="sb6505a4fa0423f98">
+  <source>Add or edit tags</source>
+  <target>태그 추가 또는 편집</target>
+</trans-unit>
+<trans-unit id="sf8f525e4c8b25c9f">
+  <source>UI density</source>
+  <target>UI 밀도</target>
+</trans-unit>
+<trans-unit id="sd704a9ccc018fecd">
+  <source>Compact fits more cards on screen; Comfortable adds breathing room.</source>
+  <target>촘촘하게 모드는 더 많은 카드를 한눈에 보여주고, 여유롭게 모드는 여백을 넉넉히 둡니다.</target>
+</trans-unit>
+<trans-unit id="s0d324f226e021a0f">
+  <source>Comfortable</source>
+  <target>여유롭게</target>
+</trans-unit>
+<trans-unit id="s7c87dc5c593f3de6">
+  <source>Compact</source>
+  <target>촘촘하게</target>
+</trans-unit>
+<trans-unit id="sa30f1981fd1cd441">
+  <source>Font size</source>
+  <target>글꼴 크기</target>
+</trans-unit>
+<trans-unit id="s7b2eab0f893b8070">
+  <source>Adjust overall interface scale (Cmd+ / Cmd- / Cmd+0).</source>
+  <target>전체 화면 글꼴 배율을 조절합니다 (Cmd+ / Cmd- / Cmd+0).</target>
+</trans-unit>
+<trans-unit id="s255857544a9d5ec0">
+  <source>Reset</source>
+  <target>초기화</target>
+</trans-unit>
+<trans-unit id="se41f7a06b1f90f3d">
+  <source>Could not save snapshot (storage full).</source>
+  <target>스냅샷을 저장하지 못했습니다 (저장 공간 부족).</target>
+</trans-unit>
+<trans-unit id="s88f029a7e6a20841">
+  <source>The canvas card data is not valid.</source>
+  <target>캔버스 카드 데이터가 올바르지 않습니다.</target>
+</trans-unit>
+<trans-unit id="s1f89ecb552b23c94">
+  <source>Backup file exceeds 16 MiB limit.</source>
+  <target>백업 파일은 16 MiB를 넘을 수 없습니다.</target>
 </trans-unit>
 </body>
 </file>

@@ -26,10 +26,35 @@ const BUILT_IN_SNIPPETS: PromptSnippet[] = [
     id: "builtin_weekly_report",
     title: "Weekly Status Report",
     content:
-      "Create a weekly report page with a markdown executive summary, a timeline of milestones, and a checklist of next actions.",
+      "Create a weekly report page for {{team}} covering {{period}} with a markdown executive summary, a timeline of milestones, and a checklist of next actions.",
     builtIn: true,
   },
 ];
+
+const VAR_PATTERN = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
+
+/** Extracts unique placeholder variable names (e.g. `{{period}}`) in order of appearance. */
+export function extractSnippetVariables(content: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const match of content.matchAll(VAR_PATTERN)) {
+    const name = match[1].trim();
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      out.push(name);
+    }
+  }
+  return out;
+}
+
+/** Replaces `{{var}}` placeholders with supplied values, keeping unfilled tokens intact. */
+export function applySnippetVariables(content: string, values: Record<string, string>): string {
+  return content.replace(VAR_PATTERN, (full, rawName: string) => {
+    const key = rawName.trim();
+    const val = values[key]?.trim();
+    return val ? val : full;
+  });
+}
 
 function readCustomSnippets(): PromptSnippet[] {
   try {

@@ -1,9 +1,13 @@
 import { msg, str } from "@lit/localize";
 import { LitElement, css, html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { clearLayouts } from "../lib/canvas-layout";
+import { clearLayouts, readLayouts, writeLayouts } from "../lib/canvas-layout";
+import { downloadExportedContent, safeFilename } from "../lib/card-export";
 import { errorText, isAppClosing, isNotificationsUnavailable } from "../lib/errors";
 import { setLocale } from "../lib/i18n";
+import { matchesSearch } from "../lib/hangul-search";
+import { buildSessionBackup, parseSessionBackup } from "../lib/session-backup";
+import { readUIPrefs, setUIPrefs } from "../lib/ui-prefs";
 import {
   closeIcon,
   gearIcon,
@@ -37,10 +41,13 @@ import { controls } from "../lib/styles";
 import {
   closeSession,
   getSettings,
+  listMessages,
   listSessions,
+  listSurfaces,
   newSession,
   notifyDesktop,
   onSessionChanged,
+  restoreCanvasSnapshot,
   showError,
   startWindowDrag,
   toggleWindowZoom,
@@ -74,6 +81,34 @@ const panelKey = "metamong.agentPanel";
 const titlesKey = "metamong.sessionTitles";
 const pinnedKey = "metamong.pinnedSessions";
 const recentClosedKey = "metamong.recentClosedSessions";
+const tagsKey = "metamong.sessionTags";
+
+function readSessionTags(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(tagsKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) {
+        const list = v.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+        if (list.length > 0) out[k] = list;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeSessionTags(tags: Record<string, string[]>): void {
+  try {
+    localStorage.setItem(tagsKey, JSON.stringify(tags));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface RecentClosedSession {
   id: string;
@@ -182,8 +217,13 @@ export class MetamongApp extends LitElement {
     editingTitle: { state: true },
     pinnedIds: { state: true },
     recentClosed: { state: true },
+    sessionTags: { state: true },
+    activeTagFilter: { state: true },
+    editingTagSessionId: { state: true },
+    editingTagInput: { state: true },
     focusMode: { state: true },
     showCommandPalette: { state: true },
+    paletteCommands: { state: true },
     showShortcuts: { state: true },
   };
 
@@ -204,8 +244,13 @@ export class MetamongApp extends LitElement {
   declare private editingTitle: string;
   declare private pinnedIds: string[];
   declare private recentClosed: RecentClosedSession[];
+  declare private sessionTags: Record<string, string[]>;
+  declare private activeTagFilter: string;
+  declare private editingTagSessionId: string;
+  declare private editingTagInput: string;
   declare private focusMode: boolean;
   declare private showCommandPalette: boolean;
+  declare private paletteCommands: PaletteCommand[];
   declare private showShortcuts: boolean;
   private offSession?: () => void;
 
@@ -226,8 +271,13 @@ export class MetamongApp extends LitElement {
     this.editingTitle = "";
     this.pinnedIds = readPinnedSessions();
     this.recentClosed = readRecentClosed();
+    this.sessionTags = readSessionTags();
+    this.activeTagFilter = "";
+    this.editingTagSessionId = "";
+    this.editingTagInput = "";
     this.focusMode = false;
     this.showCommandPalette = false;
+    this.paletteCommands = [];
     this.showShortcuts = false;
   }
 
@@ -249,9 +299,10 @@ export class MetamongApp extends LitElement {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      this.showCommandPalette = !this.showCommandPalette;
       if (this.showCommandPalette) {
-        this.showShortcuts = false;
+        this.showCommandPalette = false;
+      } else {
+        this.openCommandPalette();
       }
       return;
     }
@@ -290,6 +341,23 @@ export class MetamongApp extends LitElement {
     if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === "b") {
       e.preventDefault();
       this.togglePanel();
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && (e.key === "=" || e.key === "+")) {
+      e.preventDefault();
+      const cur = readUIPrefs();
+      setUIPrefs({ fontScale: cur.fontScale + 0.05 });
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key === "-") {
+      e.preventDefault();
+      const cur = readUIPrefs();
+      setUIPrefs({ fontScale: cur.fontScale - 0.05 });
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key === "0") {
+      e.preventDefault();
+      setUIPrefs({ fontScale: 1 });
       return;
     }
     if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "l") {
@@ -529,9 +597,133 @@ export class MetamongApp extends LitElement {
     }
   }
 
+  private allSessionTags(): string[] {
+    const set = new Set<string>();
+    for (const s of this.sessions) {
+      for (const t of this.sessionTags[s.session_id] ?? []) set.add(t);
+    }
+    return [...set].sort();
+  }
+
+  private startEditTags(s: SessionInfo): void {
+    this.editingTagSessionId = s.session_id;
+    this.editingTagInput = (this.sessionTags[s.session_id] ?? []).join(", ");
+  }
+
+  private openCommandPalette(): void {
+    this.paletteCommands = this.buildPaletteCommands();
+    this.showCommandPalette = true;
+    this.showShortcuts = false;
+  }
+
+  private commitEditTags(sessionId: string): void {
+    if (this.editingTagSessionId !== sessionId) return;
+    const tags = [
+      ...new Set(
+        this.editingTagInput
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 6),
+      ),
+    ];
+    const next = { ...this.sessionTags };
+    if (tags.length > 0) next[sessionId] = tags;
+    else Reflect.deleteProperty(next, sessionId);
+    this.sessionTags = next;
+    writeSessionTags(next);
+    this.editingTagSessionId = "";
+    this.editingTagInput = "";
+  }
+
+  private async exportActiveSessionBackup(): Promise<void> {
+    const session = this.sessions.find((s) => s.session_id === this.activeId);
+    if (!session) return;
+    try {
+      const [surfaces, messages] = await Promise.all([
+        listSurfaces(session.session_id),
+        listMessages(session.session_id),
+      ]);
+      const backup = buildSessionBackup({
+        title: this.displayTitle(session),
+        tags: this.sessionTags[session.session_id] ?? [],
+        surfaces,
+        layouts: readLayouts(session.session_id),
+        messages,
+      });
+      downloadExportedContent({
+        text: JSON.stringify(backup, null, 2),
+        ext: "metamong.json",
+        mime: "application/json;charset=utf-8",
+        filename: safeFilename(backup.title, "session", "metamong.json"),
+      });
+    } catch (err) {
+      await showError(msg("Could not export session"), errorText(err));
+    }
+  }
+
+  private triggerImportBackup(): void {
+    const input = this.renderRoot.querySelector<HTMLInputElement>("#session-backup-input");
+    if (input) {
+      input.value = "";
+      input.click();
+    }
+  }
+
+  private async handleImportBackupFile(e: Event): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const maxBackupBytes = 16 * 1024 * 1024;
+    if (file.size > maxBackupBytes) {
+      await showError(msg("Could not import session"), msg("Backup file exceeds 16 MiB limit."));
+      return;
+    }
+    try {
+      const text = await file.text();
+      const backup = parseSessionBackup(text);
+      if (!backup) {
+        await showError(msg("Could not import session"), msg("Invalid session backup file."));
+        return;
+      }
+      const createdId = await newSession();
+      if (backup.title) {
+        const titles = { ...this.customTitles, [createdId]: backup.title };
+        this.customTitles = titles;
+        writeSessionTitles(titles);
+      }
+      if (backup.tags.length > 0) {
+        const nextTags = { ...this.sessionTags, [createdId]: backup.tags };
+        this.sessionTags = nextTags;
+        writeSessionTags(nextTags);
+      }
+      if (Object.keys(backup.layouts).length > 0) {
+        writeLayouts(createdId, backup.layouts);
+      }
+      this.activeId = createdId;
+      await this.updateComplete;
+      const targetSession = Array.from(this.renderRoot.querySelectorAll("metamong-session")).find(
+        (el) => (el as HTMLElement & { sessionId?: string }).sessionId === createdId,
+      ) as (HTMLElement & { reloadCanvasLayouts?: () => void }) | undefined;
+      targetSession?.reloadCanvasLayouts?.();
+      if (backup.surfaces.length > 0) {
+        await restoreCanvasSnapshot(createdId, backup.surfaces);
+        targetSession?.reloadCanvasLayouts?.();
+      }
+    } catch (err) {
+      await showError(msg("Could not import session"), errorText(err));
+    }
+  }
+
   private sortedFilteredSessions(): SessionInfo[] {
-    const q = this.sessionQuery.trim().toLowerCase();
-    const list = this.sessions.filter((s) => !q || this.displayTitle(s).toLowerCase().includes(q));
+    const q = this.sessionQuery.trim();
+    const tag = this.activeTagFilter;
+    const list = this.sessions.filter((s) => {
+      if (tag && !(this.sessionTags[s.session_id] ?? []).includes(tag)) return false;
+      if (!q) return true;
+      const tags = (this.sessionTags[s.session_id] ?? []).join(" ");
+      return matchesSearch(this.displayTitle(s), q) || matchesSearch(tags, q);
+    });
     const pinSet = new Set(this.pinnedIds);
     return [...list].sort((a, b) => {
       const pa = pinSet.has(a.session_id) ? 0 : 1;
@@ -602,6 +794,27 @@ export class MetamongApp extends LitElement {
         run: () => setThemePreference("system"),
       },
       {
+        id: "toggle-density",
+        label: msg("Toggle compact / comfortable density"),
+        category: msg("Appearance"),
+        run: () => {
+          const cur = readUIPrefs();
+          setUIPrefs({ density: cur.density === "compact" ? "comfortable" : "compact" });
+        },
+      },
+      {
+        id: "export-session",
+        label: msg("Export session backup"),
+        category: msg("Session"),
+        run: () => void this.exportActiveSessionBackup(),
+      },
+      {
+        id: "import-session",
+        label: msg("Import session backup"),
+        category: msg("Session"),
+        run: () => this.triggerImportBackup(),
+      },
+      {
         id: "open-mods",
         label: msg("Open Mods"),
         category: msg("Tools"),
@@ -644,6 +857,29 @@ export class MetamongApp extends LitElement {
         category: msg("Switch session"),
         run: () => {
           this.activeId = s.session_id;
+        },
+      });
+    }
+    const activeSessionEl = Array.from(this.renderRoot.querySelectorAll("metamong-session")).find(
+      (el) => !el.hasAttribute("hidden"),
+    ) as
+      | (HTMLElement & {
+          listCanvasCards?: () => Array<{
+            id: string;
+            title: string;
+            kind: string;
+            page: string;
+          }>;
+          jumpToCanvasCard?: (id: string) => void;
+        })
+      | undefined;
+    for (const card of activeSessionEl?.listCanvasCards?.() ?? []) {
+      cmds.push({
+        id: `card:${card.id}`,
+        label: `${card.title} (${card.page})`,
+        category: msg("Card"),
+        run: () => {
+          activeSessionEl?.jumpToCanvasCard?.(card.id);
         },
       });
     }
@@ -717,7 +953,7 @@ export class MetamongApp extends LitElement {
                     aria-label=${msg("Command palette")}
                     data-tooltip=${msg("Command palette (⌘K)")}
                     @click=${() => {
-                      this.showCommandPalette = true;
+                      this.openCommandPalette();
                     }}
                   >
                     ⌘K
@@ -828,6 +1064,38 @@ export class MetamongApp extends LitElement {
                                 this.sessionQuery = (e.target as HTMLInputElement).value;
                               }}
                             />
+                            ${
+                              this.allSessionTags().length > 0
+                                ? html`<div
+                                    class="tag-filter-row"
+                                    role="group"
+                                    aria-label=${msg("Filter by tag")}
+                                  >
+                                    <button
+                                      type="button"
+                                      class="tag-chip ${this.activeTagFilter === "" ? "active" : ""}"
+                                      @click=${() => {
+                                        this.activeTagFilter = "";
+                                      }}
+                                    >
+                                      ${msg("All")}
+                                    </button>
+                                    ${this.allSessionTags().map(
+                                      (tag) =>
+                                        html`<button
+                                          type="button"
+                                          class="tag-chip ${this.activeTagFilter === tag ? "active" : ""}"
+                                          @click=${() => {
+                                            this.activeTagFilter =
+                                              this.activeTagFilter === tag ? "" : tag;
+                                          }}
+                                        >
+                                          #${tag}
+                                        </button>`,
+                                    )}
+                                  </div>`
+                                : ""
+                            }
                           </div>`
                         : ""
                     }
@@ -874,14 +1142,61 @@ export class MetamongApp extends LitElement {
                                       @blur=${() => this.commitRename(s.session_id)}
                                     />`
                                   : html`<span
-                                      class="s-title"
+                                      class="s-title-wrap"
                                       @dblclick=${(e: Event) => {
                                         e.stopPropagation();
                                         this.startRename(s);
                                       }}
-                                      >${this.displayTitle(s)}</span
-                                    >`
+                                    >
+                                      <span class="s-title">${this.displayTitle(s)}</span>
+                                      ${
+                                        (this.sessionTags[s.session_id] ?? []).length > 0
+                                          ? html`<span class="s-tags">
+                                              ${(this.sessionTags[s.session_id] ?? []).map(
+                                                (tag) => html`<span class="s-tag">#${tag}</span>`,
+                                              )}
+                                            </span>`
+                                          : ""
+                                      }
+                                    </span>`
                               }
+                              ${
+                                this.editingTagSessionId === s.session_id
+                                  ? html`<input
+                                      class="s-tag-input"
+                                      type="text"
+                                      .value=${this.editingTagInput}
+                                      placeholder=${msg("tag1, tag2")}
+                                      aria-label=${msg("Edit session tags")}
+                                      @click=${(e: Event) => e.stopPropagation()}
+                                      @input=${(e: Event) => {
+                                        this.editingTagInput = (e.target as HTMLInputElement).value;
+                                      }}
+                                      @keydown=${(e: KeyboardEvent) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          this.commitEditTags(s.session_id);
+                                        } else if (e.key === "Escape") {
+                                          e.preventDefault();
+                                          this.editingTagSessionId = "";
+                                        }
+                                      }}
+                                      @blur=${() => this.commitEditTags(s.session_id)}
+                                    />`
+                                  : ""
+                              }
+                              <button
+                                class="row-btn tag-btn"
+                                type="button"
+                                aria-label=${msg("Edit session tags")}
+                                data-tooltip=${msg("Add or edit tags")}
+                                @click=${(e: Event) => {
+                                  e.stopPropagation();
+                                  this.startEditTags(s);
+                                }}
+                              >
+                                #
+                              </button>
                               <button
                                 class="row-btn pin-btn ${pinned ? "pinned" : ""}"
                                 type="button"
@@ -1048,7 +1363,7 @@ export class MetamongApp extends LitElement {
         ${
           this.showCommandPalette
             ? html`<metamong-command-palette
-                .commands=${this.buildPaletteCommands()}
+                .commands=${this.paletteCommands}
                 @close=${() => {
                   this.showCommandPalette = false;
                 }}
@@ -1064,6 +1379,13 @@ export class MetamongApp extends LitElement {
               ></metamong-shortcuts-modal>`
             : ""
         }
+        <input
+          id="session-backup-input"
+          type="file"
+          accept=".json,.metamong.json"
+          hidden
+          @change=${(e: Event) => void this.handleImportBackupFile(e)}
+        />
         ${this.tooltip.render()}
       </div>
     `;
@@ -1422,6 +1744,51 @@ export class MetamongApp extends LitElement {
         border-radius: 12px;
         overflow: hidden;
         box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      }
+      .tag-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .tag-chip {
+        padding: 1px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--mm-border-strong);
+        background: transparent;
+        color: var(--mm-muted);
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+      .tag-chip.active {
+        border-color: var(--mm-accent);
+        background: var(--mm-accent-soft);
+        color: var(--mm-text);
+      }
+      .s-title-wrap {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .s-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+      .s-tag {
+        font-size: 10px;
+        color: var(--mm-accent);
+      }
+      .s-tag-input {
+        width: 90px;
+        padding: 2px 5px;
+        border-radius: 4px;
+        border: 1px solid var(--mm-accent);
+        background: var(--mm-surface);
+        color: var(--mm-text);
+        font-size: 11px;
       }
     `,
   ];

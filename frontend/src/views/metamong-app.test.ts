@@ -27,6 +27,7 @@ vi.mock("../lib/wails", () => ({
   listAvailableModels: vi.fn(async () => []),
   listCommandCatalog: vi.fn(async () => []),
   listSurfaces: vi.fn(async () => []),
+  restoreCanvasSnapshot: vi.fn(async (_sid: string, items: unknown[]) => items),
   onChatMessages: vi.fn(() => () => {}),
   onPermissionsChanged: vi.fn(() => () => {}),
   onSurfaceChanged: vi.fn(() => () => {}),
@@ -363,5 +364,67 @@ describe("metamong-app", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector(".exit-focus-btn")).toBeNull();
+  });
+
+  it("tags sessions and filters by tag chip", async () => {
+    listSessions.mockResolvedValue([
+      { session_id: "s1", title: "Alpha", status: "idle", warnings: [] },
+      { session_id: "s2", title: "Beta", status: "idle", warnings: [] },
+    ]);
+    const el = new MetamongApp();
+    document.body.append(el);
+    await el.updateComplete;
+    await Promise.resolve();
+    await el.updateComplete;
+
+    const tagBtns = el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".tag-btn") ?? [];
+    expect(tagBtns.length).toBe(2);
+    tagBtns[0].click();
+    await el.updateComplete;
+
+    const tagInput = el.shadowRoot?.querySelector<HTMLInputElement>(".s-tag-input");
+    expect(tagInput).not.toBeNull();
+    if (!tagInput) return;
+    tagInput.value = "Ops, Urgent";
+    tagInput.dispatchEvent(new Event("input"));
+    tagInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    // Simulate blur right after Enter (regression: must not wipe saved tags)
+    tagInput.dispatchEvent(new Event("blur"));
+    await el.updateComplete;
+
+    const chips = el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".tag-chip") ?? [];
+    expect(chips.length).toBe(3); // All, Ops, Urgent
+    chips[1].click();
+    await el.updateComplete;
+
+    const visibleTitles = Array.from(el.shadowRoot?.querySelectorAll(".s-title") ?? []).map(
+      (n) => n.textContent,
+    );
+    expect(visibleTitles).toEqual(["Alpha"]);
+
+    // Escape cancels tag edit even if blur fires right after
+    chips[0].click();
+    await el.updateComplete;
+    const secondTagBtn = el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".tag-btn")[1];
+    secondTagBtn?.click();
+    await el.updateComplete;
+    const cancelInput = el.shadowRoot?.querySelector<HTMLInputElement>(".s-tag-input");
+    if (cancelInput) {
+      cancelInput.value = "ShouldNotSave";
+      cancelInput.dispatchEvent(new Event("input"));
+      cancelInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      cancelInput.dispatchEvent(new Event("blur"));
+    }
+    await el.updateComplete;
+    expect(el.shadowRoot?.textContent).not.toContain("ShouldNotSave");
+
+    // Font scale shortcuts Cmd+= / Cmd- / Cmd+0
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "=", metaKey: true }));
+    expect(document.documentElement.style.fontSize).toBe("105%");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "-", metaKey: true }));
+    expect(document.documentElement.style.fontSize).toBe("100%");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "=", metaKey: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "0", metaKey: true }));
+    expect(document.documentElement.style.fontSize).toBe("100%");
   });
 });

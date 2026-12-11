@@ -8,6 +8,8 @@ const fake = vi.hoisted(() => ({
   listeners: new Set<(sessionId: string, s: Surface) => void>(),
   closeListeners: new Set<(sessionId: string, c: InputClose) => void>(),
   cancels: [] as unknown[][],
+  upserts: [] as unknown[][],
+  restores: [] as unknown[][],
 }));
 
 vi.mock("../lib/wails", () => ({
@@ -26,6 +28,15 @@ vi.mock("../lib/wails", () => ({
     return Promise.resolve();
   },
   onFormRejected: () => () => {},
+  runCanvasAPI: vi.fn(async () => ({ ok: true })),
+  upsertCanvasSurface: (sessionId: string, item: Surface) => {
+    fake.upserts.push([sessionId, item]);
+    return Promise.resolve({ ...item, revision: 1 });
+  },
+  restoreCanvasSnapshot: (sessionId: string, items: Surface[]) => {
+    fake.restores.push([sessionId, items]);
+    return Promise.resolve(items);
+  },
 }));
 
 import "./metamong-canvas";
@@ -578,6 +589,130 @@ describe("metamong-canvas layout", () => {
     hdrButtons[2].click();
     await el.updateComplete;
     expect(root.querySelector(".focus-dialog")).not.toBeNull();
+  });
+
+  it("filters cards by kind, highlights live updates, jumps to card, and applies column presets", async () => {
+    const a: Surface = {
+      id: "c1",
+      kind: "kpi",
+      title: "매출 요약",
+      payload: { value: "100" },
+      revision: 1,
+      layout: { x: 0, y: 0, w: 12, h: 4 },
+    };
+    const b: Surface = {
+      id: "c2",
+      kind: "markdown",
+      title: "주간 메모",
+      payload: { content: "hi" },
+      revision: 1,
+      layout: { x: 0, y: 4, w: 12, h: 4 },
+    };
+    fake.load = () => Promise.resolve([a, b]);
+    const el = await mount("s1");
+    const root = el.shadowRoot;
+    expect(root).not.toBeNull();
+    if (!root) return;
+
+    // Kind filter chips render when >= 2 kinds exist
+    const chips = root.querySelectorAll<HTMLButtonElement>(".kind-chip");
+    expect(chips.length).toBe(3); // All, kpi, markdown
+    chips[1].click();
+    await el.updateComplete;
+    expect(root.querySelectorAll(".grid metamong-surface-card")).toHaveLength(1);
+    chips[0].click();
+    await el.updateComplete;
+    expect(root.querySelectorAll(".grid metamong-surface-card")).toHaveLength(2);
+
+    // Hangul choseong search works
+    const search = root.querySelector<HTMLInputElement>(".canvas-search");
+    expect(search).not.toBeNull();
+    if (!search) return;
+    search.value = "ㅁㅊ";
+    search.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+    expect(root.querySelectorAll(".grid metamong-surface-card")).toHaveLength(1);
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    // Live surface update shows Updated badge & pulse class
+    fake.listeners.forEach((cb) => cb("s1", { ...a, revision: 2 }));
+    await el.updateComplete;
+    const updatedCard = root.querySelector("metamong-surface-card.recently-updated");
+    expect(updatedCard).not.toBeNull();
+    expect(updatedCard?.querySelector(".updated-badge")).not.toBeNull();
+
+    // Palette list & jumpToCard
+    expect(el.listCardsForPalette().map((c) => c.id)).toEqual(["c1", "c2"]);
+    await el.jumpToCard("c2");
+    await el.updateComplete;
+    expect(root.querySelector("metamong-surface-card.jump-highlight")).not.toBeNull();
+
+    // 2-column preset
+    el.applyColumnPreset(2);
+    await el.updateComplete;
+    expect(await placements(el)).toEqual(["1 / span 6 ; 1 / span 4", "7 / span 6 ; 1 / span 4"]);
+
+    // Add user card via inline form
+    fake.upserts = [];
+    const addBtn = root.querySelector<HTMLButtonElement>(".add-card-btn");
+    expect(addBtn).not.toBeNull();
+    addBtn?.click();
+    await el.updateComplete;
+    const form = root.querySelector<HTMLFormElement>(".inline-bar");
+    expect(form).not.toBeNull();
+    form?.dispatchEvent(new Event("submit", { cancelable: true }));
+    await el.updateComplete;
+    expect(fake.upserts).toHaveLength(1);
+
+    // Presentation mode toggles overlay, marks viewport inert, and responds to Escape
+    el.togglePresentationMode();
+    await el.updateComplete;
+    expect(root.querySelector(".presentation-overlay")).not.toBeNull();
+    expect(root.querySelector(".viewport")?.hasAttribute("inert")).toBe(true);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(root.querySelector(".presentation-overlay")).toBeNull();
+
+    // Duplicate card calls upsertCanvasSurface with copy ID
+    fake.upserts = [];
+    const dupBtn = Array.from(
+      root.querySelectorAll<HTMLButtonElement>(".card-menu-list button"),
+    ).find((btn) => btn.textContent?.includes("복제") || btn.textContent?.includes("Duplicate"));
+    expect(dupBtn).not.toBeNull();
+    dupBtn?.click();
+    await el.updateComplete;
+    expect(fake.upserts).toHaveLength(1);
+
+    // Save snapshot & restore snapshot applies saved layout immediately
+    fake.restores = [];
+    const saveSnapBtn = Array.from(
+      root.querySelectorAll<HTMLButtonElement>(".canvas-menu-list button"),
+    ).find(
+      (btn) =>
+        btn.textContent?.includes("스냅샷 저장") || btn.textContent?.includes("Save snapshot"),
+    );
+    expect(saveSnapBtn).not.toBeNull();
+    saveSnapBtn?.click();
+    await el.updateComplete;
+    root
+      .querySelector<HTMLFormElement>(".inline-bar")
+      ?.dispatchEvent(new Event("submit", { cancelable: true }));
+    await el.updateComplete;
+    expect(root.querySelector(".canvas-toast")?.textContent).toBeTruthy();
+
+    const restoreBtn = root.querySelector<HTMLButtonElement>(".canvas-menu-list .tpl-apply");
+    expect(restoreBtn).not.toBeNull();
+    restoreBtn?.click();
+    await el.updateComplete;
+    expect(fake.restores).toHaveLength(1);
+
+    // Auto-refresh interval setter updates toast and cleans up cleanly
+    el.setRefreshInterval(30);
+    await el.updateComplete;
+    expect(root.querySelector(".canvas-toast")?.textContent).toContain("30");
+    el.setRefreshInterval(0);
   });
 });
 

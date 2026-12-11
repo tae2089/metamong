@@ -109,6 +109,8 @@ func MarshalError(err error) []byte {
 			cause = uierr.CodeCause("not_running", nil)
 		case errors.Is(err, ErrInvalidText):
 			cause = uierr.CodeCause("invalid_text", nil)
+		case errors.Is(err, surface.ErrInvalidSurface):
+			cause = uierr.CodeCause("invalid_surface", nil)
 		case errors.Is(err, pisession.ErrAgentNotFound):
 			cause = uierr.CodeCause("agent_not_found", nil)
 		}
@@ -1274,6 +1276,160 @@ func (s *SessionService) UpdateSurfacePayload(sessionID, surfaceID string, paylo
 	}
 	s.c.saveLocked(m)
 	return updated, nil
+}
+
+const (
+	maxUserSurfacePayloadBytes = 2 << 20
+	maxSessionSurfaces         = 100
+	maxSessionSurfaceBytes     = 16 << 20
+)
+
+// UpsertCanvasSurface creates or updates a user-authored card on the session's
+// canvas, persists the session state, and notifies the frontend.
+func (s *SessionService) UpsertCanvasSurface(sessionID string, input UserSurfaceInput) (surface.Surface, error) {
+	item, err := toUserSurface(input)
+	if err != nil {
+		return surface.Surface{}, err
+	}
+	s.c.mu.Lock()
+	m := s.c.sessions[sessionID]
+	if m == nil {
+		s.c.mu.Unlock()
+		return surface.Surface{}, fmt.Errorf("%w: %s", ErrUnknownSession, sessionID)
+	}
+	if err := checkSessionSurfaceLimits(m.store, []surface.Surface{item}); err != nil {
+		s.c.mu.Unlock()
+		return surface.Surface{}, err
+	}
+	stored, _, err := m.store.Upsert(item)
+	if err != nil {
+		s.c.mu.Unlock()
+		return surface.Surface{}, fmt.Errorf("upsert surface: %w", err)
+	}
+	s.c.saveLocked(m)
+	s.c.mu.Unlock()
+	s.c.emitEvent(canvas.EventSurfaceChanged, canvas.SurfaceChanged{
+		SessionID: sessionID,
+		Surface:   stored,
+	})
+	return stored, nil
+}
+
+// RestoreCanvasSnapshot upserts a batch of surfaces from a user-saved snapshot
+// into the session's canvas, persists the session, and emits surface updates.
+func (s *SessionService) RestoreCanvasSnapshot(sessionID string, inputs []UserSurfaceInput) ([]surface.Surface, error) {
+	if len(inputs) == 0 {
+		return nil, fmt.Errorf("%w: snapshot has no surfaces", surface.ErrInvalidSurface)
+	}
+	if len(inputs) > maxSessionSurfaces {
+		return nil, fmt.Errorf("%w: snapshot exceeds %d surfaces", surface.ErrInvalidSurface, maxSessionSurfaces)
+	}
+	items := make([]surface.Surface, len(inputs))
+	for i, input := range inputs {
+		item, err := toUserSurface(input)
+		if err != nil {
+			return nil, fmt.Errorf("surface %d: %w", i, err)
+		}
+		items[i] = item
+	}
+	s.c.mu.Lock()
+	m := s.c.sessions[sessionID]
+	if m == nil {
+		s.c.mu.Unlock()
+		return nil, fmt.Errorf("%w: %s", ErrUnknownSession, sessionID)
+	}
+	if err := checkSessionSurfaceLimits(m.store, items); err != nil {
+		s.c.mu.Unlock()
+		return nil, err
+	}
+	stored := make([]surface.Surface, 0, len(items))
+	for i, item := range items {
+		up, _, err := m.store.Upsert(item)
+		if err != nil {
+			s.c.mu.Unlock()
+			return nil, fmt.Errorf("surface %d: upsert surface: %w", i, err)
+		}
+		stored = append(stored, up)
+	}
+	s.c.saveLocked(m)
+	s.c.mu.Unlock()
+	for _, item := range stored {
+		s.c.emitEvent(canvas.EventSurfaceChanged, canvas.SurfaceChanged{
+			SessionID: sessionID,
+			Surface:   item,
+		})
+	}
+	return stored, nil
+}
+
+func toUserSurface(input UserSurfaceInput) (surface.Surface, error) {
+	if input.Kind == surface.KindCustomMod {
+		return surface.Surface{}, fmt.Errorf("%w: custom-mod surfaces cannot be created directly", surface.ErrInvalidSurface)
+	}
+	if len(input.Payload) > maxUserSurfacePayloadBytes {
+		return surface.Surface{}, fmt.Errorf("%w: payload exceeds 2 MiB", surface.ErrInvalidSurface)
+	}
+	if input.Kind == surface.KindA2UI {
+		var parsed any
+		if err := json.Unmarshal(input.Payload, &parsed); err == nil && containsMetamongAPI(parsed) {
+			return surface.Surface{}, fmt.Errorf("%w: user-authored a2ui surfaces cannot declare metamong_api actions", surface.ErrInvalidSurface)
+		}
+	}
+	return surface.Surface{
+		ID:      input.ID,
+		Kind:    input.Kind,
+		Title:   input.Title,
+		Page:    input.Page,
+		Display: input.Display,
+		Layout:  input.Layout,
+		Payload: input.Payload,
+	}, nil
+}
+
+func containsMetamongAPI(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return x == "metamong_api"
+	case []any:
+		return slices.ContainsFunc(x, containsMetamongAPI)
+	case map[string]any:
+		for k, val := range x {
+			if k == "metamong_api" || containsMetamongAPI(val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func checkSessionSurfaceLimits(st *surface.Store, incoming []surface.Surface) error {
+	existing := st.List()
+	byID := make(map[string]surface.Surface, len(existing))
+	totalBytes := 0
+	for _, cur := range existing {
+		byID[cur.ID] = cur
+		totalBytes += len(cur.Payload)
+	}
+	for _, item := range incoming {
+		if prev, ok := byID[item.ID]; ok {
+			if prev.Input == surface.InputWaiting {
+				return fmt.Errorf("%w: cannot overwrite waiting form %q", surface.ErrInvalidSurface, item.ID)
+			}
+			if prev.Kind == surface.KindCustomMod {
+				return fmt.Errorf("%w: cannot overwrite custom-mod surface %q", surface.ErrInvalidSurface, item.ID)
+			}
+			totalBytes -= len(prev.Payload)
+		}
+		byID[item.ID] = item
+		totalBytes += len(item.Payload)
+	}
+	if len(byID) > maxSessionSurfaces {
+		return fmt.Errorf("%w: session exceeds %d surfaces", surface.ErrInvalidSurface, maxSessionSurfaces)
+	}
+	if totalBytes > maxSessionSurfaceBytes {
+		return fmt.Errorf("%w: session surface payloads exceed 16 MiB", surface.ErrInvalidSurface)
+	}
+	return nil
 }
 
 func validateSendText(text string) error {

@@ -86,6 +86,24 @@ export function resizeBox(boxes: Boxes, id: string, w: number, h: number): Boxes
   );
 }
 
+/** Arranges cards evenly into 2 or 3 columns while keeping each card's height. */
+export function arrangeColumns(ids: string[], columns: 2 | 3, current: Boxes): Boxes {
+  const colW = Math.floor(COLUMNS / columns);
+  const colBottom = new Array<number>(columns).fill(0);
+  const out: Boxes = {};
+  for (const id of ids) {
+    let bestCol = 0;
+    for (let c = 1; c < columns; c++) {
+      if (colBottom[c] < colBottom[bestCol]) bestCol = c;
+    }
+    const h = clamp(current[id]?.h ?? newH, minH, maxH);
+    const y = colBottom[bestCol];
+    out[id] = { x: bestCol * colW, y, w: colW, h };
+    colBottom[bestCol] = y + h;
+  }
+  return compact(out);
+}
+
 /** Reads saved boxes. Bad JSON gives none; a box that does not fit is dropped. */
 export function parseLayouts(raw: string | null): SavedBoxes {
   if (raw === null) return {};

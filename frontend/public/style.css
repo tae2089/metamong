@@ -45,6 +45,11 @@
   --mm-danger: #dc2626;
   --mm-danger-bg: #fee2e2;
 }
+:root[data-density="compact"] {
+  --mm-radius: 6px;
+  --mm-card-pad: 8px;
+  --mm-gap: 8px;
+}
 body {
   margin: 0;
   overflow: hidden;

@@ -162,5 +162,27 @@ describe("metamong-settings", () => {
     (tabs[3] as HTMLButtonElement).click();
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector("metamong-api-settings")).not.toBeNull();
+
+    // General tab UI density & font scale controls
+    (tabs[0] as HTMLButtonElement).click();
+    await el.updateComplete;
+    const densitySelect = el.shadowRoot?.querySelector<HTMLSelectElement>("#s-density");
+    expect(densitySelect).not.toBeNull();
+    if (densitySelect) {
+      densitySelect.value = "compact";
+      densitySelect.dispatchEvent(new Event("change"));
+    }
+    await el.updateComplete;
+    expect(document.documentElement.dataset.density).toBe("compact");
+
+    const scaleBtns =
+      el.shadowRoot?.querySelectorAll<HTMLButtonElement>(".scale-controls button") ?? [];
+    expect(scaleBtns.length).toBe(3);
+    scaleBtns[1].click(); // +
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("#s-font-scale")?.textContent).toBe("105%");
+    scaleBtns[2].click(); // Reset
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("#s-font-scale")?.textContent).toBe("100%");
   });
 });

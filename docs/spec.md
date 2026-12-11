@@ -275,6 +275,8 @@ Go에서 프론트엔드로 보내는 이벤트:
 | `SessionService.ChangePermissionMode(session_id, mode)` | 세션 ID, `manual` · `plan` · `acceptEdits` | 대기 중 세션을 고른 권한 모드로 같은 탭에서 이어 간다(`/plan`, §4.6) |
 | `SessionService.DeleteCanvasCard(session_id, card)` | 확인한 카드의 ID·revision | 세션을 닫지 않고 카드 하나를 삭제한다 |
 | `SessionService.UndoCanvasDelete(session_id)` | 세션 ID | 그 세션의 가장 최근 캔버스 삭제를 되돌리고 복원한 surface 목록을 돌려준다 |
+| `SessionService.UpsertCanvasSurface(session_id, input)` | 세션 ID, 사용자 작성 카드 입력(`UserSurfaceInput`, `custom-mod`·`metamong_api`·대기 중 폼 덮어쓰기 제외) | 사용자가 직접 추가·복제한 카드를 저장하고 `surface:changed`를 알린다 |
+| `SessionService.RestoreCanvasSnapshot(session_id, inputs)` | 세션 ID, 사용자 스냅샷 카드 입력 배열(최대 100개, 세션 총 16 MiB 이하) | 저장된 대시보드 스냅샷을 복원하고 `surface:changed`를 알린다 |
 | `SessionService.SendTracked(session_id, text, receipt_id)` | `Send`와 같은 글, 프론트엔드가 만든 접수 ID | `Send`처럼 쓰고, 맞는 Claude 훅이 오면 그 접수 ID와 연결해 전송 상태를 알린다 |
 | `SessionService.Interrupt(session_id)` | 세션 ID | 세션을 끝내지 않고 Claude의 현재 응답을 중단한다 |
 | `SessionService.SearchFiles(session_id, query)` | 세션 ID, 검색어 | 세션 작업 폴더의 일반 파일 상대 경로를 돌려준다(`@` 멘션, §4.6) |

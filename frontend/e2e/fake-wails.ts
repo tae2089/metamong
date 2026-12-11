@@ -455,3 +455,21 @@ export function onModChanged(): () => void {
 }
 export function startWindowDrag(): void {}
 export function toggleWindowZoom(): void {}
+export async function upsertCanvasSurface(
+  sessionId: string,
+  item: Omit<Surface, "revision">,
+): Promise<Surface> {
+  const stored: Surface = { ...item, revision: 1 };
+  window.__metamong.surface(sessionId, stored);
+  return stored;
+}
+export async function restoreCanvasSnapshot(
+  sessionId: string,
+  items: Array<Omit<Surface, "revision">>,
+): Promise<Surface[]> {
+  return items.map((item) => {
+    const stored: Surface = { ...item, revision: 1 };
+    window.__metamong.surface(sessionId, stored);
+    return stored;
+  });
+}

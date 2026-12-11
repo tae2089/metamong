@@ -7,10 +7,12 @@
 package desktop
 
 import (
+	"encoding/json"
 	"errors"
 
 	"github.com/tae2089/metamong/internal/pisession"
 	"github.com/tae2089/metamong/internal/sessionstore"
+	"github.com/tae2089/metamong/internal/surface"
 	"github.com/tae2089/metamong/internal/toolapi"
 )
 
@@ -168,6 +170,18 @@ type ComposerCommand struct {
 type SurfaceRef struct {
 	ID       string `json:"id"`
 	Revision uint64 `json:"revision"`
+}
+
+// UserSurfaceInput is the writable subset of a canvas surface accepted from
+// the frontend for user-authored cards and snapshot restoration.
+type UserSurfaceInput struct {
+	ID      string          `json:"id"`
+	Kind    surface.Kind    `json:"kind"`
+	Title   string          `json:"title,omitempty"`
+	Page    string          `json:"page,omitempty"`
+	Display surface.Display `json:"display,omitempty"`
+	Layout  *surface.Layout `json:"layout,omitempty"`
+	Payload json.RawMessage `json:"payload"`
 }
 
 // SessionInfo is the session:changed payload and one SessionService.List entry.

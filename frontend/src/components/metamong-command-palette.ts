@@ -1,5 +1,6 @@
 import { msg } from "@lit/localize";
 import { LitElement, css, html } from "lit";
+import { matchesSearch } from "../lib/hangul-search";
 
 export interface PaletteCommand {
   id: string;
@@ -35,10 +36,10 @@ export class MetamongCommandPalette extends LitElement {
   }
 
   private filtered(): PaletteCommand[] {
-    const q = this.query.trim().toLowerCase();
+    const q = this.query.trim();
     if (!q) return this.commands;
     return this.commands.filter(
-      (c) => c.label.toLowerCase().includes(q) || (c.category ?? "").toLowerCase().includes(q),
+      (c) => matchesSearch(c.label, q) || matchesSearch(c.category ?? "", q),
     );
   }
 

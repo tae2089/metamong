@@ -3,7 +3,13 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as pisession$0 from "../pisession/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as surface$0 from "../surface/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as toolapi$0 from "../toolapi/models.js";
@@ -162,4 +168,18 @@ export interface UsageInfo {
     "total_tokens": number;
     "context_window"?: number;
     "cost"?: number;
+}
+
+/**
+ * UserSurfaceInput is the writable subset of a canvas surface accepted from
+ * the frontend for user-authored cards and snapshot restoration.
+ */
+export interface UserSurfaceInput {
+    "id": string;
+    "kind": surface$0.Kind;
+    "title"?: string;
+    "page"?: string;
+    "display"?: surface$0.Display;
+    "layout"?: surface$0.Layout | null;
+    "payload": json$0.RawMessage;
 }

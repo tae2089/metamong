@@ -142,6 +142,32 @@ export class MetamongSession extends LitElement {
     canvas?.toggleLayoutLock?.();
   }
 
+  public listCanvasCards(): Array<{ id: string; title: string; kind: string; page: string }> {
+    const canvas = this.renderRoot.querySelector("metamong-canvas") as
+      | (HTMLElement & {
+          listCardsForPalette?: () => Array<{
+            id: string;
+            title: string;
+            kind: string;
+            page: string;
+          }>;
+        })
+      | null;
+    return canvas?.listCardsForPalette?.() ?? [];
+  }
+
+  public jumpToCanvasCard(id: string): void {
+    const canvas = this.renderRoot.querySelector("metamong-canvas") as
+      (HTMLElement & { jumpToCard?: (cardId: string) => Promise<void> }) | null;
+    void canvas?.jumpToCard?.(id);
+  }
+
+  public reloadCanvasLayouts(): void {
+    const canvas = this.renderRoot.querySelector("metamong-canvas") as
+      (HTMLElement & { reloadLayouts?: () => void }) | null;
+    canvas?.reloadLayouts?.();
+  }
+
   protected override updated(): void {
     if (this.panelOpen && this.pendingChatActions.length > 0) {
       const chat = this.renderRoot.querySelector("metamong-chat") as

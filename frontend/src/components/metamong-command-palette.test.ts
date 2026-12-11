@@ -34,4 +34,26 @@ describe("metamong-command-palette", () => {
     expect(runA).not.toHaveBeenCalled();
     expect(closed).toHaveBeenCalledTimes(1);
   });
+
+  it("matches Korean choseong queries", async () => {
+    const run = vi.fn();
+    const el = document.createElement("metamong-command-palette") as MetamongCommandPalette;
+    el.commands = [
+      { id: "dash", label: "대시보드 집중 모드", category: "보기", run },
+      { id: "new", label: "새 세션", category: "세션", run: vi.fn() },
+    ];
+    document.body.append(el);
+    await el.updateComplete;
+
+    const input = el.shadowRoot?.querySelector<HTMLInputElement>(".palette-input");
+    expect(input).not.toBeNull();
+    if (!input) return;
+    input.value = "ㄷㅅㅂㄷ";
+    input.dispatchEvent(new Event("input"));
+    await el.updateComplete;
+
+    expect(el.shadowRoot?.querySelectorAll(".item")).toHaveLength(1);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 });

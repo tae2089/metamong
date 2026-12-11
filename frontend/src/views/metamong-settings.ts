@@ -8,6 +8,13 @@ import {
   setThemePreference,
   type ThemePreference,
 } from "../lib/theme";
+import {
+  UI_PREFS_CHANGE_EVENT,
+  readUIPrefs,
+  setUIPrefs,
+  type UIDensity,
+  type UIPrefs,
+} from "../lib/ui-prefs";
 import "./metamong-api-settings";
 import { controls } from "../lib/styles";
 import {
@@ -47,6 +54,7 @@ export class MetamongSettings extends LitElement {
     keyDrafts: { state: true },
     busyProvider: { state: true },
     themePref: { state: true },
+    uiPrefs: { state: true },
   };
 
   declare private activeTab: SettingsTab;
@@ -63,6 +71,7 @@ export class MetamongSettings extends LitElement {
   declare private keyDrafts: Record<string, string>;
   declare private busyProvider: string;
   declare private themePref: ThemePreference;
+  declare private uiPrefs: UIPrefs;
 
   constructor() {
     super();
@@ -96,6 +105,7 @@ export class MetamongSettings extends LitElement {
     this.keyDrafts = {};
     this.busyProvider = "";
     this.themePref = readThemePreference();
+    this.uiPrefs = readUIPrefs();
   }
 
   private onThemeChanged = (e: Event): void => {
@@ -105,14 +115,21 @@ export class MetamongSettings extends LitElement {
     }
   };
 
+  private onUIPrefsChanged = (e: Event): void => {
+    const detail = (e as CustomEvent<UIPrefs>).detail;
+    if (detail) this.uiPrefs = detail;
+  };
+
   override connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener(THEME_CHANGE_EVENT, this.onThemeChanged);
+    window.addEventListener(UI_PREFS_CHANGE_EVENT, this.onUIPrefsChanged);
     void this.load();
   }
 
   override disconnectedCallback(): void {
     window.removeEventListener(THEME_CHANGE_EVENT, this.onThemeChanged);
+    window.removeEventListener(UI_PREFS_CHANGE_EVENT, this.onUIPrefsChanged);
     super.disconnectedCallback();
   }
 
@@ -292,6 +309,63 @@ export class MetamongSettings extends LitElement {
             <option value="dark">${msg("Dark")}</option>
             <option value="light">${msg("Light")}</option>
           </select>
+        </div>
+        <div class="field-row">
+          <div class="field-meta">
+            <label for="s-density">${msg("UI density")}</label>
+            <span class="hint"
+              >${msg("Compact fits more cards on screen; Comfortable adds breathing room.")}</span
+            >
+          </div>
+          <select
+            id="s-density"
+            .value=${this.uiPrefs.density}
+            @change=${(e: Event) => {
+              const density = (e.target as HTMLSelectElement).value as UIDensity;
+              this.uiPrefs = setUIPrefs({ density });
+            }}
+          >
+            <option value="comfortable">${msg("Comfortable")}</option>
+            <option value="compact">${msg("Compact")}</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field-meta">
+            <label for="s-font-scale">${msg("Font size")}</label>
+            <span class="hint"
+              >${msg("Adjust overall interface scale (Cmd+ / Cmd- / Cmd+0).")}</span
+            >
+          </div>
+          <div class="scale-controls">
+            <button
+              type="button"
+              class="btn"
+              @click=${() => {
+                this.uiPrefs = setUIPrefs({ fontScale: this.uiPrefs.fontScale - 0.05 });
+              }}
+            >
+              −
+            </button>
+            <span id="s-font-scale">${Math.round(this.uiPrefs.fontScale * 100)}%</span>
+            <button
+              type="button"
+              class="btn"
+              @click=${() => {
+                this.uiPrefs = setUIPrefs({ fontScale: this.uiPrefs.fontScale + 0.05 });
+              }}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              class="btn"
+              @click=${() => {
+                this.uiPrefs = setUIPrefs({ fontScale: 1 });
+              }}
+            >
+              ${msg("Reset")}
+            </button>
+          </div>
         </div>
 
         <div class="field-col">
@@ -1057,6 +1131,12 @@ export class MetamongSettings extends LitElement {
       .badge-none {
         background: rgba(255, 255, 255, 0.06);
         color: #9aa0a6;
+      }
+      .scale-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
       }
     `,
   ];
